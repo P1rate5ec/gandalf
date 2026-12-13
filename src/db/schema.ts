@@ -487,8 +487,9 @@ export * from "./schema_office.js";
 export * from "./schema_owner_agent.js";
 /** The owner's day: schedules, proposed facts, unanswered questions (lane ownerside). */
 export * from "./schema_ownerside.js";
+/** The owner's paired phones and their pairing codes (migration 0019, the phone API). */
+export * from "./schema_phone.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
-
 /** The public website (migration 0012). */
 export * from "./schema_website.js";

@@ -165,7 +165,7 @@ async function main(): Promise<void> {
 			.finally(() => process.exit(0));
 	});
 	// The window's title: the agent refuses to touch a window that can approve.
-	process.stdout.write("\u001b]0;Nick AI OS owner\u0007");
+	process.stdout.write("\u001b]0;Gandalf owner\u0007");
 	process.stdout.write(`Owner assistant (${models.model}). Ctrl-C to stop.\n`);
 	for (;;) {
 		const text = await new Promise<string>((resolve) =>

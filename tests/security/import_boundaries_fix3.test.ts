@@ -263,7 +263,7 @@ describe("BR3-4 an excepted file that is gone is stale in the checker's own repo
 		expect(v[0]?.detail).toMatch(/the file is gone/);
 	});
 	test("BR3-4 near miss: another project named like the checker is not its repository: not stale", () => {
-		const v = run({ files: { ...R }, packageJson: { name: "nick-ai-os" } });
+		const v = run({ files: { ...R }, packageJson: { name: "gandalf" } });
 		expect(v).toEqual([]);
 	});
 	test("BR3-4 near miss: another project without a name: not stale", () => {

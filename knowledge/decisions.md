@@ -1197,3 +1197,66 @@ still his to check.
   has card words. Masking every 14-19 digit glued group with a Luhn window inside would hide most order and tracking numbers. Named limit
   (FL row with D10's docs) and its own unit after D10, test first (a narrower rule, such as windows that start at the group's first digit,
   measured for over-masking first).
+- **D-131 The phone API is an owner-world server of its own, paired by digest (lane `wt/phone-api`, 2026-12-12).**
+  `pnpm phone:api` composes the owner's assistant as `pnpm owner:server` does, on its own port (127.0.0.1 by
+  default), and is not importable from public code (`owner/phone_api` is under the owner folder; a security test
+  checks it). Paired phones and pairing codes live in `owner_agent_phone_devices` and
+  `owner_agent_phone_pairing_codes` (migration 0019): named `owner_agent_...` so neither the public nor the office
+  role may write them; only SHA-256 digests of codes and tokens are stored; a code lasts 10 minutes, is used
+  once, and five wrong codes lock every open code. Codes are made only by `pnpm phone:pair`, which Bobby runs
+  (invariant 12). Approvals from the phone are decided by each queue's own function, only when the bytes shown
+  are the bytes there now, and the owner agent records them as `owner_phone` (a new `DECIDED_VIA` value; no
+  database check names that column's values). Tasks typed on the phone are stored with source `assistant_page`
+  (the source column has a check; no migration for a new value).
+- **D-151 The product is named Gandalf, permanently (Bobby, 2026-12-12; lane `wt/rename`).** "Nick AI OS" is retired.
+  Renamed where the name is shown or identifies the product: package name `gandalf`, page titles and headers,
+  the test phone page, the owner page, the calendar feed PRODID, the Mac policy's own-page name and the native
+  helper's matching check, the CLI window title, `ui:preview` data-step text, README, CLAUDE.md, CONTEXT.md.
+  Left on purpose: dated records (`docs/sessions/*`, earlier decisions, stages output, plans), "Nick" as the
+  owner's first name in fixtures, the database role names `nick_runtime`, `nick_owner`, `nick_office` and the
+  Dockerfile user `nick` (a role or account rename needs a migration or a deploy step; own decision), and
+  temp-directory prefixes in tests. (D-132 to D-150 are used on other lanes; D-151 was the next free number seen.)
+- **D-152 Phone API server fixes from the app's side (lane `wt/server-fix`, 2026-12-13).** The phone's hash is
+  always SHA-256 of exactly the `payload` bytes returned; for the assistant's approvals the server checks it
+  against the shown bytes as they are now, then decides by the approval's stored hash (an approval not in the
+  open list is never approved from the phone). `/healthz` names the highest version and all versions. `/today`
+  links every item by id, with tabs `tasks`, `alerts`, `unanswered` added (old values kept) and alerts and
+  callers' unanswered questions in `needs_you`. Stock requests carry `status` and are listed by `?status=`.
+  Closing a task needs `seen.updated_at`. Photos the phone sends are cleaned (src/domain/images) before they are
+  kept, and photo bytes are cleaned when served. Money words use the currency's own minor unit
+  (`src/domain/pricing/currency_units.ts`); a phone payment in a currency whose minor unit is not a hundredth is
+  refused, never rescaled. `events?after=0` is the last 50 ids, not the backlog. CI gains a `mobile` job
+  (`npm ci --ignore-scripts`, typecheck, jest), allowlisted exactly in `tests/security/ci_workflow.test.ts`.
+  Contract: docs/mobile/api-contract.md (v1 as built 7, 17 to 19; v2 tasks, stock, photos, minor units).
+- **D-153 Phone API review fixes (lane `wt/review-fix`, 2026-12-13; review
+  `stages/07_review/output/2026-12-13-phone-app-review.md`).** M1: neither runtime role may touch the phone tables
+  at all: a ninth grant statement, `REVOKE ALL ON TABLE <every owner_agent_phone_* table> FROM <role>`, comes last
+  for both kinds; the checker names a role holding any privilege there `reads_phone_secrets` (fixed by the grant
+  command, like `create_on_public`); the schema gate reads those tables' columns from `pg_attribute` so the
+  public processes still start. Pairing codes are stored as HMAC-SHA256 under a 32-byte key only owner processes
+  hold (`var/phone_pairing.key`, or `PHONE_PAIRING_KEY_FILE`; made 0600 by the first `pnpm phone:pair`, read by
+  `pnpm phone:api` at pairing time; refused when readable by others; the column keeps the name `code_sha256`).
+  Device tokens stay SHA-256 of 32 random bytes (256 bits: nothing to search). M2 was already fixed by D-152 and
+  is now also tested against a record changed or tampered after it was shown. m1: plain http only to exactly
+  `localhost` or a private IPv4 literal (127/8, 10/8, 172.16/12, 192.168/16, 100.64/10), no userinfo. m3: `/me`
+  `simulation` is true unless sending is known to be on, with `sending` added. m4: stop-everything answers
+  `stopped_here` and `pending_elsewhere` (keeping `stopped`), through a new `stopEverything` on the surface. m5:
+  device names are 1 to 60 in the schema and the service, and a bad name is a 400 that never counts toward the
+  lockout. m6: phone tasks have source `owner_phone` (migration 0020 widens the check). m7: unknown refusals are
+  outcome `refused`, `changed` only for a hash, version or content mismatch. n1: 5xx errors are logged by route
+  pattern and error class only; n2: `/healthz` is 503 when not ready; n3: the office's two-decimal rule is
+  `officeLedgerDecimal` in `src/domain/pricing/`; n4: `POST /unpair`; n6: `last_seen_at` at most once a minute.
+  Contract: docs/mobile/api-contract.md, v1 as built 14 and 20 to 26. Re-run `pnpm db:grant-runtime` for both
+  roles after this merges (Bobby).
+
+- **D-154 (2026-12-13, phone app lane, orchestrator):** `.gitleaks.toml` allowlists three test files for the
+  generic-api-key rule only: the RFC 6455 sample nonce in `tests/unit/http/carrier/websocket.test.ts`, a made-up
+  lock token in `tests/integration/cli/preflight_spool.test.ts`, and a dummy `_API_KEY` in the removed
+  `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
+  Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
+  public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-160 (2026-12-13, orchestrator):** `.gitleaks.toml` gains one more AND-condition allowlist (path plus the
+  exact value) for three non-secrets gitleaks' generic-api-key rule flags: the planted probe value quoted in the
+  re-review report, the phone app's storage key name `gandalf.prefs.v1`, and the made-up Tailscale host
+  `tail1234.ts.net` in a phone API test. Any other value in those files is still scanned.

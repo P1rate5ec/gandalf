@@ -1,4 +1,5 @@
-# CI: the local gate, the secret scan, the dependency audit and the real-PostgreSQL proofs.
+# CI: the local gate, the secret scan, the dependency audit, the phone app (mobile/) and the
+# real-PostgreSQL proofs.
 # Read-only token, no secrets, every action pinned to a commit SHA (tag in the comment),
 # no deploy, no publish, no cache, no uploaded artifacts.
 # tests/security/ci_workflow.test.ts asserts these properties; change both together.
@@ -82,6 +83,24 @@ jobs:
       - run: |
           pnpm audit --prod
           pnpm audit --audit-level high
+
+  # The phone app (mobile/): its own lockfile, installed with no install scripts, then its
+  # typecheck and its tests. No working-directory (not allowlisted): --prefix instead.
+  mobile:
+    name: mobile (npm ci, tsc, jest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --prefix mobile --ignore-scripts
+      - run: npm --prefix mobile run typecheck
+      - run: npm --prefix mobile test
 
   postgres:
     name: postgres (pnpm test:pg)

@@ -1,0 +1,402 @@
+# Phone API contract, version 1 (2026-12-12)
+
+The contract between the Gandalf phone app (`mobile/`) and the computer it pairs with. The server
+side lives on the **owner world only** (invariant 1): the public receptionist, `src/receptionist/`
+and `src/tools/public/` never import it. Both sides follow this file; a change here is a change to
+both.
+
+## Transport and identity
+
+- Base URL: `https://<computer>/m/v1` in real use (Tailscale `ts.net` name or the LAN address the
+  owner chose). In the test drive and tests: `http://127.0.0.1:<port>/m/v1`.
+- The phone API is served by its own listener (`pnpm phone:api`, its own port, `PHONE_API_HOST` default
+  `127.0.0.1`). It never listens on `0.0.0.0` unless the owner sets `PHONE_API_HOST` himself.
+- **Pairing** (invariant 12, only Bobby creates credentials): Bobby runs `pnpm phone:pair` on the
+  computer. It prints a QR code and a 8-character code, valid 10 minutes, single use. The QR encodes
+  `gandalf-pair:v1?url=<base url>&code=<code>`. The phone posts the code once and receives a device
+  token (32 random bytes, base64url). The server stores only its SHA-256, and the code only as
+  HMAC-SHA256 under a key that only the owner's processes hold (since 2026-12-13, see 20). `pnpm phone:devices` lists
+  paired phones; `pnpm phone:unpair <id>` revokes one, and the phone can revoke its own (`POST /unpair`).
+- Every route except `POST /pair` and `GET /healthz` needs `Authorization: Bearer <device token>`.
+  Missing or unknown token: `401 {"error":"unpaired"}`. The app then shows the pairing screen.
+- All times are ISO 8601 UTC strings (invariant 11). The server also returns `business.timezone`
+  in `/me` so the app formats times in the business's zone.
+- All money is `{ "minor": <integer>, "currency": "CAD" }` (invariant 4). The app never computes
+  prices; it only formats them.
+- Errors: `{ "error": "<code>", "message": "<plain words for the owner>" }` with a 4xx/5xx status.
+- Unknown business facts come back as `null`; the app shows "Not set yet".
+
+## Routes
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /healthz` | | `{ "ok": true, "version": 2, "versions": [1, 2] }` (highest served, and all served; see v1 as built 18); `503 { "ok": false, ... }` while not ready (22) |
+| `POST /pair` | `{ "code": string, "device_name": string }` (name 1 to 60 characters) | `{ "device_id": string, "token": string }` |
+| `POST /unpair` | | `{ "unpaired": true }`: this phone's own token stops working (since 2026-12-13) |
+| `GET /me` | | `Me` |
+| `GET /today` | | `Today` |
+| `GET /inbox` | | `{ "threads": ThreadSummary[] }` |
+| `GET /inbox/:contact_id` | | `Thread` |
+| `GET /approvals` | | `{ "approvals": Approval[] }` |
+| `POST /approvals/:id` | `{ "answer": "approve" \| "decline", "shown_sha256": string }` | `{ "outcome": "approved" \| "declined" \| "changed" \| "expired" \| "refused" }` (`refused` since 2026-12-13, see 24) |
+| `POST /ask` | `{ "text": string, "conversation_id"?: string }` | `{ "task_id": string, "conversation_id": string }` |
+| `GET /ask/:task_id` | | `AskTask` |
+| `POST /ask/:task_id/stop` | | `{ "stopped": boolean }` |
+| `GET /jobs` | | `{ "jobs": JobSummary[] }` |
+| `GET /jobs/:id` | | `Job` |
+| `GET /money` | | `Money` |
+| `GET /stock` | | `{ "items": StockItem[] }` |
+| `GET /automations` | | `{ "automations": Automation[] }` |
+| `POST /automations/:number/switch` | `{ "on": boolean }` | `Automation` |
+| `GET /events?after=<id>` | | `{ "events": Event[], "last_id": number }` (polled every 5 s while open) |
+| `POST /stop-everything` | | `{ "stopped": true, "stopped_here": number, "pending_elsewhere": number }` — ends computer control and running tasks (counts since 2026-12-13, see 23) |
+
+## Shapes (TypeScript notation)
+
+```ts
+type Money = { minor: number; currency: string };
+type Me = {
+  device_id: string; device_name: string;
+  business: { name: string | null; timezone: string; phone: string | null };
+  simulation: boolean;            // true unless sending is positively known to be on (21)
+  sending: "on" | "off" | "not_known";  // since 2026-12-13 (21)
+  drivers: { name: string; state: "on" | "simulated" | "off" }[];
+};
+type NeedsYou = {
+  id: string;
+  kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task"
+      | "alert" | "unanswered";                                  // the last two since 2026-12-13
+  title: string; detail: string; at: string;
+  link: { tab: "approve" | "inbox" | "jobs" | "money" | "ask"
+             | "tasks" | "alerts" | "unanswered";                // the last three since 2026-12-13
+          id?: string };
+};
+type Today = {
+  greeting: string;               // e.g. "Good morning" in the business's zone
+  brief: string;                  // the daily briefing, plain words, made by code
+  needs_you: NeedsYou[];
+  appointments: { id: string; contact: string; what: string; starts_at: string; address: string | null }[];
+  counts: { calls_today: number; new_leads: number; approvals: number; unpaid_invoices: number;
+            alerts: number; unanswered: number };                // the last two since 2026-12-13
+};
+type ThreadSummary = {
+  contact_id: string; name: string | null; phone: string | null;
+  last_channel: "call" | "sms" | "whatsapp" | "email" | "web_chat";
+  last_text: string; last_at: string; unread: boolean; needs_reply: boolean;
+};
+type ThreadItem = {
+  id: string; channel: ThreadSummary["last_channel"];
+  direction: "in" | "out" | "note"; text: string; at: string;
+  state?: "draft" | "awaiting_approval" | "sent" | "simulated" | "failed";
+};
+type Thread = { contact: { id: string; name: string | null; phone: string | null; email: string | null; address: string | null };
+                items: ThreadItem[]; open_jobs: JobSummary[] };
+type Approval = {
+  id: string; kind: string; title: string; summary: string;
+  payload: string;                // the exact bytes that will be acted on, never cut
+  payload_sha256: string; expires_at: string;
+  money?: Money; needs_face_id: boolean;  // true when money moves or something is deleted or sent to a customer
+};
+type AskTask = {
+  task_id: string; conversation_id: string;
+  state: "running" | "waiting_approval" | "waiting_owner" | "done" | "failed" | "stopped";
+  reply: string | null; steps: { kind: string; text: string; at: string }[];
+};
+type JobSummary = { id: string; title: string; contact: string | null; stage: string; next_date: string | null; value: Money | null };
+type Job = JobSummary & { address: string | null; notes: string[];
+  estimates: { id: string; number: string; total: Money; state: string }[];
+  invoices: { id: string; number: string; total: Money; balance: Money; state: string; due_at: string | null }[];
+  photos: { id: string; caption: string | null; at: string }[] };
+type Money = { owed_to_you: Money; overdue: Money; paid_this_month: Money;
+  invoices: { id: string; number: string; contact: string | null; balance: Money; due_at: string | null; overdue: boolean }[] };
+type StockItem = { id: string; title: string; state: string; asking: Money | null; offers: number };
+type Automation = { number: number; name: string; plain: string; group: string; on: boolean; runnable: boolean; last_run_at: string | null };
+type Event = { id: number; kind: string; speak: string; link?: NeedsYou["link"] };
+```
+
+(`Money` is used both as the amount shape and, in `GET /money`, as the screen's shape; in code
+name the latter `MoneyView`.)
+
+## Rules both sides keep
+
+- The app never shows a "sent" state for anything the server marks `simulated`.
+- Approve with `needs_face_id: true` requires a device biometric check on the phone before the
+  POST; the server still decides by `shown_sha256` (the bytes the owner saw).
+- The app keeps the device token in the platform's secure storage (Keychain / Keystore), never in
+  plain storage, logs or crash reports.
+- Card numbers never cross this API (invariant 6): the server applies the existing card redaction
+  before any text leaves.
+
+## v1 as built (2026-12-12, `src/owner/phone_api/`)
+
+Served by `pnpm phone:api` (`src/cli/phone_api_server.ts`), default `127.0.0.1:4340`. Pairing by
+`pnpm phone:pair` / `phone:devices` / `phone:unpair <id>` (`src/cli/phone_devices.ts`, migration 0019).
+Where the built server differs from the table above, or says more than it, it is listed here; the
+mobile app follows this list.
+
+1. `Approval.id` is `<kind>:<uuid>` and `Approval.kind` is one of `assistant` (the owner agent's
+   proposals), `message` (an outgoing message, with the document it carries), `follow_up` (an
+   automatic message), `campaign` (a prepared campaign run). Buyer requests are answered in v2
+   (`/stock/requests`); proposed business facts stay on the computer (the business file is written there).
+2. `Approval.expires_at` is `string | null`: an outgoing message waits until answered.
+3. `Approval.needs_face_id` is `true` for every kind (each sends to a customer, or is an act of the
+   assistant's that needed the owner's yes).
+4. `GET /approvals` adds `unreadable: string[]` when a source could not be read (never shown as empty).
+5. `POST /approvals/:id` refusals: `404 not_found`, `409 already_answered`, `409 holds_card` (the words
+   hold a card number; answer it on the computer), `503 unavailable`. `changed` and `expired` are
+   `200 { outcome }` as in the table. A `changed` answer did nothing.
+6. `POST /ask` answers `503 assistant_off` when no model is configured on the computer, and
+   `conversation_id` may be `null` only if the task vanished at once. Steps are the last 100.
+7. `GET /events` without `after` returns `{ "events": [], "last_id": <now> }`: start polling from there.
+   Since 2026-12-13: `after=0` returns only the recent window, the events whose ids are among the last
+   50 (oldest first, `last_id` the newest), never the whole backlog. `after=<id>` returns at most 100
+   events after it, oldest first; `last_id` is the last one returned (poll again from it), or `<id>`
+   when there are none. An `after` past the newest id (the computer's database was replaced) returns
+   `{ "events": [], "last_id": <newest> }`: continue from there.
+8. `MoneyView` amounts are `Money | null`: `null` when a sum is not known (a row the office cannot
+   total) or no currency is configured. The screen shows "Not known".
+9. `ThreadSummary.unread` equals `needs_reply` (the last word is the customer's); no read marks are kept.
+   Channels produced today: `call`, `sms`, `email` (`whatsapp` and `web_chat` are not yet in a thread).
+10. `ThreadItem.state`: `awaiting_approval` (waits for a yes), `sent` only when a delivery record shows
+    the provider took it (`sent` or `delivered`), `failed` (provider refused, or dropped), and
+    `simulated` for everything else that went out, including a message the program marked sent with no
+    real delivery record. The app must never show `simulated` as sent.
+11. `NeedsYou.kind` produced today: `approval`, `question`, `callback` (callback and urgent tasks), `task`,
+    `invoice` (overdue). `lead` and `estimate` are reserved.
+12. `Job.notes` are the job's events as `"<kind> <ISO time>"` (job events hold no free text by design).
+    `Job.title` is the accepted estimate's title, else the service, else "Job". `next_date` is the
+    sooner of the next booked visit of the job's contact and the next-phase date.
+13. `Me.business.phone` is always `null` (the business file has no number yet).
+14. `POST /pair` errors: `400 bad_request`, `403 pair_refused` (wrong, used, expired or locked: the
+    phone is told the same of each). Five wrong codes lock every open code; Bobby runs `pnpm phone:pair` again.
+    Since 2026-12-13 a `device_name` that is empty, blank or longer than 60 characters (after control
+    characters are removed and spaces trimmed) is `400 bad_request` and is **not** counted as a wrong code;
+    the app limits the field to 60 characters.
+15. A request carrying `Origin`, or `Sec-Fetch-Site` other than `none`, is refused `403 refused`: the API
+    is for the native app only. Every answer is `cache-control: no-store`.
+16. `Automation.name` comes from the plan's construction wording (not the registry's stale
+    `owner_name`), `plain` from `BUILDS`, `group` is the build id, `runnable` means it can be tried.
+17. **The hash rule** (2026-12-13, every kind): `payload_sha256` is the SHA-256 (lowercase hex) of
+    exactly the UTF-8 bytes of `payload` as returned. The phone may check it with its own hash and
+    sends it back unchanged as `shown_sha256`. For `assistant` approvals `payload` is the surface's
+    words with invisible characters spelled out (`\u{200b}`), a skill's files after a blank line, and
+    card numbers removed; the server checks the phone's hash against those bytes as they are now and
+    only then decides the approval by its own stored hash. A hash of anything else is `changed`. A
+    `holds_card` refusal still comes after a matching hash (approve on the computer); decline works.
+    An approval no longer in the open list is never approved from the phone (`404 not_found` or
+    `changed`).
+18. `GET /healthz` (2026-12-13) answers `version`: the highest version served (now `2`), and
+    `versions`: every version served on the same base (`[1, 2]`). An app checks that the version it
+    needs is in `versions`; before this date the server said `1` while serving v2.
+19. `/today` `needs_you` (2026-12-13): every item's `link` carries an `id`. In order: approvals
+    (`approve`, the approval id), unacknowledged owner alerts (kind `alert`, tab `alerts`, the alert
+    id; `id` is `alert:<uuid>`), the assistant's questions (`ask`, the question id), open tasks (kind
+    `callback` for callback and urgent tasks, else `task`; tab `tasks`, the task id; before this date
+    they linked to `inbox` with no id), callers' unanswered questions (kind `unanswered`, tab
+    `unanswered`, the question id; `detail` is the label and how often it was asked), overdue invoices
+    (`money`, the invoice id). At most 100. `counts.alerts` is the unacknowledged alerts,
+    `counts.unanswered` the open unanswered questions. Old tab values stay; an app that does not know
+    a tab falls back to Today.
+20. **Pairing transport and storage** (2026-12-13, review M1 and m1). `pnpm phone:pair` prints an address
+    only when it is `https`, or plain `http` to exactly `localhost` or an IPv4 literal in 127.0.0.0/8,
+    10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (Tailscale). A host name that only starts like
+    one (`10.evil.example`) needs https. No user name or password (even an empty `@`), query or fragment. The app
+    should apply the same rule to a scanned or typed address. The code is stored as HMAC-SHA256 under the
+    owner's pairing key (`PHONE_PAIRING_KEY_FILE`, default `var/phone_pairing.key`, made 0600 on the first
+    `pnpm phone:pair`); `pnpm phone:api` reads it when a phone pairs, and refuses pairing (`403 pair_refused`,
+    not counted) while there is none. The runtime and office database roles can no longer read the phone tables.
+21. `Me.sending` (2026-12-13, review m3): `on` only when the delivery worker recorded `on` within its warning
+    window; `off` when it said off; `not_known` when it never ran, went silent, or cannot be read. `simulation`
+    is `sending !== "on"`. The app shows "Simulation: nothing real was sent" while `simulation` is true, and for
+    `not_known` may say "Sending: not known".
+22. `GET /healthz` (2026-12-13, review n2) answers `503 { "ok": false, "version", "versions" }` when the computer
+    cannot read its database; the app shows the computer as unreachable for now and keeps the pairing.
+23. `POST /stop-everything` (2026-12-13, review m4) answers `{ "stopped": true, "stopped_here": n,
+    "pending_elsewhere": m }`. `stopped_here`: live tasks run by the phone API's own runner, stopped now (its
+    computer control ended at once). `pending_elsewhere`: live tasks held by another process (`pnpm
+    owner:server`), asked to stop; they stop at that runner's next heartbeat (FL-160). `stopped` stays for apps
+    from before this date and is always `true`. The app says "Stopped" when `pending_elsewhere` is 0, else
+    "Stopped here; <m> more stopping on the computer".
+24. `POST /approvals/:id` outcome `refused` (2026-12-13, review m7): the computer refused for a reason other
+    than the words changing (an approval whose record fails its integrity check, an act not permitted from
+    here, an automatic message with no shown words on record, or any code the phone API does not know).
+    Nothing was done; the app says "The computer refused this; answer it on the computer" and refreshes the
+    list. `changed` is now only a hash, version or content mismatch.
+25. `POST /unpair` (2026-12-13, review n4): revokes the calling phone's own token (audited as
+    `phone_unpaired` with `via: owner_phone`); every later request with it is `401 unpaired`. The app calls
+    it from "Unpair this phone", then forgets the token whatever the answer.
+26. Tasks typed on the phone (`POST /ask`) are recorded with source `owner_phone` (migration 0020), no longer
+    `assistant_page` (review m6).
+
+## v2 (2026-12-12)
+
+Same base, token, error shape, time and money rules as v1. Every route below is built and tested in
+simulation (`tests/integration/phone_api/v2.test.ts`). **Face ID** marks a route the app must guard with
+the device's biometric check before it sends (money moves, a document or message goes to a customer,
+or an urgent task is closed). The server still decides only by what the phone saw (the "seen" fields):
+if the record says something else by now it answers `409 changed` and does nothing.
+
+### Calls
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /calls?before=<ISO>` | | `{ "calls": CallSummary[], "next_before": string \| null }` (50 per page, newest first) |
+| `GET /calls/:id` | | `Call` |
+
+```ts
+type CallSummary = { id: string; started_at: string; ended_at: string | null; direction: "in" | "out";
+  from: string | null; contact_id: string | null; contact: string | null; urgent: boolean;
+  simulated: boolean; end_reason: string | null };
+type Call = CallSummary & {
+  note: { left: string | null;     // what the call left behind (leads, tasks, visits), code's words
+          summary: string | null;  // the stored summary, card numbers removed
+          ended: boolean };
+  turns: { role: "caller" | "assistant"; text: string; at: string }[];  // spoken words only, redacted
+};
+```
+
+### Contacts, leads, visits, tasks, questions, alerts
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /contacts?q=<text>` | | `{ "contacts": { id, name, phone, email, created_at }[] }` (search: name, number, email) |
+| `GET /contacts/:id` | | `Contact` |
+| `POST /contacts/:id` | `{ "name"?: string, "notes"?: string }` (at least one) | `Contact`; `422 bad_words` (control characters, too long, a card number) |
+| `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id }[] }` |
+| `GET /appointments` | | `{ "appointments": { id, starts_at, ends_at, status, what, contact }[] }` (upcoming soonest first, then past) |
+| `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, updated_at, call_id }[] }` (open first) |
+| `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | `{ "seen": { "updated_at": ISO } }` (required since 2026-12-13: the task's `updated_at` as shown) | `{ "closed": true }`; `400 bad_request` (no `seen`), `409 changed` (the task changed since it was shown; nothing done), `409 not_open` |
+| `GET /unanswered` | | `{ "questions": { id, kind, label, count, first_at, last_at, example_call_id }[] }` |
+| `GET /alerts` | | `{ "alerts": { id, kind, status, call_id, task_id, at, acknowledged_at }[] }` |
+| `POST /alerts/:id/ack` | | `{ "acknowledged": true, "first": boolean }` |
+
+```ts
+type Contact = { id: string; name: string | null; phone: string | null; email: string | null;
+  address: string | null; notes: string | null; jobs: JobSummary[];
+  calls: { id: string; started_at: string; urgent: boolean }[] };
+```
+
+Editing a name clears its "verified" mark: it is the owner's word, not the caller's read-back.
+
+### Messages the owner writes
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /inbox/:contact_id/draft` | `{ "channel": "sms" \| "email", "body": string }` | `{ "approval_id": "message:<id>", "state": "awaiting_approval" }`; `422 no_address`, `422 bad_words` |
+| `POST /messages/:id/change` | `{ "shown_sha256": string, "body": string }` | `{ "outcome": "changed_words", "approval_id": string }` or `{ "outcome": "changed" }` (what was shown is gone); `409 has_document`, `422 bad_words` |
+
+Release and drop are `POST /approvals/message:<id>` with `approve` or `decline` (Face ID). `shown_sha256`
+for a change is the `payload_sha256` of that message in `GET /approvals`; after a change, read the list
+again (the words, and so the hash, are new).
+
+### Office: estimates and invoices
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /estimates` | | `{ "estimates": { id, number, version, state, title, contact, job_id, total: Money, valid_until, sent_at }[] }` |
+| `GET /estimates/:id` | | `Estimate` |
+| `POST /estimates/:id/send` (Face ID) | `{ "channel": "sms" \| "email" \| "paper" \| "in_person", "by_owner"?: boolean, "version": number, "total_minor": number, "number": number }` | `{ estimate_id, message_id, quote_event_id }`; by sms or email it waits in `/approvals` |
+| `POST /estimates/:id/step` (Face ID) | `{ "to": "approved" \| "accepted" \| "declined" \| "expired", "version", "total_minor", "number" }` | `{ estimate_id, state }` |
+| `GET /invoices` | | `{ "invoices": { id, number, state, kind, title, contact, job_id, total, balance, due_at, overdue, disputed }[] }` |
+| `GET /invoices/:id` | | `Invoice` |
+| `POST /invoices/:id/issue` (Face ID) | `{ "due_on": "YYYY-MM-DD", "channel", "by_owner"?: boolean, "total_minor", "number" }` | the office's answer (`invoice_id`, `message_id`, ...) |
+| `POST /invoices/:id/payment` (Face ID) | `{ "amount": Money, "method": "cash" \| "cheque" \| "e_transfer" \| "bank_transfer" \| "other", "received_on": "YYYY-MM-DD", "total_minor", "number" }` | `{ payment_id, state, due_minor, due: Money }` |
+| `POST /invoices/:id/void` (Face ID) | `{ "total_minor", "number" }` | `{ invoice_id }` |
+| `POST /invoices/:id/dispute` | `{ "disputed": boolean }` | `{ invoice_id }` |
+
+```ts
+type Line = { description: string; unit: string; quantity: string; unit_price: Money; amount: Money };
+type Estimate = { id: string; number: number; version: number; state: string; title: string;
+  notes: string | null; contact_id: string; contact: string | null; job_id: string | null;
+  subtotal: Money; tax_status: "unknown" | "included" | "added"; tax: Money | null; total: Money;
+  valid_until: string | null; lines: Line[] };
+type Invoice = { id: string; number: number; state: string; kind: string; title: string;
+  contact_id: string; contact: string | null; job_id: string | null; subtotal: Money;
+  tax_status: string; tax: Money | null; credited: Money; total: Money; paid: Money; balance: Money;
+  due_at: string | null; issued_at: string | null; overdue: boolean; disputed: boolean; lines: Line[];
+  payments: { id: string; amount: Money; method: string; received_at: string; reversed: boolean; reverses_id: string | null }[] };
+```
+
+Refusals: `404 not_found`, `409 changed` (version, number or total not those shown), `409
+invalid_transition` / `not_allowed` (with the office's plain sentence), `422 invalid_input`. A payment's
+amount is integer minor units in the invoice's currency; a card is never a method.
+
+**Minor units** (2026-12-13). Every `Money.minor` is in the currency's own minor unit (ISO 4217 as the
+platform's currency data has it: CAD and USD 2 decimals, JPY 0, KWD 3), never a float; the app formats
+with the currency's own digits (`Intl.NumberFormat(..., { style: "currency", currency })`), never by
+dividing by 100. Words the server writes (an approval's `payload`, for example `total CAD 12.34`) use
+the same digits (`src/domain/pricing/currency_units.ts`). The office ledger keeps hundredths, so a
+payment in a currency whose minor unit is not a hundredth is refused `422 unsupported_currency` (record
+it on the computer); it is never rescaled.
+
+### Stock desk
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /stock/:id` | | `StockDetail` |
+| `POST /stock/intake` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), `words` (what it is) | `{ item_id, photo_id, state: "proposed", note }` |
+| `POST /stock/:id/photos` | `multipart/form-data`: `photo` | `{ item_id, photo_id }` |
+| `GET /stock/:id/photos/:photo_id` | | the photo's bytes (`image/jpeg`, `image/png` or `image/webp`), metadata removed; `404 not_found` (not this item's, or removed), `422 not_a_photo` |
+| `GET /stock/requests?status=<status>` | | `{ "requests": { id, status, product, quantity, kind, unit_price: Money \| null, hold_ends: string \| null, at, needs_face_id: true }[] }` (oldest first, at most 200) |
+| `POST /stock/requests/:id` (Face ID) | `{ "answer": "approve" \| "decline", "hold_until"?: ISO, "seen": { "quantity", "unit_price_minor", "currency" } }` | `{ outcome: "approved" \| "declined", held }` |
+| `POST /stock/requests/:id/cancel` (Face ID) | `{ "seen": {...} }` | `{ outcome: "cancelled", released }` |
+
+```ts
+type StockDetail = { id: string; title: string; state: string; category: string | null;
+  condition: string | null; measurements: string | null; location: string | null;
+  owner_words: string | null; quantity: { on_hand: number; held: number; sold: number; returned: number };
+  asking: Money | null; unit_cost: Money | null; confirmed_at: string | null;
+  photos: { id: string; media_type: string; at: string }[]; movements: { kind: string; at: string }[] };
+```
+
+`status` (2026-12-13) is one of `pending_owner_approval` (the default when absent: what waits for a
+yes, as before), `approved` (holds, which `POST /stock/requests/:id/cancel` lets go), `rejected`,
+`cancelled`, `fulfilled`, or `open` (waiting and approved) or `all`; anything else is `400
+bad_request`. Each request carries its `status`, and `hold_ends` (when an approved hold ends, else
+`null`). A cancel sends `seen` from the same row.
+
+Intake makes a proposal only; it reaches the catalogue when the owner confirms its facts (on the
+computer today). An approval needs `hold_until` in the future.
+
+**Photos** (2026-12-13). A photo the phone sends (intake, `POST /stock/:id/photos`, `POST
+/jobs/:id/photos`) is cleaned before it is kept: only the parts that hold the picture
+(`src/domain/images`), so EXIF (place, time, camera), XMP, comments, thumbnails and colour profiles are
+dropped; bytes that cannot be read through as a JPEG, PNG or WebP are refused `422 not_a_photo`. A
+photo's bytes are served the same way, cleaned again on the way out (photos kept from the computer's
+inbox folder or page before this date may hold metadata on disk; none of it is served). Byte routes
+need the token like every route, answer `cache-control: no-store`, `content-disposition: inline`.
+The app fetches them with the bearer header (an image component given the URL alone gets `401`).
+
+### Job photos
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /jobs/:id/photos` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), optional `stage` (`before`, `during`, `after`, `issue`, `delivery`; default `during`), optional `caption` (at most 300 characters) | `{ job_id, photo_id }`; `404 not_found`, `422 invalid_input` (stage or caption), `422 not_a_photo`, `422 bad_words`, `503 photos_off` |
+| `GET /jobs/:id/photos/:photo_id` | | the photo's bytes, cleaned, as above; `404 not_found` (not this job's, or removed) |
+
+`GET /jobs/:id` lists the job's photos (`photos: { id, caption, at }[]`).
+
+### The assistant's questions
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /ask/questions` | | `{ "questions": { id, from, question }[] }` (what the assistant asks the owner; `from` is the agent's title) |
+| `POST /ask/questions/:id` | `{ "answer": string }` | `{ "answered": true }`; `404 not_found`, `409 <code>` (no longer waiting), `422 bad_words` (a card number) |
+
+An answer is recorded as given `owner_phone`. `NeedsYou` items of kind `question` link here.
+
+### Automations
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /automations/:number/try` | | `{ simulated, awaiting_approval, owner_tasks, note }`; `409 refused` (for example its switch is off) |
+| `POST /automations/run` | | `{ simulated, awaiting_approval, skipped, failed, note }` |
+
+Both go into the SIMULATED outbox only; `simulated` counts messages written there, never sent.
+
+### Not in v2 (still computer only, or later)
+
+Appointment book/move/cancel, job create/complete, change orders, job photo describe and remove, suppliers and
+purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
+policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
+gated act still asking for the owner's yes) and on the computer.

@@ -169,9 +169,11 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		await q(`GRANT pg_write_all_data TO ${RUNTIME}`);
 		// The brief asks for "contains member_of_privileged". pg_write_all_data also holds
 		// UPDATE and DELETE on every table, so it is excess_table_privileges as well.
+		// reads_phone_secrets: the phone tables are among every table (review M1, 2026-12-13).
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"member_of_privileged",
 			"excess_table_privileges",
+			"reads_phone_secrets",
 		]);
 		await seedAuditRow();
 		// The DELETE privilege is real: only the trigger stops it now (23001, not 42501).
@@ -215,7 +217,7 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		await q(`REVOKE CREATE ON DATABASE "${database}" FROM ${RUNTIME}`);
 		expect(await applyRuntimeGrants(grantClient, decoyRoles)).toEqual({
 			ok: true,
-			statements: 8,
+			statements: 9,
 		});
 		expect(await privilege("public.audit_events", "UPDATE")).toBe(false);
 		expect(await privilege("public.negotiation_events", "UPDATE")).toBe(false);
@@ -359,7 +361,7 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		for (const run of ["first", "re-run"]) {
 			expect(await applyRuntimeGrants(grantClient, roles), run).toEqual({
 				ok: true,
-				statements: 8,
+				statements: 9,
 			});
 			expect(await checkRuntimeRole(q, roles), run).toEqual([]);
 		}

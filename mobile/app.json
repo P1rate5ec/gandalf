@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "Gandalf",
+    "slug": "gandalf",
+    "scheme": "gandalf",
+    "version": "1.2.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.gandalf.owner"
+    },
+    "android": {
+      "package": "app.gandalf.owner",
+      "adaptiveIcon": {
+        "backgroundColor": "#1E5E4E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Gandalf asks for Face ID before you approve money, deletions or messages to customers."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Gandalf lets you pick a photo of an item to add it to your stock.",
+          "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F5F2EA"
+        }
+      ],
+      "expo-asset",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

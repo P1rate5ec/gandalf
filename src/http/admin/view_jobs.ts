@@ -27,6 +27,7 @@ import {
 	SENT_HOW,
 } from "./view_office_common.js";
 import {
+	LINES_EXAMPLE,
 	LINES_HELP,
 	linesTable,
 	printPage,
@@ -189,7 +190,7 @@ export function changeOrderFormPage(job: JobRow, fmt: Formatter): SafeHtml {
 			title: html`New change order: ${jobTitle(job)}`,
 			lede: LINES_HELP,
 		})}
-${officeTextForm("change-order-draft", "Save the draft", { name: "lines", hint: "lines" }, [["title", "what changes"]], { job_id: job.id })}`,
+${officeTextForm("change-order-draft", "Save the draft", { name: "lines", hint: "lines", example: LINES_EXAMPLE }, [["title", "what changes"]], { job_id: job.id })}`,
 	});
 }
 

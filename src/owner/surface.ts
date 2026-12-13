@@ -20,7 +20,11 @@ import {
 	openQuestions,
 } from "../services/owner/agent_questions.js";
 import { getRun, listRuns, listSteps } from "../services/owner/agent_runs.js";
-import { getTask, listTasks } from "../services/owner/agent_tasks.js";
+import {
+	getTask,
+	listTasks,
+	requestStopAll,
+} from "../services/owner/agent_tasks.js";
 import { speakContext } from "../services/owner/spoken_records.js";
 import type { OwnerRunner } from "./runner.js";
 import { createVoiceDesk } from "./voice_desk.js";
@@ -99,6 +103,17 @@ export function createSurface(options: SurfaceOptions): AssistantSurface {
 		},
 		endControl() {
 			runner?.endControl();
+		},
+		async stopEverything() {
+			runner?.endControl();
+			let stopped_here = 0;
+			let pending_elsewhere = 0;
+			for (const task of await requestStopAll(deps))
+				if (runner?.holds(task.id) === true) {
+					await runner.stop(task.id);
+					stopped_here++;
+				} else pending_elsewhere++;
+			return { stopped_here, pending_elsewhere };
 		},
 		async control() {
 			return Promise.all(

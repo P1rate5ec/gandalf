@@ -34,7 +34,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"adapters/spool": ["zod"],
 	// Added 2026-11-24 with the folder (lane resale).
 	"adapters/stock_describer": ["@anthropic-ai/sdk"],
-	cli: ["yaml"],
+	// uqr added 2026-12-12 (the phone API): the pairing QR code, printed by pnpm phone:pair.
+	cli: ["uqr", "yaml"],
 	config: ["yaml", "zod"],
 	db: ["@electric-sql/pglite", "drizzle-orm", "pg"],
 	domain: ["libphonenumber-js", "yaml", "zod"],
@@ -43,6 +44,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"http/brain": ["fastify", "pino", "zod"],
 	// Added 2026-11-24: the owner's own server (src/owner/http).
 	"owner/http": ["fastify", "zod"],
+	// Added 2026-12-12: the owner's phone API (src/owner/phone_api).
+	"owner/phone_api": ["fastify", "zod"],
 	"http/phone": ["fastify", "zod"],
 	// Added 2026-11-24 (lane carrier): the carrier server.
 	"http/carrier": ["fastify", "pino", "zod"],

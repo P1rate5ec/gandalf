@@ -1,6 +1,7 @@
 import { is, sql } from "drizzle-orm";
 import { getTableConfig, isPgEnum, PgTable } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
+import { NO_ACCESS_PREFIX } from "./runtime_role_check.js";
 import * as schema from "./schema.js";
 
 /*
@@ -17,6 +18,11 @@ import * as schema from "./schema.js";
  * nothing in lists every column; a table declared outside `public` cannot be seen
  * here and counts as missing: all three refuse.
  *
+ * The phone tables (NO_ACCESS_PREFIX, review M1 of 2026-12-13) are the exception: the runtime
+ * and office roles hold no privilege there at all, so information_schema hides them. Their
+ * columns are read from pg_catalog.pg_attribute instead, which every role may read; it names
+ * the columns and never gives a row.
+ *
  * Then every enum label the code declares that the database lacks, as
  * `enum <type_name>.<label>`, after the columns (declaration order of schema.ts, then
  * label order). One-directional: a label the database has and the code lacks is not a
@@ -26,8 +32,19 @@ export async function missingSchemaColumns(db: Database): Promise<string[]> {
 	const result = await db.execute(
 		sql`select table_name, column_name from information_schema.columns where table_schema = 'public'`,
 	);
+	const hidden = await db.execute(
+		sql`select c.relname as table_name, a.attname as column_name
+			from pg_catalog.pg_attribute a
+			join pg_catalog.pg_class c on c.oid = a.attrelid
+			join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+			where n.nspname = 'public' and c.relkind in ('r', 'p')
+				and pg_catalog.starts_with(c.relname::pg_catalog.text, ${NO_ACCESS_PREFIX})
+				and a.attnum > 0 and not a.attisdropped`,
+	);
 	const present = new Set(
-		result.rows.map((r) => `${String(r.table_name)}.${String(r.column_name)}`),
+		[...result.rows, ...hidden.rows].map(
+			(r) => `${String(r.table_name)}.${String(r.column_name)}`,
+		),
 	);
 	const missing: string[] = [];
 	for (const table of Object.values(schema)) {

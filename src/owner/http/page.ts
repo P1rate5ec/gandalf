@@ -10,12 +10,12 @@ export function ownerPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
-<title>Assistant - Nick AI OS</title>
+<title>Assistant - Gandalf</title>
 <link rel="stylesheet" href="/owner.css">
 <script src="/owner.js" defer></script>
 </head>
 <body data-state="locked">
-<header><p class="brand">Nick AI OS <small>Assistant</small></p><p class="meta"><span id="model"></span><span id="voice"></span></p></header>
+<header><p class="brand">Gandalf <small>Assistant</small></p><p class="meta"><span id="model"></span><span id="voice"></span></p></header>
 <main>
 <section class="talk" aria-label="Talk">
 <p id="state" role="status">Open this page from the link the test drive gives you.</p>
@@ -82,6 +82,9 @@ body[data-state=listening] #orb, body[data-state=hearing] #orb { border-color: v
 body[data-state=speaking] #orb { background: var(--color-background-gray); border-color: var(--color-accent); color: var(--color-text-gray); }
 #live { color: var(--color-text-secondary); overflow-wrap: anywhere; }
 #live:empty, #control:empty, #drivers:empty { display: none; }
+#log:empty::before { content: "Nothing said yet."; }
+#steps:empty::before { content: "No steps yet."; }
+#log:empty::before, #steps:empty::before { display: block; color: var(--color-text-secondary); }
 form { display: flex; gap: var(--spacing-2); width: 100%; }
 form button { flex: none; }
 #control { overflow-wrap: anywhere; font-weight: var(--font-weight-medium); }

@@ -6,6 +6,7 @@ import {
 	APPEND_ONLY_TABLES,
 	applyRuntimeGrants,
 	checkRuntimeRole,
+	NO_ACCESS_TABLES,
 	OWNER_ONLY_TABLES,
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
@@ -44,7 +45,7 @@ let owner: Conn;
 const q = (statement: string, params: unknown[]) =>
 	scratch.admin(statement, params);
 
-/** The eight statements, run by the owner on one session. */
+/** The nine statements, run by the owner on one session. */
 async function applyStatementsAsOwner(): Promise<void> {
 	const c = await scratch.client("owner");
 	try {
@@ -218,8 +219,30 @@ test("the server refuses the runtime role every write on every owner-only table"
 		expect(
 			await sqlState(runtime, `SELECT 1 FROM "${table}" LIMIT 1`),
 			table,
-		).toBe("ok");
+		).toBe(NO_ACCESS_TABLES.includes(table) ? "42501" : "ok");
 	}
+});
+
+// Review M1 (2026-12-13): no pairing-code or device-token digest is readable by the public role.
+test("the server refuses the runtime role any read of the phone tables", async () => {
+	expect(NO_ACCESS_TABLES.length).toBe(2);
+	for (const read of [
+		"SELECT code_sha256 FROM owner_agent_phone_pairing_codes",
+		"SELECT token_sha256 FROM owner_agent_phone_devices",
+		"SELECT count(*) FROM owner_agent_phone_devices",
+	])
+		expect(await sqlState(runtime, read), read).toBe("42501");
+	expect(
+		await sqlState(owner, "SELECT count(*) FROM owner_agent_phone_devices"),
+	).toBe("ok");
+	// pg_read_all_data is not on the privileged list, but it reads every table: the checker says so.
+	try {
+		await scratch.admin(`GRANT pg_read_all_data TO ${roles.runtime_role}`);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_phone_secrets"]);
+	} finally {
+		await scratch.admin(`REVOKE pg_read_all_data FROM ${roles.runtime_role}`);
+	}
+	expect(await checkRuntimeRole(q, roles)).toEqual([]);
 });
 
 test("the server lets it update every table the public processes write", async () => {
@@ -291,13 +314,15 @@ test("refuses a privileged or owner-member runtime role", async () => {
 		// Not owns_objects: the owner role is excluded, pg_database_owner is pinned (no
 		// pg_shdepend rows), and the database's own owner row has dbid 0. Not
 		// unsafe_default_privileges: the owner's public entry grants only SELECT, INSERT,
-		// UPDATE and USAGE, SELECT (statements 6 and 7).
+		// UPDATE and USAGE, SELECT (statements 6 and 7). reads_phone_secrets: the owner owns
+		// the phone tables too (review M1, 2026-12-13).
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"member_of_owner",
 			"create_on_public",
 			"create_on_database",
 			"owns_database_or_schema",
 			"excess_table_privileges",
+			"reads_phone_secrets",
 		]);
 		await scratch.admin(
 			`REVOKE ${roles.owner_role} FROM ${roles.runtime_role}`,
@@ -428,7 +453,7 @@ test("the grant command fixes CREATE granted to PUBLIC on public", async () => {
 		try {
 			expect(await applyRuntimeGrants(c, roles)).toEqual({
 				ok: true,
-				statements: 8,
+				statements: 9,
 			});
 		} finally {
 			await c.end();

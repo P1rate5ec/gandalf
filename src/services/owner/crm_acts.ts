@@ -89,10 +89,12 @@ export function completeOwnerTask(
 	deps: ServiceDeps,
 	task_id: string,
 	urgent_approved: boolean,
+	/** The version the owner was shown; another version now is `changed` and nothing is done. */
+	seen?: { updated_at: Date },
 ): Promise<
 	Result<
 		{ task_id: string },
-		NotFound | { code: "not_open" | "urgent_needs_approval" }
+		NotFound | { code: "not_open" | "urgent_needs_approval" | "changed" }
 	>
 > {
 	return inTransaction(deps, async (tx, txDeps) => {
@@ -107,6 +109,11 @@ export function completeOwnerTask(
 			return err({ code: "urgent_needs_approval" as const });
 		if (!canTransitionTask(row.status, "done", "owner").ok)
 			return err({ code: "not_open" as const });
+		if (
+			seen !== undefined &&
+			row.updatedAt.getTime() !== seen.updated_at.getTime()
+		)
+			return err({ code: "changed" as const });
 		await tx
 			.update(tasks)
 			.set({ status: "done", updatedAt: deps.clock.now() })

@@ -27,6 +27,8 @@ export const OWNER_TASK_SOURCES = Object.freeze([
 	"voice",
 	/** A standing task the owner approved; the owner server starts it. */
 	"schedule",
+	/** Asked from the owner's paired phone (`POST /ask`, migration 0020, review m6). */
+	"owner_phone",
 ] as const);
 export type OwnerTaskSource = (typeof OWNER_TASK_SOURCES)[number];
 
@@ -77,5 +79,7 @@ export const DECIDED_VIA = Object.freeze([
 	"owner_terminal",
 	/** The signed-in owner's spoken yes or no (the owner's ruling of 2026-11-24). */
 	"owner_voice",
+	/** The owner's paired phone (src/owner/phone_api), after its own biometric check. */
+	"owner_phone",
 ] as const);
 export type DecidedVia = (typeof DECIDED_VIA)[number];

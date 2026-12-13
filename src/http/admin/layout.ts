@@ -96,12 +96,12 @@ export function page(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
-<title>${title} - Nick AI OS</title>
+<title>${title} - Gandalf</title>
 <style>${raw(STYLESHEET)}</style>
 </head>
 <body>
 <a href="#main" class="skip">Skip to content</a>
-<header class="topbar"><p class="brand"><a href="/">Nick AI OS</a></p>${back(where)}</header>
+<header class="topbar"><p class="brand"><a href="/">Gandalf</a></p>${back(where)}</header>
 <div class="shell">
 ${rail(where)}
 <div class="column">

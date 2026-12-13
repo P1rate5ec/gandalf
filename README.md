@@ -1,4 +1,4 @@
-# Nick AI OS
+# Gandalf
 
 An AI phone receptionist and a small CRM core for a construction company that also
 buys and resells products. The receptionist is a text "brain": it takes the caller's words

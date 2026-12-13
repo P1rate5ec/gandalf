@@ -191,6 +191,7 @@ export interface LeadRow {
 	details: string | null;
 	is_verified: boolean;
 	is_seeded: boolean;
+	contact_id: string | null;
 	contact_name: string | null;
 	call_id: string | null;
 }
@@ -209,6 +210,7 @@ export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
 			details: leads.details,
 			is_verified: leads.isVerified,
 			is_seeded: leads.isSeeded,
+			contact_id: leads.contactId,
 			contact_name: contacts.fullName,
 			call_id: leads.callId,
 		})
@@ -271,6 +273,8 @@ export interface TaskRow {
 	title: string;
 	body: string | null;
 	created_at: Date;
+	/** The task's version, as a stale check compares it. */
+	updated_at: Date;
 	is_seeded: boolean;
 	call_id: string | null;
 }
@@ -286,6 +290,7 @@ export async function listTaskRows(deps: ServiceDeps): Promise<TaskRow[]> {
 			title: tasks.title,
 			body: tasks.body,
 			created_at: tasks.createdAt,
+			updated_at: tasks.updatedAt,
 			is_seeded: tasks.isSeeded,
 			call_id: tasks.callId,
 		})
@@ -631,6 +636,7 @@ export async function getContactView(
 					details: leads.details,
 					is_verified: leads.isVerified,
 					is_seeded: leads.isSeeded,
+					contact_id: leads.contactId,
 					contact_name: contacts.fullName,
 					call_id: leads.callId,
 				})
@@ -664,6 +670,7 @@ export async function getContactView(
 					title: tasks.title,
 					body: tasks.body,
 					created_at: tasks.createdAt,
+					updated_at: tasks.updatedAt,
 					is_seeded: tasks.isSeeded,
 					call_id: tasks.callId,
 				})

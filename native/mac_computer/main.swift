@@ -228,7 +228,7 @@ func requireApprovedWindow(_ request: Object) -> Front {
     var relaxed = now.json
     relaxed["title"] = expected["title"]
     if !sameScreen(relaxed, expected) { refuse("screen_changed") }
-    if let title = now.json["title"] as? String, title.contains("Nick AI OS") { refuse("own_page") }
+    if let title = now.json["title"] as? String, title.contains("Gandalf") { refuse("own_page") }
     return now
 }
 func wait(_ start: (@escaping (Bool) -> Void) -> Void) {

@@ -81,7 +81,7 @@ test("G: a decoy schema on the owner's search_path cannot take the UPDATE revoke
 		// B2: statement 4 names the schema, so the decoy cannot take the revoke.
 		expect(await applyRuntimeGrants(c, b.roles)).toEqual({
 			ok: true,
-			statements: 8,
+			statements: 9,
 		});
 		expect(await b.privilege("public.audit_events", "UPDATE")).toBe(false);
 		expect(await b.privilege("public.negotiation_events", "UPDATE")).toBe(
@@ -295,7 +295,7 @@ test("K: the correct setup after 0005 reports [] before, after and on a re-run",
 		for (const run of ["first", "re-run"]) {
 			expect(await applyRuntimeGrants(c, b.roles), run).toEqual({
 				ok: true,
-				statements: 8,
+				statements: 9,
 			});
 			expect(await checkRuntimeRole(b.q, b.roles), run).toEqual([]);
 		}

@@ -86,7 +86,7 @@ export function calendarText(calendar: {
 	const lines = [
 		"BEGIN:VCALENDAR",
 		"VERSION:2.0",
-		"PRODID:-//Nick AI OS//Visits//EN",
+		"PRODID:-//Gandalf//Visits//EN",
 		"CALSCALE:GREGORIAN",
 		"METHOD:PUBLISH",
 		...(calendar.name === undefined

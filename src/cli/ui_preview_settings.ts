@@ -28,7 +28,7 @@ export const DEFAULT_OUT = "var/ui_preview";
  * `--snapshot` at the wrong file), not against someone with access to the files.
  */
 export const PREVIEW_PROVENANCE =
-	"nick-ai-os ui:preview data step v1: demo seed and simulator runs only";
+	"gandalf ui:preview data step v1: demo seed and simulator runs only";
 
 /** The marker file in the output folder: the preview's own files, one per line. */
 export const MARKER_FILE = ".ui-preview";

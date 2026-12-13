@@ -17,6 +17,7 @@ import {
 	statusPill,
 	table,
 } from "./components.js";
+import { type DocChoices, withNone } from "./doc_choices.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -29,6 +30,7 @@ import {
 	SENT_HOW,
 } from "./view_office_common.js";
 import {
+	LINES_EXAMPLE,
 	LINES_HELP,
 	linesTable,
 	printPage,
@@ -103,7 +105,11 @@ ${block(
 	});
 }
 
-export function invoiceFormPage(fmt: Formatter, job?: JobRow): SafeHtml {
+export function invoiceFormPage(
+	fmt: Formatter,
+	job?: JobRow,
+	choices?: DocChoices,
+): SafeHtml {
 	return page({
 		title: "New invoice",
 		active: "/invoices",
@@ -115,17 +121,23 @@ ${
 		? officeTextForm(
 				"invoice-draft",
 				"Save the draft",
-				{ name: "lines", hint: "lines" },
-				[
-					["contact_id", "contact id"],
-					["job_id", "job id, or empty"],
-					["title", "title"],
-				],
+				{ name: "lines", hint: "lines", example: LINES_EXAMPLE },
+				choices === undefined
+					? [
+							["contact_id", "contact id"],
+							["job_id", "job id, or empty"],
+							["title", "title"],
+						]
+					: [
+							["contact_id", "customer", choices.contact, choices.contacts],
+							["job_id", "the job, if any", "", withNone(choices.jobs)],
+							["title", "title"],
+						],
 			)
 		: officeTextForm(
 				"invoice-draft",
 				"Save the draft",
-				{ name: "lines", hint: "lines" },
+				{ name: "lines", hint: "lines", example: LINES_EXAMPLE },
 				[["title", "title"]],
 				{ contact_id: job.contact_id, job_id: job.id },
 			)

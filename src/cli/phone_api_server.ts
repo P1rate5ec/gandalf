@@ -1,0 +1,145 @@
+/**
+ * `pnpm phone:api`: the owner's phone API (docs/mobile/api-contract.md), on its own port, with its
+ * own database connection and the owner's assistant composed as `pnpm owner:server` composes it
+ * (invariant 1: nothing of the public receptionist is loaded here). It listens on 127.0.0.1 unless
+ * the owner sets PHONE_API_HOST himself; to reach it from away, see docs/runbooks/phone.md.
+ *   PHONE_API_HOST       default 127.0.0.1
+ *   PHONE_API_PORT       default 4340
+ *   OWNER_DATABASE_URL   the owner's database connection (as pnpm owner:server)
+ *   OWNER_BUSINESS_CONFIG, SITE_LINK_SECRET, RESALE_DIR and the OWNER_AGENT_* switches as there.
+ *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
+ *   PHONE_PAIRING_KEY_FILE  default var/phone_pairing.key (made by the first pnpm phone:pair)
+ *   LOG_LEVEL            default info; a failed request is logged by route and error class only
+ * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
+ */
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import { createLogger } from "../adapters/logging/logger.js";
+import {
+	DEFAULT_PHOTO_DIR,
+	FolderPhotoStore,
+} from "../adapters/photos/folder.js";
+import {
+	DEFAULT_BUSINESS_CONFIG_PATH,
+	loadBusinessConfig,
+} from "../config/business.js";
+import { EnvError } from "../config/env.js";
+import { composeOwner } from "../owner/compose.js";
+import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
+import {
+	pairingKeyPath,
+	pairingKeySource,
+} from "../owner/phone_api/pairing_key.js";
+import { resaleDevices } from "../owner/resale_devices.js";
+import { ownerSwitchProblems } from "../owner/switches.js";
+import { checkDatabase } from "../services/readiness.js";
+import { messagePort } from "./message_port.js";
+import { isDirectRun, openDatabase } from "./open_database.js";
+import { resolveOwnerModels } from "./owner_models.js";
+import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
+import { runCli } from "./run_cli.js";
+import { linkSecretProblem, serviceDeps } from "./service_deps.js";
+
+const RESUME_MS = 60_000;
+
+export interface PhoneApiSettings {
+	readonly host: string;
+	readonly port: number;
+	readonly database_url: string;
+	readonly business_path: string;
+	readonly link_secret: string | undefined;
+}
+
+const portOf = (value: string | undefined): number | undefined =>
+	value !== undefined &&
+	/^\d{1,5}$/.test(value) &&
+	Number(value) > 0 &&
+	Number(value) < 65_536
+		? Number(value)
+		: undefined;
+
+/** An IPv4 address or a host name; never a scheme, a path or a port. */
+const HOST =
+	/^(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?)$/i;
+
+/** Every problem by name, never by value. */
+export function phoneApiSettings(
+	env: Readonly<Record<string, string | undefined>>,
+): PhoneApiSettings {
+	const problems: string[] = [];
+	if (env.NODE_ENV === "production")
+		problems.push(
+			"NODE_ENV is production: the phone API runs on the owner's computer only",
+		);
+	const host = env.PHONE_API_HOST || "127.0.0.1";
+	if (!HOST.test(host)) problems.push("PHONE_API_HOST is not an address");
+	const port = portOf(env.PHONE_API_PORT || String(DEFAULT_PHONE_API_PORT));
+	if (port === undefined) problems.push("PHONE_API_PORT is not a port");
+	const database_url = env.OWNER_DATABASE_URL ?? "";
+	if (database_url === "") problems.push("OWNER_DATABASE_URL is missing");
+	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
+	problems.push(...ownerSwitchProblems(env));
+	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
+	return {
+		host,
+		port,
+		database_url,
+		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
+		link_secret: env.SITE_LINK_SECRET || undefined,
+	};
+}
+
+async function main(): Promise<void> {
+	const settings = phoneApiSettings(process.env);
+	const config = loadBusinessConfig(settings.business_path);
+	const models = resolveOwnerModels(process.env);
+	const handle = await openDatabase({
+		...process.env,
+		DATABASE_URL: settings.database_url,
+		DATABASE_MIGRATE: "off",
+	});
+	const deps = serviceDeps(handle.db, config, settings.link_secret);
+	const { surface, runner } = composeOwner({
+		deps,
+		env: process.env,
+		repo: process.cwd(),
+		business_file: settings.business_path,
+		...(models.llm === undefined ? {} : { llm: models.llm }),
+		...(models.cheap_llm === undefined ? {} : { cheap_llm: models.cheap_llm }),
+		...(models.off_reason === undefined
+			? {}
+			: { off_reason: models.off_reason }),
+	});
+	const resale = resaleDevices(process.env, resolve(process.cwd()));
+	const app = buildPhoneApi({
+		services: { ...deps, ...resale.devices },
+		surface,
+		messages: messagePort(deps),
+		random: (size) => new Uint8Array(randomBytes(size)),
+		job_photos: new FolderPhotoStore(
+			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+		),
+		ready: async () => (await checkDatabase(handle.db)).ok,
+		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
+		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
+	});
+	for (const signal of ["SIGINT", "SIGTERM"] as const)
+		process.once(signal, () => {
+			void app
+				.close()
+				.then(() => surface.close())
+				.then(() => handle.close())
+				.finally(() => process.exit(0));
+		});
+	await app.listen({ host: settings.host, port: settings.port });
+	await runner?.resume();
+	setInterval(
+		() => void runner?.resume().catch(() => undefined),
+		RESUME_MS,
+	).unref();
+	process.stdout.write(
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}). Pair a phone with: pnpm phone:pair\n`,
+	);
+}
+
+if (isDirectRun(import.meta.url)) await runCli("phone API", main);

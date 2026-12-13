@@ -34,7 +34,7 @@ async function world(kind: RuntimeKind): Promise<World> {
 					},
 					kind,
 				),
-			).toEqual({ ok: true, statements: 8 });
+			).toEqual({ ok: true, statements: 9 });
 		} finally {
 			await c.end();
 		}

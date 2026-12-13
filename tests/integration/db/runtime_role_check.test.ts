@@ -4,9 +4,11 @@ import {
 	APPEND_ONLY_TABLES,
 	applyRuntimeGrants,
 	checkRuntimeRole,
+	NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	WORKER_WRITE_TABLES,
 } from "../../../src/db/runtime_role.js";
+import { missingSchemaColumns } from "../../../src/db/schema_check.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 
 // These tests prove the checker's LOGIC against PGlite's catalog. They are in addition to
@@ -116,6 +118,32 @@ describe("checkRuntimeRole on PGlite", () => {
 		]);
 	});
 
+	// Review M1 (2026-12-13): reading a pairing-code digest is a step into the owner's world.
+	test("SELECT on a phone table is reported as reads_phone_secrets", async () => {
+		await q(
+			`GRANT SELECT ON owner_agent_phone_pairing_codes TO ${RUNTIME}`,
+			[],
+		);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_phone_secrets"]);
+		await q(
+			`REVOKE SELECT ON owner_agent_phone_pairing_codes FROM ${RUNTIME}`,
+			[],
+		);
+		await q(
+			`GRANT SELECT (code_sha256) ON owner_agent_phone_pairing_codes TO ${RUNTIME}`,
+			[],
+		);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_phone_secrets"]);
+		await q(
+			`REVOKE SELECT (code_sha256) ON owner_agent_phone_pairing_codes FROM ${RUNTIME}`,
+			[],
+		);
+		await q(`GRANT SELECT ON owner_agent_phone_devices TO PUBLIC`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_phone_secrets"]);
+		await q(`REVOKE SELECT ON owner_agent_phone_devices FROM PUBLIC`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+	});
+
 	test("a role that does not exist is reported as not_found", async () => {
 		expect(
 			await checkRuntimeRole(q, {
@@ -137,12 +165,12 @@ describe("applyRuntimeGrants on PGlite", () => {
 		expect(await privilege("audit_events", "INSERT")).toBe(false);
 	});
 
-	test("a safe runtime role gets the eight statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
+	test("a safe runtime role gets the nine statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
 		// ALTER DEFAULT PRIVILEGES FOR ROLE "w1_ow" succeeds here because the session user is
 		// a superuser (no membership in w1_ow is needed).
 		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
 			ok: true,
-			statements: 8,
+			statements: 9,
 		});
 		for (const table of ["audit_events", "negotiation_events"]) {
 			expect(await privilege(table, "INSERT"), `${table} INSERT`).toBe(true);
@@ -166,7 +194,9 @@ describe("applyRuntimeGrants on PGlite", () => {
 		const appendOnly: readonly string[] = APPEND_ONLY_TABLES;
 		for (const { relname } of rows) {
 			const may = open.includes(relname);
-			expect(await privilege(relname, "SELECT"), relname).toBe(true);
+			expect(await privilege(relname, "SELECT"), relname).toBe(
+				!NO_ACCESS_TABLES.includes(relname),
+			);
 			expect(await privilege(relname, "INSERT"), relname).toBe(may);
 			expect(await privilege(relname, "UPDATE"), relname).toBe(
 				may && !appendOnly.includes(relname),
@@ -205,7 +235,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 	test("the office role writes the owner's records, not the owner agent's, and owns nothing", async () => {
 		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
 			ok: true,
-			statements: 8,
+			statements: 9,
 		});
 		for (const table of ["invoices", "stock_items", "outbound_approvals"])
 			expect(await privilege(table, "UPDATE"), table).toBe(true);
@@ -215,4 +245,38 @@ describe("applyRuntimeGrants on PGlite", () => {
 		await applyRuntimeGrants(grantClient, roles);
 		expect(await privilege("invoices", "UPDATE")).toBe(false);
 	});
+
+	// Review M1 (2026-12-13): neither kind can read a pairing-code or device-token digest.
+	test.each(["public", "office"] as const)(
+		"the %s role cannot read, write or reference the phone tables, and the database refuses it",
+		async (kind) => {
+			// A role granted before the ninth statement existed: SELECT on every table.
+			await q(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${RUNTIME}`, []);
+			expect(await applyRuntimeGrants(grantClient, roles, kind)).toEqual({
+				ok: true,
+				statements: 9,
+			});
+			for (const table of NO_ACCESS_TABLES)
+				for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
+					expect(await privilege(table, p), `${table} ${p}`).toBe(false);
+			expect(await checkRuntimeRole(q, roles)).toEqual([]);
+			await q(`SET ROLE ${RUNTIME}`, []);
+			try {
+				for (const read of [
+					"select code_sha256 from owner_agent_phone_pairing_codes",
+					"select token_sha256 from owner_agent_phone_devices",
+					"select count(*) from owner_agent_phone_devices",
+				])
+					await expect(q(read, []), read).rejects.toThrow(/permission denied/);
+				// Everything else it reads as before.
+				await q("select count(*) from owner_agent_approvals", []);
+				await q("select count(*) from contacts", []);
+				// The schema gate still sees the phone tables' columns (from pg_attribute), so the
+				// brain, the site and the admin start on such a role.
+				expect(await missingSchemaColumns(t.db)).toEqual([]);
+			} finally {
+				await q("RESET ROLE", []);
+			}
+		},
+	);
 });

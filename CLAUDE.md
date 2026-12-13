@@ -1,4 +1,4 @@
-# Nick AI OS — workspace identity (Layer 0)
+# Gandalf — workspace identity (Layer 0)
 
 An AI operating system for a construction company that also buys and resells products.
 The heart is a customer-facing AI voice receptionist; around it sit an owner-only voice

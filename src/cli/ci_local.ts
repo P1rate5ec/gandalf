@@ -111,10 +111,17 @@ export const SETUP_RULES: readonly SetupRule[] = [
 	{
 		id: "dependency-install",
 		reason:
-			"installs dependencies on a fresh hosted runner; here the existing node_modules is used (the stand-in never reinstalls while others work in the tree)",
+			"installs dependencies on a fresh hosted runner; here the existing node_modules (and mobile/node_modules, made once by `npm ci --prefix mobile --ignore-scripts`) is used (the stand-in never reinstalls while others work in the tree)",
 		claims: (lines) =>
-			lines.some((line) => /^pnpm\s+(i|install|add|ci)(\s|$)/.test(line)),
-		forms: [/^pnpm install --frozen-lockfile$/],
+			lines.some(
+				(line) =>
+					/^pnpm\s+(i|install|add|ci)(\s|$)/.test(line) ||
+					/^npm\s+(i|install|add|ci)\s+--prefix\s+mobile(\s|$)/.test(line),
+			),
+		forms: [
+			/^pnpm install --frozen-lockfile$/,
+			/^npm ci --prefix mobile --ignore-scripts$/,
+		],
 	},
 	{
 		id: "hosted-tool-install",
@@ -354,6 +361,31 @@ function vitestPart(line: string): Record<string, number> | undefined {
 }
 
 /** The last "Test Files" and "Tests" summary lines of a vitest run. */
+/** "1 failed, 4 passed, 5 total" as { failed: 1, passed: 4, total: 5 }. */
+function jestPart(text: string): Record<string, number> | undefined {
+	const result: Record<string, number> = {};
+	for (const part of text.split(",")) {
+		const found = /^\s*(\d+)\s+([a-z]+)\s*$/.exec(part);
+		if (found === null) return undefined;
+		result[found[2] as string] = Number(found[1]);
+	}
+	return result;
+}
+
+/** Jest's summary (the phone app, mobile/): `Test Suites:` and `Tests:` lines. */
+export function parseJestCounts(output: string): Counts {
+	const counts: Counts = {};
+	for (const line of stripAnsi(output).split("\n")) {
+		const suites = /^\s*Test Suites:\s+(.*)$/.exec(line);
+		const tests = /^\s*Tests:\s+(.*)$/.exec(line);
+		const part = jestPart((suites ?? tests)?.[1] ?? "");
+		if (part === undefined) continue;
+		if (suites) counts.testFiles = part;
+		else if (tests) counts.tests = part;
+	}
+	return counts;
+}
+
 export function parseVitestCounts(output: string): Counts {
 	const counts: Counts = {};
 	for (const line of stripAnsi(output).split("\n")) {
@@ -413,6 +445,8 @@ export const COMMAND_PROFILES: Readonly<Record<string, CommandProfile>> = {
 		envNames: ["PG_TEST_ADMIN_URL"],
 		counts: parseVitestCounts,
 	},
+	"npm --prefix mobile run typecheck": { requires: "npm" },
+	"npm --prefix mobile test": { requires: "npm", counts: parseJestCounts },
 };
 
 const NETWORK_ERROR =

@@ -14,6 +14,13 @@ export const MIN_SERVER_VERSION_NUM = 150000;
 /** PostgreSQL 17: the MAINTAIN privilege and the pg_maintain role. */
 const MAINTAIN_SERVER_VERSION_NUM = 170000;
 
+/**
+ * The tables no runtime role may touch at all, not even read (review M1, 2026-12-13): the owner's
+ * paired phones and their pairing codes. A digest read there is a step from the public world into
+ * the owner's (invariant 1). Every table whose name starts with this, a new one included.
+ */
+export const NO_ACCESS_PREFIX = "owner_agent_phone_";
+
 /** An unquoted-safe PostgreSQL role name: lower case, at most 63 bytes. */
 export const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
@@ -39,6 +46,7 @@ export type RoleProblem =
 	| "excess_table_privileges"
 	| "can_set_replication_role"
 	| "unsafe_default_privileges"
+	| "reads_phone_secrets"
 	| "append_only_triggers_not_enabled"
 	| "not_found";
 
@@ -237,6 +245,14 @@ select
       -- grantee 0 is PUBLIC; it is never looked up as a role.
       and (x.grantee = 0::pg_catalog.oid or x.grantee in (select m.oid from m))
   ) as unsafe_default_privileges,
+  exists (
+    select 1 from m cross join pg_catalog.pg_class c
+    where c.relnamespace = (select pub.oid from pub)
+      and c.relkind in ('r', 'p')
+      and pg_catalog.starts_with(c.relname::pg_catalog.text, '${NO_ACCESS_PREFIX}')
+      and (pg_catalog.has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+           or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
+  ) as reads_phone_secrets,
   (
     select pg_catalog.count(*) from pg_catalog.pg_trigger t
     join pg_catalog.pg_class c on c.oid = t.tgrelid
@@ -271,6 +287,7 @@ const RELATION_PROBLEMS = [
 	"excess_table_privileges",
 	"can_set_replication_role",
 	"unsafe_default_privileges",
+	"reads_phone_secrets",
 ] as const satisfies readonly RoleProblem[];
 
 /**

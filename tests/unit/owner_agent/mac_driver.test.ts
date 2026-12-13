@@ -128,13 +128,13 @@ describe("the owner's Mac", () => {
 		["protected_app", { bundle: "com.apple.Passwords" }],
 		["protected_app", { bundle: "com.apple.SecurityAgent" }],
 		["protected_app", { bundle: "x.y", app: "System Settings" }],
-		["own_page", { bundle: "com.apple.Terminal", title: "Nick AI OS owner" }],
+		["own_page", { bundle: "com.apple.Terminal", title: "Gandalf owner" }],
 		["own_page", { url: "http://127.0.0.1:4320/" }],
 		["own_page", { url: "http://localhost:4320/x" }],
 		["own_page", { url: "http://127.1:4320/" }],
 		["own_page", { url: "http://[::1]:4320/" }],
 		["own_page", { url: "http://127.0.0.1:4301/desk" }],
-		["own_page", { title: "Assistant - Nick AI OS" }],
+		["own_page", { title: "Assistant - Gandalf" }],
 		["no_front_window", { bundle: "" }],
 	];
 	test.each(refused)(
@@ -224,7 +224,7 @@ describe("the owner's Mac", () => {
 	});
 
 	test("its own page is waited out for a moment, never used", async () => {
-		const computer = mac({ title: "Assistant - Nick AI OS" });
+		const computer = mac({ title: "Assistant - Gandalf" });
 		Object.assign(computer, {});
 		const patient = new MacComputer({
 			helper: { file: process.execPath, args: [join(dir, "helper.mjs")] },

@@ -3,7 +3,7 @@
  * admin page is given an implementation (src/owner/surface.ts) and never imports the owner side.
  */
 
-export type ClickVia = "inspection_ui" | "owner_terminal";
+export type ClickVia = "inspection_ui" | "owner_terminal" | "owner_phone";
 
 export interface DriverState {
 	readonly name: string;
@@ -105,12 +105,21 @@ export interface AssistantSurface {
 	/** Plain text in, whatever it came from. */
 	submit(
 		text: string,
-		source: "assistant_page" | "terminal" | "voice",
+		source: "assistant_page" | "terminal" | "voice" | "owner_phone",
 		conversation_id?: string,
 	): Promise<{ ok: true; task_id: string } | { ok: false; code: string }>;
 	stop(task_id: string): Promise<boolean>;
 	/** Ends control of the computer for every task, at once. */
 	endControl(): void;
+	/**
+	 * Ends control of the computer here and asks every live task to stop: `stopped_here` were run
+	 * by this process and are stopped now; `pending_elsewhere` are another process's (`pnpm
+	 * owner:server`, or none alive) and stop at that runner's next heartbeat.
+	 */
+	stopEverything(): Promise<{
+		stopped_here: number;
+		pending_elsewhere: number;
+	}>;
 	control(): Promise<readonly ControlView[]>;
 	tasks(): Promise<readonly TaskSummary[]>;
 	task(id: string): Promise<TaskView | undefined>;
