@@ -21,7 +21,9 @@ import { problem } from "./shapes.js";
  * sends from another site (Origin, Sec-Fetch-Site) is refused, so no page can drive it.
  */
 
-export const API_VERSION = 1;
+/** Every version this server answers, on the one base; `/healthz` names the highest. */
+export const API_VERSIONS = [1, 2] as const;
+export const API_VERSION = Math.max(...API_VERSIONS);
 export const PREFIX = "/m/v1";
 
 export interface PhoneApiDeps {
@@ -121,6 +123,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 	app.get(`${PREFIX}/healthz`, async () => ({
 		ok: true,
 		version: API_VERSION,
+		versions: API_VERSIONS,
 	}));
 	app.post(`${PREFIX}/pair`, async (req, reply) => {
 		const body = pairBody.safeParse(req.body);

@@ -41,7 +41,8 @@ describe("identity", () => {
 		h.token = "";
 		expect(await h.get("/healthz")).toEqual({
 			status: 200,
-			body: { ok: true, version: 1 },
+			// The highest version served, and every version served (v1 and v2 share one base).
+			body: { ok: true, version: 2, versions: [1, 2] },
 		});
 		expect(await h.get("/me")).toMatchObject({
 			status: 401,

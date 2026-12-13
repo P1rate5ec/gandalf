@@ -29,7 +29,7 @@ both.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /healthz` | | `{ "ok": true, "version": 1 }` |
+| `GET /healthz` | | `{ "ok": true, "version": 2, "versions": [1, 2] }` (highest served, and all served; see v1 as built 18) |
 | `POST /pair` | `{ "code": string, "device_name": string }` | `{ "device_id": string, "token": string }` |
 | `GET /me` | | `Me` |
 | `GET /today` | | `Today` |
@@ -170,6 +170,9 @@ mobile app follows this list.
     `holds_card` refusal still comes after a matching hash (approve on the computer); decline works.
     An approval no longer in the open list is never approved from the phone (`404 not_found` or
     `changed`).
+18. `GET /healthz` (2026-12-13) answers `version`: the highest version served (now `2`), and
+    `versions`: every version served on the same base (`[1, 2]`). An app checks that the version it
+    needs is in `versions`; before this date the server said `1` while serving v2.
 
 ## v2 (2026-12-12)
 
