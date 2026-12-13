@@ -136,7 +136,7 @@ describe("the extraction table", () => {
 	test("hours come from the structured data, with what it said beside them", () => {
 		const hours = by("hours.weekly");
 		expect(hours?.found).toBe("data");
-		expect((hours?.value as unknown[]).length).toBe(6);
+		expect(hours?.value).toHaveLength(6);
 		expect(hours?.quote).toContain("Monday");
 	});
 
