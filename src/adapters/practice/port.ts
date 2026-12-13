@@ -9,6 +9,16 @@ export interface PracticeRequest {
 	readonly max_usd: number;
 }
 
+/** One practice call's lines, in order (D-164). */
+export interface PracticeTranscript {
+	readonly name: string;
+	readonly question: string;
+	readonly lines: readonly {
+		readonly who: "caller" | "receptionist" | "event";
+		readonly text: string;
+	}[];
+}
+
 export interface PracticeResult {
 	readonly ok: boolean;
 	readonly code?: string;
@@ -19,6 +29,8 @@ export interface PracticeResult {
 	readonly missing: number;
 	/** Where the page was written. */
 	readonly file: string | null;
+	/** Each call's lines; empty when the child said none. */
+	readonly transcripts?: readonly PracticeTranscript[];
 }
 
 export interface PracticeRunner {

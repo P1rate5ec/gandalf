@@ -229,6 +229,12 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"fact_proposals.open_question",
 	"fact_proposals.state",
 	"fact_proposals.file_sha256",
+	// D-164: the owner's own public website and the pages of it that were read; no caller's data.
+	"fact_proposals.source_url",
+	"website_imports.address",
+	"website_imports.state",
+	"website_imports.outcome",
+	"website_imports.pages_json",
 	"unanswered_questions.kind",
 	"unanswered_questions.state",
 	"unanswered_hits.source_kind",

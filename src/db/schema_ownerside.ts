@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	primaryKey,
@@ -132,6 +134,48 @@ export const unansweredHits = pgTable(
 	],
 );
 
+export const WEBSITE_IMPORT_STATES = ["done", "failed"] as const;
+
+/**
+ * One reading of the owner's website for setup (migration 0025, D-164): which address, which
+ * pages were read, how many facts were proposed, or why it failed (a fixed word). The facts
+ * themselves are proposals below, each with the page and the words it came from.
+ */
+export const websiteImports = pgTable(
+	"website_imports",
+	{
+		id: uuid("id").primaryKey(),
+		/** The address the owner gave, as read (https, no login). */
+		address: text("address").notNull(),
+		state: text("state").notNull(),
+		/** A fixed word for a failure, or for what limited a reading that worked. */
+		outcome: text("outcome"),
+		/** The pages read: [{ url, words }], at most the import's page cap. */
+		pagesJson: jsonb("pages_json").notNull(),
+		facts: integer("facts").notNull(),
+		/** A model pointed at words too (ONBOARD_MODEL_READ=on); its pointers were checked. */
+		usedModel: boolean("used_model").notNull(),
+		startedAt: ts("started_at").notNull(),
+		finishedAt: ts("finished_at").notNull(),
+	},
+	(t) => [
+		check(
+			"website_imports_state_check",
+			sql`${t.state} in (${oneOf(WEBSITE_IMPORT_STATES)})`,
+		),
+		check(
+			"website_imports_outcome_check",
+			sql`${t.outcome} is null or ${t.outcome} ~ '^[a-z_]{1,40}$'`,
+		),
+		check(
+			"website_imports_address_check",
+			sql`char_length(${t.address}) between 9 and 300 and ${t.address} like 'https://%'`,
+		),
+		check("website_imports_facts_check", sql`${t.facts} >= 0`),
+		index("website_imports_started_idx").on(t.startedAt),
+	],
+);
+
 /** A value proposed for the business file. Only the owner's yes to it writes the file. */
 export const factProposals = pgTable(
 	"fact_proposals",
@@ -154,6 +198,9 @@ export const factProposals = pgTable(
 		decidedAt: ts("decided_at"),
 		/** SHA-256 of the file version it became part of. */
 		fileSha256: text("file_sha256"),
+		/** From the website (D-164): the page the words were on; `words` are those words. */
+		sourceUrl: text("source_url"),
+		importId: uuid("import_id").references(() => websiteImports.id),
 	},
 	(t) => [
 		check(
@@ -163,6 +210,10 @@ export const factProposals = pgTable(
 		check(
 			"fact_proposals_source_check",
 			sql`${t.source} in (${oneOf(PROPOSAL_SOURCES)})`,
+		),
+		check(
+			"fact_proposals_website_check",
+			sql`(${t.source} = 'website') = (${t.sourceUrl} is not null and ${t.importId} is not null)`,
 		),
 		check(
 			"fact_proposals_confirmed_check",

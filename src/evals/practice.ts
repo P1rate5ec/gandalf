@@ -7,6 +7,7 @@ import type {
 import { say } from "../adapters/llm/scripted.js";
 import { getBusinessInfo, parseBusinessConfig } from "../config/business.js";
 import { INTERVIEW } from "../domain/onboarding/interview.js";
+import { practiceQuestions } from "../domain/onboarding/practice_questions.js";
 import type { DemoBusiness } from "./demo_business.js";
 import type { EvalReport } from "./report.js";
 import { type Scenario, scenarioSchema } from "./scenario_schema.js";
@@ -24,34 +25,11 @@ export interface PracticeCall {
 	readonly question: string;
 }
 
-const QUESTIONS: Readonly<Record<string, string>> = {
-	services: "What kind of work do you do?",
-	service_area: "Which areas do you work in?",
-	hours: "When are you open?",
-	// Not worded as an emergency: that word rightly takes the call to the safety path.
-	emergency_policy: "Do you come out after hours if something breaks?",
-	estimate_process: "How does getting an estimate work?",
-	delivery: "Do you deliver?",
-	payment_methods: "How can I pay?",
-	returns: "What is your returns policy?",
-	warranty: "What warranty do you give?",
-	privacy_contact: "Who can I ask about my personal information?",
-};
-
 /** The calls for a business: the interview's topics, and every other topic it has. */
 export function practiceCalls(
 	raw: Readonly<Record<string, unknown>>,
 ): PracticeCall[] {
-	const config = parseBusinessConfig(raw);
-	const asked = INTERVIEW.filter((q) => q.kind === "topic").map((q) =>
-		q.path.slice("topics.".length),
-	);
-	const all = [...new Set([...asked, ...Object.keys(config.topics)])];
-	return all.map((topic) => ({
-		name: topic.replaceAll("_", "-"),
-		topic,
-		question: QUESTIONS[topic] ?? `What about ${topic.replaceAll("_", " ")}?`,
-	}));
+	return practiceQuestions(Object.keys(parseBusinessConfig(raw).topics));
 }
 
 const NOT_KNOWN =

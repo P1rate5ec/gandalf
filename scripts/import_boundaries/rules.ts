@@ -341,6 +341,9 @@ export const OWNER_FOLDERS = [
 	// Job photos are served only behind the inspection login.
 	"adapters/photos",
 	"services/office",
+	// D-164: reading the owner's website for setup, and the import that proposes its facts.
+	"adapters/website",
+	"services/onboarding",
 ];
 export const EVALS_FOLDER = "evals";
 /** The commands that run the harness: the evaluation, and the owner's practice calls. */
