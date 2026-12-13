@@ -249,6 +249,25 @@ describe("owner reports", () => {
 		expect(periodBuckets("week", 0, START, "UTC")).toBeUndefined();
 	});
 
+	test("a week across the spring clock change is 167 hours, from local midnight to local midnight", () => {
+		const weeks = periodBuckets(
+			"week",
+			2,
+			new Date("2030-03-12T15:00:00Z"),
+			"America/Toronto",
+		);
+		expect(
+			weeks?.map((w) => [
+				w.key,
+				w.starts_at.toISOString(),
+				w.ends_at.toISOString(),
+			]),
+		).toEqual([
+			["2030-03-04", "2030-03-04T05:00:00.000Z", "2030-03-11T04:00:00.000Z"],
+			["2030-03-11", "2030-03-11T04:00:00.000Z", "2030-03-18T04:00:00.000Z"],
+		]);
+	});
+
 	test("counts calls, leads by source, conversion, estimates, money and response time", async () => {
 		await seed();
 		const got = await ownerReport(deps, "week", 2);
