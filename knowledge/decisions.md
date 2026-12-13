@@ -1228,3 +1228,23 @@ still his to check.
   refused, never rescaled. `events?after=0` is the last 50 ids, not the backlog. CI gains a `mobile` job
   (`npm ci --ignore-scripts`, typecheck, jest), allowlisted exactly in `tests/security/ci_workflow.test.ts`.
   Contract: docs/mobile/api-contract.md (v1 as built 7, 17 to 19; v2 tasks, stock, photos, minor units).
+- **D-153 Phone API review fixes (lane `wt/review-fix`, 2026-12-13; review
+  `stages/07_review/output/2026-12-13-phone-app-review.md`).** M1: neither runtime role may touch the phone tables
+  at all: a ninth grant statement, `REVOKE ALL ON TABLE <every owner_agent_phone_* table> FROM <role>`, comes last
+  for both kinds; the checker names a role holding any privilege there `reads_phone_secrets` (fixed by the grant
+  command, like `create_on_public`); the schema gate reads those tables' columns from `pg_attribute` so the
+  public processes still start. Pairing codes are stored as HMAC-SHA256 under a 32-byte key only owner processes
+  hold (`var/phone_pairing.key`, or `PHONE_PAIRING_KEY_FILE`; made 0600 by the first `pnpm phone:pair`, read by
+  `pnpm phone:api` at pairing time; refused when readable by others; the column keeps the name `code_sha256`).
+  Device tokens stay SHA-256 of 32 random bytes (256 bits: nothing to search). M2 was already fixed by D-152 and
+  is now also tested against a record changed or tampered after it was shown. m1: plain http only to exactly
+  `localhost` or a private IPv4 literal (127/8, 10/8, 172.16/12, 192.168/16, 100.64/10), no userinfo. m3: `/me`
+  `simulation` is true unless sending is known to be on, with `sending` added. m4: stop-everything answers
+  `stopped_here` and `pending_elsewhere` (keeping `stopped`), through a new `stopEverything` on the surface. m5:
+  device names are 1 to 60 in the schema and the service, and a bad name is a 400 that never counts toward the
+  lockout. m6: phone tasks have source `owner_phone` (migration 0020 widens the check). m7: unknown refusals are
+  outcome `refused`, `changed` only for a hash, version or content mismatch. n1: 5xx errors are logged by route
+  pattern and error class only; n2: `/healthz` is 503 when not ready; n3: the office's two-decimal rule is
+  `officeLedgerDecimal` in `src/domain/pricing/`; n4: `POST /unpair`; n6: `last_seen_at` at most once a minute.
+  Contract: docs/mobile/api-contract.md, v1 as built 14 and 20 to 26. Re-run `pnpm db:grant-runtime` for both
+  roles after this merges (Bobby).

@@ -14,8 +14,9 @@ both.
 - **Pairing** (invariant 12, only Bobby creates credentials): Bobby runs `pnpm phone:pair` on the
   computer. It prints a QR code and a 8-character code, valid 10 minutes, single use. The QR encodes
   `gandalf-pair:v1?url=<base url>&code=<code>`. The phone posts the code once and receives a device
-  token (32 random bytes, base64url). The server stores only its SHA-256. `pnpm phone:devices` lists
-  paired phones; `pnpm phone:unpair <id>` revokes one.
+  token (32 random bytes, base64url). The server stores only its SHA-256, and the code only as
+  HMAC-SHA256 under a key that only the owner's processes hold (since 2026-12-13, see 20). `pnpm phone:devices` lists
+  paired phones; `pnpm phone:unpair <id>` revokes one, and the phone can revoke its own (`POST /unpair`).
 - Every route except `POST /pair` and `GET /healthz` needs `Authorization: Bearer <device token>`.
   Missing or unknown token: `401 {"error":"unpaired"}`. The app then shows the pairing screen.
 - All times are ISO 8601 UTC strings (invariant 11). The server also returns `business.timezone`
@@ -29,14 +30,15 @@ both.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /healthz` | | `{ "ok": true, "version": 2, "versions": [1, 2] }` (highest served, and all served; see v1 as built 18) |
-| `POST /pair` | `{ "code": string, "device_name": string }` | `{ "device_id": string, "token": string }` |
+| `GET /healthz` | | `{ "ok": true, "version": 2, "versions": [1, 2] }` (highest served, and all served; see v1 as built 18); `503 { "ok": false, ... }` while not ready (22) |
+| `POST /pair` | `{ "code": string, "device_name": string }` (name 1 to 60 characters) | `{ "device_id": string, "token": string }` |
+| `POST /unpair` | | `{ "unpaired": true }`: this phone's own token stops working (since 2026-12-13) |
 | `GET /me` | | `Me` |
 | `GET /today` | | `Today` |
 | `GET /inbox` | | `{ "threads": ThreadSummary[] }` |
 | `GET /inbox/:contact_id` | | `Thread` |
 | `GET /approvals` | | `{ "approvals": Approval[] }` |
-| `POST /approvals/:id` | `{ "answer": "approve" \| "decline", "shown_sha256": string }` | `{ "outcome": "approved" \| "declined" \| "changed" \| "expired" }` |
+| `POST /approvals/:id` | `{ "answer": "approve" \| "decline", "shown_sha256": string }` | `{ "outcome": "approved" \| "declined" \| "changed" \| "expired" \| "refused" }` (`refused` since 2026-12-13, see 24) |
 | `POST /ask` | `{ "text": string, "conversation_id"?: string }` | `{ "task_id": string, "conversation_id": string }` |
 | `GET /ask/:task_id` | | `AskTask` |
 | `POST /ask/:task_id/stop` | | `{ "stopped": boolean }` |
@@ -47,7 +49,7 @@ both.
 | `GET /automations` | | `{ "automations": Automation[] }` |
 | `POST /automations/:number/switch` | `{ "on": boolean }` | `Automation` |
 | `GET /events?after=<id>` | | `{ "events": Event[], "last_id": number }` (polled every 5 s while open) |
-| `POST /stop-everything` | | `{ "stopped": true }` — ends computer control and running tasks |
+| `POST /stop-everything` | | `{ "stopped": true, "stopped_here": number, "pending_elsewhere": number }` — ends computer control and running tasks (counts since 2026-12-13, see 23) |
 
 ## Shapes (TypeScript notation)
 
@@ -56,7 +58,8 @@ type Money = { minor: number; currency: string };
 type Me = {
   device_id: string; device_name: string;
   business: { name: string | null; timezone: string; phone: string | null };
-  simulation: boolean;            // true while nothing real can be sent
+  simulation: boolean;            // true unless sending is positively known to be on (21)
+  sending: "on" | "off" | "not_known";  // since 2026-12-13 (21)
   drivers: { name: string; state: "on" | "simulated" | "off" }[];
 };
 type NeedsYou = {
@@ -166,6 +169,9 @@ mobile app follows this list.
 13. `Me.business.phone` is always `null` (the business file has no number yet).
 14. `POST /pair` errors: `400 bad_request`, `403 pair_refused` (wrong, used, expired or locked: the
     phone is told the same of each). Five wrong codes lock every open code; Bobby runs `pnpm phone:pair` again.
+    Since 2026-12-13 a `device_name` that is empty, blank or longer than 60 characters (after control
+    characters are removed and spaces trimmed) is `400 bad_request` and is **not** counted as a wrong code;
+    the app limits the field to 60 characters.
 15. A request carrying `Origin`, or `Sec-Fetch-Site` other than `none`, is refused `403 refused`: the API
     is for the native app only. Every answer is `cache-control: no-store`.
 16. `Automation.name` comes from the plan's construction wording (not the registry's stale
@@ -191,6 +197,36 @@ mobile app follows this list.
     (`money`, the invoice id). At most 100. `counts.alerts` is the unacknowledged alerts,
     `counts.unanswered` the open unanswered questions. Old tab values stay; an app that does not know
     a tab falls back to Today.
+20. **Pairing transport and storage** (2026-12-13, review M1 and m1). `pnpm phone:pair` prints an address
+    only when it is `https`, or plain `http` to exactly `localhost` or an IPv4 literal in 127.0.0.0/8,
+    10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (Tailscale). A host name that only starts like
+    one (`10.evil.example`) needs https. No user name or password (even an empty `@`), query or fragment. The app
+    should apply the same rule to a scanned or typed address. The code is stored as HMAC-SHA256 under the
+    owner's pairing key (`PHONE_PAIRING_KEY_FILE`, default `var/phone_pairing.key`, made 0600 on the first
+    `pnpm phone:pair`); `pnpm phone:api` reads it when a phone pairs, and refuses pairing (`403 pair_refused`,
+    not counted) while there is none. The runtime and office database roles can no longer read the phone tables.
+21. `Me.sending` (2026-12-13, review m3): `on` only when the delivery worker recorded `on` within its warning
+    window; `off` when it said off; `not_known` when it never ran, went silent, or cannot be read. `simulation`
+    is `sending !== "on"`. The app shows "Simulation: nothing real was sent" while `simulation` is true, and for
+    `not_known` may say "Sending: not known".
+22. `GET /healthz` (2026-12-13, review n2) answers `503 { "ok": false, "version", "versions" }` when the computer
+    cannot read its database; the app shows the computer as unreachable for now and keeps the pairing.
+23. `POST /stop-everything` (2026-12-13, review m4) answers `{ "stopped": true, "stopped_here": n,
+    "pending_elsewhere": m }`. `stopped_here`: live tasks run by the phone API's own runner, stopped now (its
+    computer control ended at once). `pending_elsewhere`: live tasks held by another process (`pnpm
+    owner:server`), asked to stop; they stop at that runner's next heartbeat (FL-160). `stopped` stays for apps
+    from before this date and is always `true`. The app says "Stopped" when `pending_elsewhere` is 0, else
+    "Stopped here; <m> more stopping on the computer".
+24. `POST /approvals/:id` outcome `refused` (2026-12-13, review m7): the computer refused for a reason other
+    than the words changing (an approval whose record fails its integrity check, an act not permitted from
+    here, an automatic message with no shown words on record, or any code the phone API does not know).
+    Nothing was done; the app says "The computer refused this; answer it on the computer" and refreshes the
+    list. `changed` is now only a hash, version or content mismatch.
+25. `POST /unpair` (2026-12-13, review n4): revokes the calling phone's own token (audited as
+    `phone_unpaired` with `via: owner_phone`); every later request with it is `401 unpaired`. The app calls
+    it from "Unpair this phone", then forgets the token whatever the answer.
+26. Tasks typed on the phone (`POST /ask`) are recorded with source `owner_phone` (migration 0020), no longer
+    `assistant_page` (review m6).
 
 ## v2 (2026-12-12)
 

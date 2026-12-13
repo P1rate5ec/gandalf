@@ -40,8 +40,16 @@ OWNER_DATABASE_URL=... pnpm phone:pair --url <base url>
   `pnpm phone:pair` again for a new one.
 - The phone gets its own device token, kept in the phone's Keychain / Keystore. The computer keeps
   only the token's SHA-256, so no one can read it back from the database.
-- `--url` is the address the phone will use, ending in `/m/v1`. It must be `https://`, or `http://` on
-  this computer or a private network (`127.x`, `10.x`, `192.168.x`, `172.16-31.x`, `100.x`). Without
+- The code is kept only as an HMAC under the pairing key, `var/phone_pairing.key` (or the file named by
+  `PHONE_PAIRING_KEY_FILE`). The first `pnpm phone:pair` makes it (mode 0600, its folder 0700);
+  `pnpm phone:api` reads it when a phone pairs. Never copy, commit or share it. If it is ever readable by
+  others, `pnpm phone:pair` refuses until `chmod 600` is run on it. Deleting it only stops codes not yet
+  used; phones already paired keep working.
+- The public and office database roles cannot read the phone tables at all: re-run
+  `pnpm db:grant-runtime` for both roles after this change (docs/database_roles.md, statement 9).
+- `--url` is the address the phone will use, ending in `/m/v1`. It must be `https://`, or `http://` to
+  exactly `localhost` or an IPv4 address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`
+  or `100.64.0.0/10` (Tailscale). A name such as `10.example.com` needs `https://`. Without
   `--url` it is `http://127.0.0.1:4340/m/v1` (a simulator on this computer).
 
 Which address to give:
@@ -79,7 +87,8 @@ pnpm phone:devices          # id, name, when paired, last seen, active or unpair
 pnpm phone:unpair <id>      # that phone's token stops working at once
 ```
 
-Unpair a phone that is lost, sold or replaced. The app then shows the pairing screen. Pair again with
+Unpair a phone that is lost, sold or replaced. The app then shows the pairing screen. The app's own
+"Unpair this phone" revokes its token on the computer too (`POST /unpair`). Pair again with
 `pnpm phone:pair`.
 
 ## 5. What the phone cannot do
