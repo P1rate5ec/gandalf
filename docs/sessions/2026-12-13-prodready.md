@@ -78,3 +78,28 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   new CI step, as its drift tests intend. The stand-in gained a profile for
   `npm --prefix mobile run config:check` (`src/cli/ci_local.ts`) and the test's expected plan, script and
   run order gained the line. 118 passed.
+- `pnpm testdrive` passes `PHONE_API_ALLOWED_HOSTS` from the shell to its phone API, like `PHONE_API_HOST`.
+
+## Final gate (2026-12-13)
+
+| Command | Result | Exit |
+|---|---|---|
+| `pnpm lint` | 1854 files, no fixes | 0 |
+| `pnpm typecheck` | clean | 0 |
+| `pnpm boundaries` | import boundaries: ok | 0 |
+| `vitest run tests/integration/phone_api tests/integration/db/migration_check.test.ts tests/unit/phone_api tests/security --maxWorkers=1` | 34 files: 32 passed, 2 failed; 1028 passed, 2 failed, 1 skipped. The two are BR-9 and BC-9 (root; FL-219). As user `claude`, those two files: 165 passed | 1 |
+| `vitest run tests/unit --maxWorkers=1` | 373 files: 372 passed, `ci_local.test.ts` 41 failed (drift tests: the new CI step); after the stand-in fix that file alone: 118 passed | 1, then 0 |
+| `vitest run tests/unit/cli/testdrive_plan.test.ts tests/integration/cli --maxWorkers=1` | 39 files, 316 passed, 10 skipped | 0 |
+| mobile `npm run typecheck` / `npx jest --maxWorkers=1` / `npm run config:check` / `npm audit` | tsc clean; 12 suites, 258 passed; three variants ok; 0 vulnerabilities | 0 |
+
+Not run: `pnpm check` as a whole, `pnpm test:pg`, `pnpm sim:all`, the full `tests/integration` tree (the
+machine is shared by five lanes); no EAS build; no phone.
+
+## What is left
+
+- Bobby: choose the real bundle identifier and Android package (FL-213); accounts (Tailscale, Expo,
+  Apple, Google); first store build; a real phone pairing over Tailscale serve (FL-157, FL-161, FL-210);
+  a test restore of a dump; decide on `skipIf(isRoot)` for BR-9/BC-9 (FL-219).
+- Device-only checks: redirect header handling and `Response.url` (FL-169), permissions in a built
+  manifest (FL-214), VoiceOver/TalkBack and largest text (FL-215), the recovery screen (FL-216).
+- Independent review of this lane (invariant 10).
