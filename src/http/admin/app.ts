@@ -35,6 +35,7 @@ import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
+import { registerRoutineRoutes } from "./routes_routines.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -278,6 +279,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		deps.owner_port ?? DEFAULT_OWNER_PORT,
 	);
 	registerOfficeRoutes(app as unknown as FastifyInstance, ctx);
+	registerRoutineRoutes(app as unknown as FastifyInstance, ctx);
 	registerPhotoRoutes(app as unknown as FastifyInstance, ctx, deps.job_photos);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>

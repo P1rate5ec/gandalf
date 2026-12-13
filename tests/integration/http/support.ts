@@ -323,6 +323,7 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/resale/sales",
 		"/assistant",
 		"/unanswered",
+		"/routines",
 		"/more",
 		"/settings",
 		...OFFICE_LIST_PAGES.map((page) => page.path),

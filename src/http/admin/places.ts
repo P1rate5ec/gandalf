@@ -122,6 +122,7 @@ export const PLACES: readonly Place[] = [
 		icon: "assistant",
 		tabs: [
 			tab("/assistant", "Activity", "What your assistant did and asks"),
+			tab("/routines", "Routines", "What your assistant does on a schedule"),
 			tab("/desk", "Computer", "What it may do on your computer"),
 		],
 	},
