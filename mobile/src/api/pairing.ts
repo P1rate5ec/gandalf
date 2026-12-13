@@ -1,10 +1,10 @@
-import { normalizeBaseUrl } from "./client";
+import { checkAddress } from "./address";
 
 /**
  * What the pairing QR carries: `gandalf-pair:v1?url=<base url>&code=<code>` (contract v1). As built
- * (`src/cli/phone_devices.ts`), the url is percent-encoded and already ends in `/m/v1`; it is https,
- * or http only on the computer itself or a private network (127.*, 10.*, 192.168.*, 172.16-31.*,
- * 100.* for Tailscale).
+ * (`src/cli/phone_devices.ts`), the url is percent-encoded and already ends in `/m/v1`. It must pass
+ * the address rule (`./address.ts`): https, or plain http only to exactly `localhost` or an IPv4
+ * literal in 127/8, 10/8, 172.16/12, 192.168/16 or 100.64/10; no user name, query or fragment.
  */
 export type PairingInfo = { url: string; code: string };
 
@@ -48,8 +48,11 @@ export function parsePairingQr(data: string): PairingInfo | null {
 	const url = values.get("url");
 	const rawCode = values.get("code");
 	if (!url || !rawCode) return null;
-	if (!/^https?:\/\/[^\s/]+/i.test(url)) return null;
+	// The QR must say its scheme: a bare host name is only accepted when typed by hand.
+	if (!/^https?:\/\//i.test(url)) return null;
+	const address = checkAddress(url);
+	if (!address.ok) return null;
 	const code = cleanCode(rawCode);
 	if (!isValidCode(code)) return null;
-	return { url: normalizeBaseUrl(url), code };
+	return { url: address.url, code };
 }

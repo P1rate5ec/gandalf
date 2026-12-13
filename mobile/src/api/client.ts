@@ -45,6 +45,7 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import { checkAddress } from "./address";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -84,11 +85,15 @@ export type ClientOptions = {
 	timeoutMs?: number;
 };
 
+/**
+ * The computer's address as `<scheme>://<host>[:port]/…/m/v1`, by the one address rule
+ * (`./address.ts`): https, or http only to the computer itself or a private IPv4 address; no user
+ * name, query or fragment. Throws a `local` ApiError (`bad_address`) otherwise.
+ */
 export function normalizeBaseUrl(raw: string): string {
-	let url = raw.trim().replace(/\/+$/, "");
-	if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-	if (!/\/m\/v1$/.test(url)) url = `${url}/m/v1`;
-	return url;
+	const c = checkAddress(raw);
+	if (!c.ok) throw new ApiError("local", "bad_address", c.why, null);
+	return c.url;
 }
 
 const PLAIN: Record<ApiErrorKind, string> = {
@@ -106,14 +111,21 @@ const enc = encodeURIComponent;
  * sends no `Origin` and no `Sec-Fetch-Site`, which the computer requires (it refuses browsers).
  */
 export class GandalfClient implements GandalfApi {
-	private readonly baseUrl: string;
+	/** Null when the stored address breaks the address rule: every call is then refused on the phone. */
+	private readonly baseUrl: string | null;
 	private readonly token: string | null;
 	private readonly onUnpaired: (() => void) | undefined;
 	private readonly doFetch: FetchLike;
 	private readonly timeoutMs: number;
 
 	constructor(opts: ClientOptions) {
-		this.baseUrl = normalizeBaseUrl(opts.baseUrl);
+		let base: string | null;
+		try {
+			base = normalizeBaseUrl(opts.baseUrl);
+		} catch {
+			base = null;
+		}
+		this.baseUrl = base;
 		this.token = opts.token;
 		this.onUnpaired = opts.onUnpaired;
 		this.doFetch = opts.fetch ?? ((input, init) => fetch(input, init));
@@ -121,7 +133,22 @@ export class GandalfClient implements GandalfApi {
 	}
 
 	private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-		const headers: Record<string, string> = { Accept: "application/json" };
+		const res = await this.send(method, path, body, "application/json");
+		const parsed = await readJson(res);
+		if (!res.ok) throw this.refusal(res, parsed);
+		if (parsed === null || typeof parsed !== "object") {
+			throw new ApiError("bad_answer", "bad_answer", PLAIN.bad_answer, res.status);
+		}
+		return parsed as T;
+	}
+
+	/**
+	 * One call. Redirects are refused (`redirect: "error"`, and a redirected answer is refused too),
+	 * so the token never follows a 30x to another host (review m2).
+	 */
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string): Promise<Response> {
+		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
+		const headers: Record<string, string> = { Accept: accept };
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
 		// A form sets its own multipart boundary.
 		if (body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -131,7 +158,7 @@ export class GandalfClient implements GandalfApi {
 		const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
 		let res: Response;
 		try {
-			const init: RequestInit = { method, headers };
+			const init: RequestInit = { method, headers, redirect: "error" };
 			if (body !== undefined) init.body = form ? (body as FormData) : JSON.stringify(body);
 			if (controller) init.signal = controller.signal;
 			res = await this.doFetch(`${this.baseUrl}${path}`, init);
@@ -142,31 +169,26 @@ export class GandalfClient implements GandalfApi {
 			if (timer) clearTimeout(timer);
 		}
 
-		if (res.status === 401) {
+		if (res.redirected || (res.status >= 300 && res.status < 400)) {
+			throw new ApiError("bad_answer", "redirected", "That address sent the phone somewhere else. The phone did not follow. Check the computer's address.", res.status);
+		}
+		return res;
+	}
+
+	/**
+	 * A refusal as an ApiError. Only a 401 whose body is `{"error":"unpaired"}` means the token is
+	 * gone and drops the pairing (review n5): a 401 from a proxy or another device on the way is an
+	 * ordinary error.
+	 */
+	private refusal(res: Response, parsed: unknown): ApiError {
+		const b = (parsed ?? {}) as Partial<ApiErrorBody>;
+		const code = typeof b.error === "string" ? b.error : `http_${res.status}`;
+		if (res.status === 401 && code === "unpaired") {
 			this.onUnpaired?.();
-			throw new ApiError("unpaired", "unpaired", PLAIN.unpaired, 401);
+			return new ApiError("unpaired", "unpaired", PLAIN.unpaired, 401);
 		}
-
-		let parsed: unknown = null;
-		const text = await res.text().catch(() => "");
-		if (text) {
-			try {
-				parsed = JSON.parse(text);
-			} catch {
-				parsed = null;
-			}
-		}
-
-		if (!res.ok) {
-			const b = (parsed ?? {}) as Partial<ApiErrorBody>;
-			const code = typeof b.error === "string" ? b.error : `http_${res.status}`;
-			const message = typeof b.message === "string" && b.message ? b.message : PLAIN.server;
-			throw new ApiError("server", code, message, res.status);
-		}
-		if (parsed === null || typeof parsed !== "object") {
-			throw new ApiError("bad_answer", "bad_answer", PLAIN.bad_answer, res.status);
-		}
-		return parsed as T;
+		const message = typeof b.message === "string" && b.message ? b.message : PLAIN.server;
+		return new ApiError("server", code, message, res.status);
 	}
 
 	healthz() {
@@ -374,6 +396,16 @@ export class GandalfClient implements GandalfApi {
 	}
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
+	}
+}
+
+async function readJson(res: Response): Promise<unknown> {
+	const text = await res.text().catch(() => "");
+	if (!text) return null;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
 	}
 }
 
