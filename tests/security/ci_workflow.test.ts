@@ -96,6 +96,12 @@ const FORBIDDEN_JOB_KEYS = [
  */
 const MOBILE_INSTALL = "npm ci --prefix mobile --ignore-scripts";
 
+/**
+ * The phone app's resolved config (`expo config --type public`, network off), checked for each
+ * build variant by the app's own script (D-159). It runs after the install, which ran no scripts.
+ */
+const MOBILE_CONFIG_CHECK = "npm --prefix mobile run config:check";
+
 type Obj = Record<string, unknown>;
 
 function isObj(value: unknown): value is Obj {
@@ -256,7 +262,7 @@ function expectedJobs(): Record<string, Obj> {
 			],
 		},
 		mobile: {
-			name: "mobile (npm ci, tsc, jest)",
+			name: "mobile (npm ci, tsc, jest, expo config)",
 			"runs-on": "ubuntu-latest",
 			"timeout-minutes": 20,
 			steps: [
@@ -265,6 +271,7 @@ function expectedJobs(): Record<string, Obj> {
 				{ run: MOBILE_INSTALL },
 				{ run: "npm --prefix mobile run typecheck" },
 				{ run: "npm --prefix mobile test" },
+				{ run: MOBILE_CONFIG_CHECK },
 			],
 		},
 		postgres: {
@@ -465,6 +472,7 @@ describe("CI workflow: what code it runs", () => {
 			MOBILE_INSTALL,
 			"npm --prefix mobile run typecheck",
 			"npm --prefix mobile test",
+			MOBILE_CONFIG_CHECK,
 		]);
 	});
 
@@ -476,6 +484,14 @@ describe("CI workflow: what code it runs", () => {
 		const scripts = asObj(mobile.scripts, "mobile scripts");
 		expect(scripts.typecheck).toBe("tsc --noEmit");
 		expect(scripts.test).toBe("jest");
+		expect(scripts["config:check"]).toBe("node scripts/check_config.mjs");
+		// The config check sets EXPO_OFFLINE itself and downloads nothing.
+		const check = readFileSync(
+			join(ROOT, "mobile", "scripts", "check_config.mjs"),
+			"utf8",
+		);
+		expect(check).toContain('EXPO_OFFLINE: "1"');
+		expect(check).not.toMatch(/\bfetch\(|https?:\/\/|\bnpx\b|\bcurl\b/);
 		for (const hook of [
 			"preinstall",
 			"install",
@@ -485,6 +501,8 @@ describe("CI workflow: what code it runs", () => {
 			"posttest",
 			"pretypecheck",
 			"posttypecheck",
+			"preconfig:check",
+			"postconfig:check",
 		])
 			expect(scripts[hook], hook).toBeUndefined();
 		const lock = asObj(
@@ -530,6 +548,7 @@ describe("CI workflow: the checks it runs", () => {
 		MOBILE_INSTALL,
 		"npm --prefix mobile run typecheck",
 		"npm --prefix mobile test",
+		MOBILE_CONFIG_CHECK,
 	])("runs %s as a whole line", (command) => {
 		expect(commandLines()).toContain(command);
 	});

@@ -36,3 +36,14 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   `src/api/address.ts` and the origin check in `GandalfClient.send` (also covers photos; a 401 from
   another origin never unpairs). Plain words for `rate_limited` and `wrong_host`. Mobile tsc exit 0;
   jest 9 suites, 215 passed.
+- Mobile store config: `mobile/app.config.ts` (variants via APP_VARIANT, build numbers, `allowBackup:
+  false`, blocked Android permissions; identifiers stay app.json's placeholder `app.gandalf.owner`),
+  `mobile/eas.json` (development, preview, production; no account fields), `mobile/scripts/check_config.mjs`
+  (`npm run config:check`: `expo config --type public --json`, EXPO_OFFLINE=1, per variant): exit 0,
+  three lines ok. `src/__tests__/app_config.test.ts` 5 passed.
+- CI: `tests/security/ci_workflow.test.ts` extended first (3 red: the job's exact steps, the npm line
+  list, "runs config:check"), then the mobile job got `npm --prefix mobile run config:check`; 44 passed.
+  Every job: no `if`, no `continue-on-error`, a timeout, a fixed name, so each can be made a required
+  check (branch protection is Bobby's, on GitHub).
+- BR-9/BC-9: left as they are. `test.skipIf(isRoot)` exists in `preflight_spool.test.ts`, but
+  `knowledge/decisions.md` records no decision accepting it, and the brief says never to skip a test.

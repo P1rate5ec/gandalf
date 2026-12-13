@@ -45,7 +45,8 @@
     "web:mock": "EXPO_PUBLIC_GANDALF_MOCK=1 expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "check": "tsc --noEmit && jest",
+    "config:check": "node scripts/check_config.mjs",
+    "check": "tsc --noEmit && jest && node scripts/check_config.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "private": true,
