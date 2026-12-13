@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import {
 	chmodSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { startLoopback } from "../../../src/adapters/oauth/loopback.js";
@@ -23,6 +24,8 @@ import {
 	INTUIT_ENDPOINTS,
 } from "../../../src/adapters/oauth/providers.js";
 import {
+	breakerName,
+	breakStaleLock,
 	ensureVaultKey,
 	FileGrantVault,
 	openGrant,
@@ -257,6 +260,113 @@ describe("the encrypted vault", () => {
 		});
 		expect(await old.exclusive("gmail", async () => "stale")).toBe("stale");
 		expect(() => statSync(lock)).toThrow();
+	});
+
+	// Re-review N-2 (2026-12-13, D-163): moving a stale lock aside and putting it back left the lock
+	// path free for a moment, so in a three-way race two holders could get in. A stale lock is now
+	// removed only by the one waiter that made the breaker file named for exactly that lock, and
+	// only after it reads that the lock is still the one judged; nothing is ever renamed.
+	test("exclusive: a stale lock is broken only under the breaker file named for it; while another breaker is at work, nobody takes it", async () => {
+		const key_path = join(dir, "connections.key");
+		ensureVaultKey(key_path, random);
+		const lock = join(dir, "gmail.lock");
+		const dead = `999999999\ndead-one\n${Date.now()}\n`;
+		writeFileSync(lock, dead, { mode: 0o600 });
+		// Another waiter (this very process, so alive) is breaking it right now.
+		const breaker = breakerName(lock, dead);
+		writeFileSync(breaker, `${process.pid}\nother-breaker\n${Date.now()}\n`, {
+			mode: 0o600,
+		});
+		const vault = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 60_000,
+		});
+		await expect(vault.exclusive("gmail", async () => "no")).rejects.toThrow(
+			/busy/,
+		);
+		expect(readFileSync(lock, "utf8")).toBe(dead);
+		// That breaker died before it finished: it is passed over, and the lock is taken.
+		writeFileSync(breaker, `999999998\nother-breaker\n${Date.now()}\n`, {
+			mode: 0o600,
+		});
+		expect(await vault.exclusive("gmail", async () => "taken")).toBe("taken");
+		// Nothing is left behind: no lock, no breaker files, nothing moved aside.
+		expect(readdirSync(dir).filter((f) => f.startsWith("gmail."))).toEqual([]);
+	});
+
+	test("breakStaleLock: a lock that changed after it was judged stale is never moved or removed", () => {
+		const lock = join(dir, "gmail.lock");
+		const judged = `999999999\ndead-one\n${Date.now()}\n`;
+		// Between the judging and the break, another waiter broke it and a live holder took the place.
+		const live = `${process.pid}\nlive-one\n${Date.now()}\n`;
+		writeFileSync(lock, live, { mode: 0o600 });
+		const inode = statSync(lock).ino;
+		expect(breakStaleLock(lock, judged, 60_000, "me")).toBe("changed");
+		expect(readFileSync(lock, "utf8")).toBe(live);
+		expect(statSync(lock).ino).toBe(inode);
+		expect(readdirSync(dir).filter((f) => f.startsWith("gmail."))).toEqual([
+			"gmail.lock",
+		]);
+		// The judged lock itself, still there: removed, and its breaker file with it.
+		writeFileSync(lock, judged, { mode: 0o600 });
+		expect(breakStaleLock(lock, judged, 60_000, "me")).toBe("broken");
+		expect(readdirSync(dir).filter((f) => f.startsWith("gmail."))).toEqual([]);
+	});
+
+	test("exclusive: a lock or breaker file still empty (its maker is between making and writing it) is judged by its age, never as dead", async () => {
+		const key_path = join(dir, "connections.key");
+		ensureVaultKey(key_path, random);
+		const lock = join(dir, "gmail.lock");
+		writeFileSync(lock, "", { mode: 0o600 });
+		const vault = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 60_000,
+		});
+		await expect(vault.exclusive("gmail", async () => "no")).rejects.toThrow(
+			/busy/,
+		);
+		expect(readFileSync(lock, "utf8")).toBe("");
+		// A dead lock whose breaker file is still empty: that breaker is at work, so nobody else breaks.
+		const dead = `999999999\ndead-one\n${Date.now()}\n`;
+		writeFileSync(lock, dead, { mode: 0o600 });
+		writeFileSync(breakerName(lock, dead), "", { mode: 0o600 });
+		await expect(vault.exclusive("gmail", async () => "no")).rejects.toThrow(
+			/busy/,
+		);
+		expect(readFileSync(lock, "utf8")).toBe(dead);
+	});
+
+	test("exclusive: a dead-looking pid on another computer or in another container is not taken over until the stale age", async () => {
+		const key_path = join(dir, "connections.key");
+		ensureVaultKey(key_path, random);
+		const lock = join(dir, "gmail.lock");
+		const elsewhere = `999999999\nfar-one\n${Date.now()}\nnot-${hostname()}|pid:[1]\n`;
+		writeFileSync(lock, elsewhere, { mode: 0o600 });
+		const vault = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 60_000,
+		});
+		await expect(vault.exclusive("gmail", async () => "no")).rejects.toThrow(
+			/busy/,
+		);
+		expect(readFileSync(lock, "utf8")).toBe(elsewhere);
+		const old = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 0,
+		});
+		expect(await old.exclusive("gmail", async () => "stale")).toBe("stale");
 	});
 
 	test("seal and open are bound to the key", () => {

@@ -1,16 +1,17 @@
-import { createCipheriv, createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import {
 	closeSync,
 	fstatSync,
-	linkSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
+	readlinkSync,
 	renameSync,
 	statSync,
 	unlinkSync,
 	writeSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import type { RandomBytes } from "./pkce.js";
 import type { GrantVault, OAuthGrant, VaultRead } from "./port.js";
@@ -204,6 +205,144 @@ function deadProcess(pid: number): boolean {
 	}
 }
 
+/**
+ * Where a lock's process id means something (re-review N-2, D-163): this computer's name and, on
+ * Linux, this process's pid namespace. A lock or breaker file written elsewhere (another computer,
+ * another container on a shared folder) is never judged dead by its pid, only by its age.
+ */
+function here(): string {
+	let namespace = "";
+	if (process.platform === "linux")
+		try {
+			namespace = readlinkSync("/proc/self/ns/pid");
+		} catch {
+			// No namespace to read: the computer's name alone.
+		}
+	return `${hostname()}|${namespace}`;
+}
+
+/** A lock or breaker file's text: pid, random token, time taken (ms), where. */
+function holderText(random: RandomBytes): string {
+	return `${process.pid}\n${Buffer.from(random(12)).toString("hex")}\n${Date.now()}\n${here()}\n`;
+}
+
+/**
+ * Whether a lock or breaker file's holder is gone: older than the stale age, or a process known
+ * not to run here. A file with no "where" line (written before D-163) is judged by its pid. A file
+ * with no whole pid line (still empty: its maker is between making and writing it) by its age only.
+ */
+function staleHolder(text: string, since: number, staleMs: number): boolean {
+	const [pid, , at, where] = text.split("\n");
+	const written = Number(at);
+	const age =
+		Date.now() -
+		(at !== undefined && Number.isFinite(written) && at !== ""
+			? written
+			: since);
+	if (age >= staleMs) return true;
+	if (pid === undefined || !/^[1-9]\d{0,9}$/.test(pid) || at === undefined)
+		return false;
+	if (where !== undefined && where !== "" && where !== here()) return false;
+	return deadProcess(Number(pid));
+}
+
+/** The breaker file for exactly the lock whose text is `text` (re-review N-2, D-163). */
+export function breakerName(lock: string, text: string): string {
+	return `${lock}.${createHash("sha256").update(text).digest("hex").slice(0, 32)}.break`;
+}
+
+/** How many crashed breakers in a row are passed over before a waiter gives up for this turn. */
+const BREAKER_LEVELS = 3;
+
+function readOrMissing(path: string): string | "missing" | "unreadable" {
+	try {
+		return readFileSync(path, "utf8");
+	} catch (error) {
+		return (error as { code?: unknown }).code === "ENOENT"
+			? "missing"
+			: "unreadable";
+	}
+}
+
+function unlinkQuietly(path: string): void {
+	try {
+		unlinkSync(path);
+	} catch {
+		// Already gone.
+	}
+}
+
+/**
+ * Removes the lock at `lock` only while it is still exactly `judged` (re-review N-2, D-163),
+ * under an exclusive breaker file named for that text: `<lock>.<hash of judged>.break`, made with
+ * O_EXCL, so of all the waiters that judged this one lock stale exactly one reads and removes it.
+ * The lock is never renamed or put back, so its path is never free while a live holder has it.
+ * A lock's text carries a random token, so a later lock never has the same breaker name.
+ *
+ * A breaker file that exists means another waiter is at work: `contended`, try again later. One
+ * whose own holder is gone (crashed between its two steps) is passed over by one more level,
+ * `<that file>.<hash of its text>`, at most BREAKER_LEVELS in all. The passed-over files are
+ * removed only when the lock is gone (`broken`); they then guard nothing. Otherwise only this
+ * waiter's own breaker file is removed, so none of them can be made again beside a fresh one.
+ * Also used by a holder to release its own lock, so a release and a break of one lock never
+ * overlap. All steps are synchronous: within one process nothing runs in between.
+ */
+export function breakStaleLock(
+	lock: string,
+	judged: string,
+	staleMs: number,
+	mine: string,
+): "broken" | "changed" | "contended" {
+	const passed: string[] = [];
+	let name = breakerName(lock, judged);
+	for (let level = 0; level < BREAKER_LEVELS; level++) {
+		let fd: number | undefined;
+		try {
+			fd = openSync(name, "wx", FILE_MODE);
+		} catch (error) {
+			if ((error as { code?: unknown }).code !== "EEXIST") return "contended";
+		}
+		if (fd !== undefined) {
+			let outcome: "broken" | "changed" = "changed";
+			try {
+				try {
+					writeSync(fd, mine);
+				} finally {
+					closeSync(fd);
+				}
+				const now = readOrMissing(lock);
+				if (now === "missing") outcome = "broken";
+				else if (now === judged) {
+					try {
+						unlinkSync(lock);
+						outcome = "broken";
+					} catch (error) {
+						if ((error as { code?: unknown }).code === "ENOENT")
+							outcome = "broken";
+					}
+				}
+				return outcome;
+			} finally {
+				for (const file of outcome === "broken" ? [...passed, name] : [name])
+					unlinkQuietly(file);
+			}
+		}
+		const other = readOrMissing(name);
+		if (other === "missing") return "changed";
+		if (other === "unreadable") return "contended";
+		let since = Date.now();
+		try {
+			since = statSync(name).mtimeMs;
+		} catch {
+			return "changed";
+		}
+		if (!staleHolder(other, since, staleMs)) return "contended";
+		passed.push(name);
+		name = `${name}.${createHash("sha256").update(other).digest("hex").slice(0, 16)}`;
+	}
+	return "contended";
+}
+
 export class FileGrantVault implements GrantVault {
 	constructor(private readonly options: FileVaultOptions) {}
 
@@ -252,15 +391,15 @@ export class FileGrantVault implements GrantVault {
 	 * Runs `work` while holding `<name>.lock` (review F-5, D-161): made with O_CREAT|O_EXCL, so
 	 * one process at a time refreshes, writes or removes a connection's grant, across the phone API,
 	 * the admin pages and `pnpm connect`. A lock whose holder is not running here, or that is older
-	 * than the stale age, is moved aside and checked before it is deleted, so two waiters cannot
-	 * both take it. Waiting longer than lock_wait_ms refuses with "busy".
+	 * than the stale age, is removed only through `breakStaleLock` (re-review N-2, D-163), so two
+	 * waiters cannot both take it. Waiting longer than lock_wait_ms refuses with "busy".
 	 */
 	async exclusive<T>(name: string, work: () => Promise<T>): Promise<T> {
 		const lock = `${this.path(name).slice(0, -".grant".length)}.lock`;
 		const wait = this.options.lock_wait_ms ?? LOCK_WAIT_MS;
 		const stale = this.options.lock_stale_ms ?? LOCK_STALE_MS;
 		mkdirSync(this.options.dir, { recursive: true, mode: DIR_MODE });
-		const mine = `${process.pid}\n${Buffer.from(this.options.random(12)).toString("hex")}\n${Date.now()}\n`;
+		const mine = holderText(this.options.random);
 		const deadline = Date.now() + wait;
 		for (;;) {
 			try {
@@ -285,15 +424,14 @@ export class FileGrantVault implements GrantVault {
 		try {
 			return await work();
 		} finally {
-			try {
-				if (readFileSync(lock, "utf8") === mine) unlinkSync(lock);
-			} catch {
-				// Already gone (taken over as stale): nothing of ours to remove.
-			}
+			// Under the same breaker file a waiter would use for this lock, so a release never removes
+			// a lock that a waiter has just broken and another holder has just made. A lock already
+			// taken over as stale is not ours any more and is left alone.
+			breakStaleLock(lock, mine, stale, holderText(this.options.random));
 		}
 	}
 
-	/** Moves a dead or too-old lock aside, and deletes it only if it is still the one judged. */
+	/** Breaks a dead or too-old lock (see breakStaleLock); does nothing to a live one. */
 	private clearStale(lock: string, staleMs: number): void {
 		let text: string;
 		let since: number;
@@ -303,32 +441,8 @@ export class FileGrantVault implements GrantVault {
 		} catch {
 			return;
 		}
-		const [pid, , at] = text.split("\n");
-		const written = Number(at);
-		const age = Date.now() - (Number.isFinite(written) ? written : since);
-		if (!(age >= staleMs || deadProcess(Number(pid)))) return;
-		const aside = `${lock}.${Buffer.from(this.options.random(6)).toString("hex")}.stale`;
-		try {
-			renameSync(lock, aside);
-		} catch {
-			return;
-		}
-		try {
-			if (readFileSync(aside, "utf8") !== text) {
-				// Another waiter replaced it in between: put the live one back if the place is free.
-				try {
-					linkSync(aside, lock);
-				} catch {
-					// Someone holds the place again; the next turn judges that one.
-				}
-			}
-		} finally {
-			try {
-				unlinkSync(aside);
-			} catch {
-				// Nothing left to tidy.
-			}
-		}
+		if (!staleHolder(text, since, staleMs)) return;
+		breakStaleLock(lock, text, staleMs, holderText(this.options.random));
 	}
 
 	async remove(name: string): Promise<boolean> {
