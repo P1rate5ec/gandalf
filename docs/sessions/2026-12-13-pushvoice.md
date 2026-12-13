@@ -54,7 +54,7 @@ are off unless Bobby sets them on the computer, and no account, key or token was
 | `pnpm typecheck` | 0 | |
 | `pnpm boundaries` | 0 | import boundaries: ok |
 | `pnpm exec vitest run tests/security tests/unit tests/integration/phone_api tests/integration/db tests/integration/cli/w1_schema_gate.test.ts tests/integration/cli/w2_hr2_schema_refusal.test.ts --maxWorkers=1` | 1 | 433 files: 431 passed, 2 failed; 9327 tests: 9324 passed, 1 skipped, 2 failed: BR-9 and BC-9 only (they expect a chmod to bite; this container runs as root) |
-| new server tests alone (push 15, voice 9, expo 9, phone formats 2, settings 3, words and clips 7, security 4) | 0 | all passed |
+| new server tests alone (push 15, voice 9, expo 9, phone formats 2, settings 3, words and clips 5, security 4: 47 tests) | 0 | all passed |
 | `cd mobile && npm run typecheck` | 0 | |
 | `cd mobile && npx jest --maxWorkers=1` | 0 | 9 suites, 217 tests passed (17 new in `pushvoice.test.tsx`) |
 
