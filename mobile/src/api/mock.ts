@@ -10,7 +10,9 @@ import { MockConnections } from "./mockConnections";
 import { MOCK_PHOTOS } from "./mockPhotos";
 import { MockStyle } from "./mockStyle";
 import type { StyleOverrides } from "./style";
+import { MockQuotes } from "./mockQuotes";
 import { MockRoutines } from "./mockRoutines";
+import type { BuilderLine, NewQuote, QuoteRevision } from "./quotes";
 import type { RoutineProposal } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import type {
@@ -142,6 +144,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly state: MockState;
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
+	private readonly quotes: MockQuotes;
 	private readonly links: MockConnections;
 
 	constructor(opts: MockOptions = {}) {
@@ -151,6 +154,59 @@ export class MockGandalf implements GandalfApi {
 		this.links = new MockConnections(this.now);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
+		this.quotes = new MockQuotes(
+			this.now,
+			this.state.estimates,
+			(id) => {
+				const c = this.state.contacts.find((x) => x.id === id);
+				return c === undefined ? undefined : c.name;
+			},
+			() => this.event(),
+		);
+	}
+
+	// quotes (D-166)
+	async quotePriceBook(q: string) {
+		return this.wait(this.quotes.priceBook(q));
+	}
+	async quoteSubjects(contactId: string) {
+		return this.wait(this.quotes.subjects(contactId));
+	}
+	async priceQuote(lines: BuilderLine[]) {
+		return this.wait(this.quotes.price(lines));
+	}
+	async createQuote(q: NewQuote) {
+		return this.wait(this.quotes.create(q));
+	}
+	async reviseQuote(id: string, r: QuoteRevision) {
+		return this.wait(this.quotes.revise(id, r));
+	}
+	async quoteForEdit(id: string) {
+		return this.wait(this.quotes.forEdit(id));
+	}
+	async quotePreview(id: string) {
+		return this.wait(this.quotes.preview(id));
+	}
+	async quoteTemplates() {
+		return this.wait(this.quotes.listTemplates());
+	}
+	async quoteTemplate(id: string) {
+		return this.wait(this.quotes.template(id));
+	}
+	async saveQuoteTemplate(estimateId: string, name: string) {
+		return this.wait(this.quotes.saveTemplate(estimateId, name));
+	}
+	async archiveQuoteTemplate(id: string) {
+		return this.wait(this.quotes.archiveTemplate(id));
+	}
+	async draftQuote(words: string) {
+		return this.wait(this.quotes.draft(words));
+	}
+	async quoteAnswers(which: { unseen: true } | { estimate_id: string }) {
+		return this.wait(this.quotes.listAnswers(which));
+	}
+	async markQuoteAnswersSeen(ids: string[]) {
+		return this.wait(this.quotes.markSeen(ids));
 	}
 
 	// recurring (D-156)

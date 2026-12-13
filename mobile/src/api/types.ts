@@ -1,5 +1,6 @@
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 
+import type { QuotesApi } from "./quotes";
 import type { RoutinesApi } from "./routines";
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
@@ -30,7 +31,7 @@ export type Me = {
  * and `unanswered` are tabs too. A tab the app doesn't know falls back to Today.
  */
 export type TabLink = {
-	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | (string & {});
+	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | "quotes" | (string & {});
 	id?: string;
 };
 
@@ -342,6 +343,8 @@ export type Estimate = {
 	state: string;
 	title: string;
 	notes: string | null;
+	/** Since lane quotes (D-166); older computers leave it out. */
+	terms?: string | null;
 	contact_id: string;
 	contact: string | null;
 	job_id: string | null;
@@ -490,7 +493,7 @@ export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, QuotesApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;

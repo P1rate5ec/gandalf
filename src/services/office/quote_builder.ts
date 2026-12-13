@@ -1,6 +1,6 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
-import { estimates, jobs, leads } from "../../db/schema.js";
+import { contacts, estimates, jobs, leads } from "../../db/schema.js";
 import { TAX_CLASSES, type TaxClass } from "../../domain/office/vocabulary.js";
 import {
 	markupPercentText,
@@ -234,6 +234,12 @@ export async function reviseQuote(
 /** What an estimate can be for: the contact's open leads and jobs. */
 export async function subjectsOf(deps: ServiceDeps, contact_id: string) {
 	if (!isUuid(contact_id)) return undefined;
+	const [contact] = await deps.db
+		.select({ id: contacts.id })
+		.from(contacts)
+		.where(and(eq(contacts.id, contact_id), isNull(contacts.deletedAt)))
+		.limit(1);
+	if (contact === undefined) return undefined;
 	const [openLeads, openJobs] = await Promise.all([
 		deps.db
 			.select({

@@ -14,6 +14,9 @@ export function hrefFor(link: TabLink): string {
 			return id ? `/invoices/${id}` : "/money";
 		case "ask":
 			return "/ask";
+		// A customer's answer on an estimate link (D-166): the estimate, or the answers list.
+		case "quotes":
+			return id ? `/estimates/${id}` : "/quotes/answers";
 		// Lists without a page per item: the list, where the item can be acted on.
 		case "tasks":
 			return "/tasks";

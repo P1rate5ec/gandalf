@@ -2149,3 +2149,24 @@ counts: `docs/sessions/2026-12-13-myco-gaps-review-fixes.md`, addendum "Re-revie
 | FL-243 | Erasing the two holders of one email address at the same moment keeps their connection rows until the 30-day purge (V-4) | open, 2026-12-13 |
 | FL-244 | Over the 8000-character cap, an empty style observation is still stored and edit signals count every word as added; no caller reaches the cap today (V-5; corrects FL-239's "learns nothing") | open, 2026-12-13 |
 | FL-245 | A spoken email with more than eight "dot" parts keeps its first parts before the stripped address (V-6); only style learning reads the result, through a fixed vocabulary | open, 2026-12-13 |
+
+## 2026-12-13: lane quotes, estimates from the phone and accepted by link (D-166), tested in simulation
+
+Proof (this machine, 2026-12-13): `tests/integration/office/quotes.test.ts`,
+`tests/integration/http/site/estimate_link.test.ts`, `tests/integration/phone_api/quotes.test.ts`,
+`tests/unit/quotes/`, `tests/security/quotes_boundaries.test.ts` on PGlite with the scripted drafter, and the
+phone app's jest tests against the mock computer. Nothing ran against Anthropic, a phone, a real site address or
+a real customer. Commands and counts: `docs/sessions/2026-12-13-quotes.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-270 | Acceptance on the link is a typed name, a tick and the recorded time (plan D5), with the SHA-256 of the version shown and a keyed hash of the address. No e-signature vendor, no identity check, no emailed copy to the customer. Ask counsel before the first real customer accepts this way | open, named 2026-12-13 |
+| FL-271 | The public database role holds INSERT and UPDATE on `estimate_answers` (as on other public tables); there is no append-only trigger, because erasure must blank names and questions (R-21). A public role could change an answer row before the owner's side settles it; settling checks the version hash and the estimate's state, not the row's history | open, named 2026-12-13 |
+| FL-272 | An answer is applied only when the owner's side next reads estimates or answers (phone lists and detail, `/quotes/answers`, admin pages). An acceptance waits as an unsettled row until then, and the push "A customer answered an estimate." is raised from the open answers when push runs. There is no background settler | open, named 2026-12-13 |
+| FL-273 | An acceptance applied by the system marks the estimate accepted but leaves the lead `quoted` (quoted to won is an owner-only step); it records `lead_not_won` in the audit and the owner moves the lead | open, named 2026-12-13 |
+| FL-274 | Draft-for-me was run only with the scripted drafter. The Anthropic adapter (`OWNER_ESTIMATE_DRAFTER=anthropic`, `claude-opus-5-5`, JSON schema output) has never called the real API: it needs Bobby's API key in the computer's environment and his word before a real call. The catalogue sent is at most 500 items in use; a larger price book is cut | open, named 2026-12-13 |
+| FL-275 | The link needs `website.address` and `SITE_LINK_SECRET` (Bobby sets the secret; no agent creates it). Without both, estimate messages carry no link and the phone preview says links are off. The site was run only under `fastify.inject`, never on a public address or behind a proxy; the address hash takes IPv6 by its /64 | open, named 2026-12-13 |
+| FL-276 | The link page shows the estimate's notes and terms (they are customer-facing on the printed estimate too). Anything private the owner writes in notes is shown to the customer; the phone and admin label the field "notes for the customer" | open (note), named 2026-12-13 |
+| FL-277 | Own-line prices from the phone go through the office's two-decimal amounts (`officeLedgerDecimal`), so a business whose currency has no or three minor digits (JPY, KWD) is refused an own-line price from the phone (`not_allowed`); price book lines still work. Not reachable today: the configured currency is CAD | open, named 2026-12-13 |
+| FL-278 | Templates keep price book codes, not prices: a template line whose item was retired comes back `needs_price` with a note. Templates have no sharing, ordering or folders, and at most 60 lines | open (note), named 2026-12-13 |
+| FL-279 | The phone app's quote screens were checked with jest against the mock computer and typecheck only; not on a phone, not in a simulator, and no screenshots were taken. The hold-to-talk button in draft-for-me depends on the computer's voice setting (`/voice`, D-158) | open, named 2026-12-13 |

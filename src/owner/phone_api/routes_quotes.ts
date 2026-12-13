@@ -163,6 +163,7 @@ export function registerQuotes(
 			const q = typeof req.query.q === "string" ? req.query.q : "";
 			const items = await priceBookForPhone(services, q);
 			return {
+				currency: currency(),
 				items: items.map((i) => ({
 					code: i.code,
 					description: clean(i.description),
@@ -290,6 +291,7 @@ export function registerQuotes(
 				version: e.version,
 				state: e.state,
 				contact_id: e.contact_id,
+				currency: e.currency,
 				title: clean(e.title),
 				notes: e.notes === null ? "" : clean(e.notes),
 				terms: e.terms === null ? "" : clean(e.terms),
