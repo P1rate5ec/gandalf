@@ -27,3 +27,17 @@ regexes = [
   '''0b0e7a52-5d0c-4f0e-9b1a-3f6f8c2d1e4a''',
   '''abcdefghijklmnop''',
 ]
+
+[[rules.allowlists]]
+description = "Not secrets (D-160): a planted probe value quoted in the re-review, a storage key name, and Tailscale-style host names in a test"
+condition = "AND"
+paths = [
+  '''^stages/07_review/output/2026-12-13-phone-app-re-review\.md$''',
+  '''^mobile/src/session/prefs\.ts$''',
+  '''^tests/integration/phone_api/server_lifecycle\.test\.ts$''',
+]
+regexes = [
+  '''Zx9Qw3Er7Ty1Ui5Op2As8Df4Gh6Jk0Lm''',
+  '''gandalf\.prefs\.v1''',
+  '''tail1234\.ts\.net''',
+]

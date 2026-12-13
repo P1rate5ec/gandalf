@@ -1255,3 +1255,8 @@ still his to check.
   `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
   Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
   public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-160 (2026-12-13, orchestrator):** `.gitleaks.toml` gains one more AND-condition allowlist (path plus the
+  exact value) for three non-secrets gitleaks' generic-api-key rule flags: the planted probe value quoted in the
+  re-review report, the phone app's storage key name `gandalf.prefs.v1`, and the made-up Tailscale host
+  `tail1234.ts.net` in a phone API test. Any other value in those files is still scanned.
