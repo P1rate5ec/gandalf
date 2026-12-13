@@ -1,9 +1,5 @@
 import { err, ok, type Result } from "../shared/result.js";
-import {
-	checkSchedule,
-	type Nth,
-	type RoutineSchedule,
-} from "./schedule.js";
+import { checkSchedule, type Nth, type RoutineSchedule } from "./schedule.js";
 
 /**
  * Plain words to a routine (D-156): "every Monday at 8, check unpaid invoices and tell me" is
