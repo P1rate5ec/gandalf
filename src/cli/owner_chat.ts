@@ -14,6 +14,7 @@ import { composeOwner } from "../owner/compose.js";
 import { seedReadyMade } from "../owner/ready_made.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
@@ -128,10 +129,12 @@ async function main(): Promise<void> {
 	});
 	const business_file =
 		process.env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH;
-	const deps = serviceDeps(
-		handle.db,
-		loadBusinessConfig(business_file),
-		process.env.SITE_LINK_SECRET,
+	const deps = withOwnerStyle(
+		serviceDeps(
+			handle.db,
+			loadBusinessConfig(business_file),
+			process.env.SITE_LINK_SECRET,
+		),
 	);
 	await seedReadyMade(deps);
 	const { surface, runner } = composeOwner({
