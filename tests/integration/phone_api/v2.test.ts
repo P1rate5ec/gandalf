@@ -499,6 +499,8 @@ describe("stock", () => {
 		const [req] = (await h.get("/stock/requests")).body.requests;
 		expect(req).toMatchObject({
 			id,
+			status: "pending_owner_approval",
+			hold_ends: null,
 			quantity: 2,
 			unit_price: { minor: 4_599, currency: "CAD" },
 			needs_face_id: true,
@@ -518,6 +520,25 @@ describe("stock", () => {
 			seen: { quantity: 2, unit_price_minor: 4_599, currency: "CAD" },
 		});
 		expect(yes.body).toEqual({ outcome: "approved", held: 2 });
+		// The default list is what waits for a yes; an approved hold is listed by its status.
+		expect((await h.get("/stock/requests")).body.requests).toEqual([]);
+		const approved = (await h.get("/stock/requests?status=approved")).body
+			.requests;
+		expect(approved).toEqual([
+			expect.objectContaining({
+				id,
+				status: "approved",
+				quantity: 2,
+				unit_price: { minor: 4_599, currency: "CAD" },
+				hold_ends: hold_until,
+			}),
+		]);
+		expect(
+			(await h.get("/stock/requests?status=open")).body.requests.map(
+				(r: { id: string }) => r.id,
+			),
+		).toEqual([id]);
+		expect((await h.get("/stock/requests?status=nonsense")).status).toBe(400);
 		expect(
 			(
 				await h.post(`/stock/requests/${id}/cancel`, {
@@ -525,6 +546,14 @@ describe("stock", () => {
 				})
 			).body,
 		).toEqual({ outcome: "cancelled", released: 2 });
+		expect(
+			(await h.get("/stock/requests?status=cancelled")).body.requests,
+		).toEqual([expect.objectContaining({ id, status: "cancelled" })]);
+		expect(
+			(await h.get("/stock/requests?status=all")).body.requests.map(
+				(r: { status: string }) => r.status,
+			),
+		).toEqual(["cancelled"]);
 	});
 });
 

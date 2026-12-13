@@ -287,7 +287,7 @@ amount is integer minor units in the invoice's currency; a card is never a metho
 | `GET /stock/:id` | | `StockDetail` |
 | `POST /stock/intake` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), `words` (what it is) | `{ item_id, photo_id, state: "proposed", note }` |
 | `POST /stock/:id/photos` | `multipart/form-data`: `photo` | `{ item_id, photo_id }` |
-| `GET /stock/requests` | | `{ "requests": { id, product, quantity, kind, unit_price: Money \| null, at, needs_face_id: true }[] }` |
+| `GET /stock/requests?status=<status>` | | `{ "requests": { id, status, product, quantity, kind, unit_price: Money \| null, hold_ends: string \| null, at, needs_face_id: true }[] }` (oldest first, at most 200) |
 | `POST /stock/requests/:id` (Face ID) | `{ "answer": "approve" \| "decline", "hold_until"?: ISO, "seen": { "quantity", "unit_price_minor", "currency" } }` | `{ outcome: "approved" \| "declined", held }` |
 | `POST /stock/requests/:id/cancel` (Face ID) | `{ "seen": {...} }` | `{ outcome: "cancelled", released }` |
 
@@ -298,6 +298,12 @@ type StockDetail = { id: string; title: string; state: string; category: string 
   asking: Money | null; unit_cost: Money | null; confirmed_at: string | null;
   photos: { id: string; media_type: string; at: string }[]; movements: { kind: string; at: string }[] };
 ```
+
+`status` (2026-12-13) is one of `pending_owner_approval` (the default when absent: what waits for a
+yes, as before), `approved` (holds, which `POST /stock/requests/:id/cancel` lets go), `rejected`,
+`cancelled`, `fulfilled`, or `open` (waiting and approved) or `all`; anything else is `400
+bad_request`. Each request carries its `status`, and `hold_ends` (when an approved hold ends, else
+`null`). A cancel sends `seen` from the same row.
 
 Intake makes a proposal only; it reaches the catalogue when the owner confirms its facts (on the
 computer today). Photo metadata is not stripped yet (FL-42). An approval needs `hold_until` in the future.

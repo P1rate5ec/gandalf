@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { PRODUCT_REQUEST_STATUSES } from "../../domain/shared/enums.js";
 import type { ResaleResult } from "../../services/resale/common.js";
-import { requestsWaiting } from "../../services/resale/desk.js";
+import { requestsWithStatus } from "../../services/resale/desk.js";
 import { addPhoto, proposeItem } from "../../services/resale/intake.js";
 import {
 	cancelRequest,
@@ -41,6 +42,8 @@ const decideBody = z.strictObject({
 	seen,
 });
 const cancelBody = z.strictObject({ seen });
+const STATUS_WORDS = [...PRODUCT_REQUEST_STATUSES, "open", "all"] as const;
+const statusQuery = z.strictObject({ status: z.enum(STATUS_WORDS).optional() });
 
 /** One file field `photo` and, for intake, the owner's words; undefined for anything else. */
 async function formOf(
@@ -92,18 +95,37 @@ export function registerV2Stock(app: FastifyInstance, ctx: PhoneContext): void {
 		(_req, body, done) => done(null, body),
 	);
 
-	app.get("/stock/requests", async () => ({
-		requests: (await requestsWaiting(services)).map((r) => ({
-			id: r.product_request_id,
-			product: clean(r.product),
-			quantity: r.quantity,
-			kind: r.kind,
-			unit_price: moneyOrNull(r.unit_price_minor, r.currency),
-			at: iso(r.created_at),
-			// The quantity and price are what a yes covers; send them back as `seen`.
-			needs_face_id: true,
-		})),
-	}));
+	app.get("/stock/requests", async (req, reply) => {
+		const query = statusQuery.safeParse(req.query);
+		if (!query.success)
+			return send(
+				reply,
+				400,
+				"bad_request",
+				`status is one of ${STATUS_WORDS.join(", ")}.`,
+			);
+		const wanted = query.data.status ?? "pending_owner_approval";
+		const statuses =
+			wanted === "all"
+				? PRODUCT_REQUEST_STATUSES
+				: wanted === "open"
+					? (["pending_owner_approval", "approved"] as const)
+					: [wanted];
+		return {
+			requests: (await requestsWithStatus(services, statuses)).map((r) => ({
+				id: r.product_request_id,
+				status: r.status,
+				product: clean(r.product),
+				quantity: r.quantity,
+				kind: r.kind,
+				unit_price: moneyOrNull(r.unit_price_minor, r.currency),
+				hold_ends: isoOrNull(r.hold_ends),
+				at: iso(r.created_at),
+				// The quantity and price are what a yes (or a cancel) covers; send them back as `seen`.
+				needs_face_id: true,
+			})),
+		};
+	});
 	app.post<{ Params: { id: string } }>(
 		"/stock/requests/:id",
 		async (req, reply) => {
