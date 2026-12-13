@@ -169,6 +169,13 @@
 			"when": 1797133261034,
 			"tag": "0024_phone_push",
 			"breakpoints": true
+		},
+		{
+			"idx": 28,
+			"version": "7",
+			"when": 1797133261038,
+			"tag": "0028_reviews",
+			"breakpoints": true
 		}
 	]
 }

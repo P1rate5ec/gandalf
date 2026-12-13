@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FakeBusinessProfile } from "../../../src/adapters/google_business/fake.js";
 import { FakeCalendar } from "../../../src/adapters/google_calendar/fake.js";
 import { FakeGmail } from "../../../src/adapters/google_gmail/fake.js";
 import { FakeOAuthProvider } from "../../../src/adapters/oauth/fake.js";
@@ -38,6 +39,7 @@ export interface FakeWorld {
 	readonly gmail: FakeGmail;
 	readonly calendar: FakeCalendar;
 	readonly quickbooks: FakeQuickBooks;
+	readonly business: FakeBusinessProfile;
 	/** The access tokens each API was called with, in order. */
 	readonly tokensSeen: string[];
 	/** QuickBooks companies asked for. */
@@ -53,6 +55,7 @@ export function fakeWorld(): FakeWorld {
 	const gmail = new FakeGmail();
 	const calendar = new FakeCalendar();
 	const quickbooks = new FakeQuickBooks();
+	const business = new FakeBusinessProfile();
 	const tokensSeen: string[] = [];
 	const realms: string[] = [];
 	const world: FakeWorld = {
@@ -62,6 +65,7 @@ export function fakeWorld(): FakeWorld {
 		gmail,
 		calendar,
 		quickbooks,
+		business,
 		tokensSeen,
 		realms,
 		clients: { google: GOOGLE_CLIENT, intuit: INTUIT_CLIENT },
@@ -88,6 +92,7 @@ export function fakeWorld(): FakeWorld {
 			realms.push(`${where.environment}:${where.realm_id}`);
 			return spy(quickbooks, token);
 		},
+		business_profile: (token) => spy(business, token),
 	};
 	return world;
 }

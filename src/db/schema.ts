@@ -495,6 +495,8 @@ export * from "./schema_phone.js";
 export * from "./schema_phone_push.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
+/** Google reviews and the weekly brief (migration 0028, lane reviews, D-167). */
+export * from "./schema_reviews.js";
 /** Routines: said once, run on a schedule (migration 0022, D-156). */
 export * from "./schema_routines.js";
 /** The owner's writing style (migration 0021, D-155). */

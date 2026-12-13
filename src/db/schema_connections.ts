@@ -26,7 +26,12 @@ const ts = (name: string) => timestamp(name, { withTimezone: true });
 const literals = (values: readonly string[]) =>
 	sql.raw(values.map((value) => `'${value}'`).join(", "));
 
-export const CONNECTION_NAMES = ["gmail", "calendar", "quickbooks"] as const;
+export const CONNECTION_NAMES = [
+	"gmail",
+	"calendar",
+	"quickbooks",
+	"google_business",
+] as const;
 export const CONNECTION_STATES = [
 	"connected",
 	"needs_reconnect",

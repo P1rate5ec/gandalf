@@ -1,5 +1,7 @@
 import { and, eq, lt, ne, or } from "drizzle-orm";
+import { LOCATION_PATH } from "../../adapters/google_business/port.js";
 import {
+	businessReviews,
 	connectionBusy,
 	connectionDrafts,
 	connectionInvoices,
@@ -36,6 +38,9 @@ export interface ConnectionSettings {
 	/** QuickBooks: the company and its base. */
 	readonly realm_id?: string;
 	readonly environment?: "sandbox" | "production";
+	/** Google reviews: the business whose reviews are read (`accounts/{a}/locations/{l}`), and its name (D-167). */
+	readonly business_location?: string;
+	readonly business_location_name?: string;
 }
 
 export interface ConnectionRow extends ConnectionRecord {
@@ -68,6 +73,13 @@ function settingsOf(value: unknown): ConnectionSettings {
 	if (typeof v.realm_id === "string") out.realm_id = v.realm_id;
 	if (v.environment === "sandbox" || v.environment === "production")
 		out.environment = v.environment;
+	if (
+		typeof v.business_location === "string" &&
+		LOCATION_PATH.test(v.business_location)
+	)
+		out.business_location = v.business_location;
+	if (typeof v.business_location_name === "string")
+		out.business_location_name = v.business_location_name;
 	return out as ConnectionSettings;
 }
 
@@ -186,6 +198,9 @@ async function forget(
 		await tx.delete(connectionBusy);
 	if (name === "quickbooks" && !uses.includes("read_invoices"))
 		await tx.delete(connectionInvoices);
+	// D-167: the reviews read, and every reply with them (the replies' rows go with their review).
+	if (name === "google_business" && !uses.includes("read_reviews"))
+		await tx.delete(businessReviews);
 	// Waiting drafts of a use now off can no longer be approved.
 	const off: string[] = [];
 	if (name === "gmail" && !uses.includes("draft_replies"))

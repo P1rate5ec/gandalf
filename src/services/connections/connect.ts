@@ -1,5 +1,6 @@
 import type {
 	AccessToken,
+	ApiFailure,
 	OAuthGrant,
 	StartLoopback,
 } from "../../adapters/oauth/port.js";
@@ -204,6 +205,19 @@ async function firstLook(
 							},
 			};
 		}
+		if (run.name === "google_business") {
+			const found = await onlyLocation(kit, token);
+			return {
+				account: found?.account ?? null,
+				settings:
+					found === undefined
+						? {}
+						: {
+								business_location: found.location.name,
+								business_location_name: found.location.title,
+							},
+			};
+		}
 		const environment = run.environment ?? "sandbox";
 		if (realm === null) return { account: null, settings: {} };
 		const name = await kit
@@ -222,6 +236,42 @@ async function firstLook(
 					: {},
 		};
 	}
+}
+
+/**
+ * The owner's business when his Google account manages exactly one (D-167): with several, none is
+ * picked and nothing is read until he picks one (`pnpm connect locations`).
+ */
+async function onlyLocation(
+	kit: ConnectionsKit,
+	token: AccessToken,
+): Promise<
+	{ account: string; location: { name: string; title: string } } | undefined
+> {
+	const all = await allLocations(kit, token);
+	const one = all.ok && all.value.length === 1 ? all.value[0] : undefined;
+	return one === undefined ? undefined : { account: one.title, location: one };
+}
+
+/** Every business the owner's Google account manages, for him to pick from. */
+export async function allLocations(
+	kit: ConnectionsKit,
+	token: AccessToken,
+): Promise<
+	| { ok: true; value: { name: string; title: string }[] }
+	| { ok: false; code: ApiFailure }
+> {
+	const api = kit.business_profile(token);
+	const accounts = await api.accounts();
+	if (!accounts.ok) return accounts;
+	const all: { name: string; title: string }[] = [];
+	for (const account of accounts.value.slice(0, 10)) {
+		const list = await api.locations(account.name);
+		if (!list.ok) return list;
+		for (const l of list.value)
+			all.push({ name: `${account.name}/${l.name}`, title: l.title });
+	}
+	return { ok: true, value: all };
 }
 
 export const ALL_USES = (name: ConnectionName): string[] =>

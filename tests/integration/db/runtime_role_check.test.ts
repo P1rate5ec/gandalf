@@ -362,7 +362,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 			ok: true,
 			statements: 10,
 		});
-		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(10); // seven, then three of D-167 (reviews, replies, weekly brief settings)
 		for (const table of PUBLIC_NO_ACCESS_TABLES)
 			for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
 				expect(await privilege(table, p), `${table} ${p}`).toBe(false);
