@@ -38,8 +38,10 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-const hex = (byte: number) => `${byte.toString(16).padStart(2, "0").repeat(32)}\n`;
-const keyOf = (byte: number) => new Uint8Array(Buffer.from(hex(byte).trim(), "hex"));
+const hex = (byte: number) =>
+	`${byte.toString(16).padStart(2, "0").repeat(32)}\n`;
+const keyOf = (byte: number) =>
+	new Uint8Array(Buffer.from(hex(byte).trim(), "hex"));
 
 /** Puts a key in place as an editor or a restore from backup would: a new file renamed over. */
 function replaceKey(byte: number): void {

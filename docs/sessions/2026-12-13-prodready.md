@@ -15,3 +15,12 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
 - R5: `tests/integration/db/migration_check.test.ts` first (module absent: red), then
   `src/db/migration_check.ts` (journal vs `drizzle.__drizzle_migrations` by `created_at`, unreadable
   refuses) wired into `pnpm phone:api` start as plain EnvError lines. 4 passed.
+- Phone API hardening. Honest order: `src/owner/phone_api/guard.ts` was written just before its unit test
+  (`tests/unit/phone_api/guard.test.ts`, 7 passed first run); `hardening.test.ts` and
+  `server_lifecycle.test.ts` were written before the app/server/shutdown changes. Two design changes
+  the tests forced: (1) the wrong-token limit first refused before the lookup, which also blocked
+  the paired phone (behind Tailscale serve every caller is 127.0.0.1): it now looks up first and
+  answers 429 instead of 401 past the bucket; (2) the `/pair` limit first ran before the body was read
+  and broke `ask.test.ts` "pair over HTTP with a bad name" (20 malformed bodies): it now costs a token
+  only when a code is about to be compared. The v1 log test's exact field list gained `request_id`
+  (extended, not loosened). `tests/integration/phone_api` + `tests/unit/phone_api`: 88 passed.
