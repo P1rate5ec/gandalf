@@ -3,6 +3,7 @@
 // It answers like the real API as built (same shapes, same refusals, same rules): simulation is
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
+import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MOCK_PHOTOS } from "./mockPhotos";
@@ -123,7 +124,7 @@ function messagePayload(m: MockMessage): string {
 	return [
 		`Send by ${m.channel} to ${who}`,
 		`Template: ${m.template}`,
-		...(doc ? [`With ${doc.kind} ${doc.number}, version ${doc.version}, total ${doc.total.currency} ${Math.trunc(doc.total.minor / 100)}.${String(doc.total.minor % 100).padStart(2, "0")}`] : []),
+		...(doc ? [`With ${doc.kind} ${doc.number}, version ${doc.version}, total ${doc.total.currency} ${amountText(doc.total)}`] : []),
 		"",
 		m.body,
 	].join("\n");
@@ -673,6 +674,8 @@ export class MockGandalf implements GandalfApi {
 	}
 
 	async recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string) {
+		// As built since 2026-12-13: the office ledger keeps hundredths; other minor units are refused.
+		if (minorDigits(amount.currency) !== 2) refuse(422, "unsupported_currency", "Record a payment in this currency on the computer.");
 		const i = this.seenInvoice(id, seen);
 		if (amount.currency !== i.total.currency) refuse(422, "invalid_input", "The payment is not in the invoice's currency.");
 		if (i.state !== "issued" && i.state !== "part_paid") refuse(409, "invalid_transition", `An invoice that is ${i.state} takes no payment.`);

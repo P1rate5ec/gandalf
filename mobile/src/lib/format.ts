@@ -5,6 +5,14 @@ import type { Channel, ItemState, Money } from "../api/types";
 
 export const LOCALE = "en-CA";
 
+/**
+ * The currency's own minor-unit digits (ISO 4217 as the platform's Intl data has it: CAD 2, JPY 0,
+ * KWD 3), or null for a currency the platform doesn't know. Never assumed to be 2.
+ */
+export function minorDigits(currency: string): number | null {
+	return fractionDigits(currency.toUpperCase());
+}
+
 function fractionDigits(currency: string): number | null {
 	try {
 		return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
@@ -209,12 +217,17 @@ export function parseAmount(text: string, currency: string): Money | null {
 	return { minor, currency: currency.toUpperCase() };
 }
 
-/** Minor units as the plain decimal a person types ("1234.50"), for a prefilled field. */
+/**
+ * Minor units as the plain decimal a person types ("1234.50"), for a prefilled field, with the
+ * currency's own digits (an unknown currency gives the bare integer, never a guessed /100).
+ */
 export function amountText(m: Money): string {
-	const digits = fractionDigits(m.currency.toUpperCase()) ?? 2;
-	if (digits === 0) return String(m.minor);
+	const digits = fractionDigits(m.currency.toUpperCase()) ?? 0;
+	const sign = m.minor < 0 ? "-" : "";
+	const abs = Math.abs(m.minor);
+	if (digits === 0) return `${sign}${abs}`;
 	const scale = 10 ** digits;
-	return `${Math.floor(Math.abs(m.minor) / scale)}.${String(Math.abs(m.minor) % scale).padStart(digits, "0")}`;
+	return `${sign}${Math.floor(abs / scale)}.${String(abs % scale).padStart(digits, "0")}`;
 }
 
 /** Today's date (YYYY-MM-DD) on the business's calendar. */
