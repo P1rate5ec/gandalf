@@ -167,7 +167,9 @@ describe("the live call feed on the phone", () => {
 			"Thank you. Someone from the team is going to call you back shortly, so I'll let you go now. Goodbye.",
 		]);
 		expect(
-			lines.some((l) => l.type === "action" && l.action.kind === "hangup"),
+			lines.some(
+				(l) => l.type === "action" && (l.action as Json).kind === "hangup",
+			),
 		).toBe(true);
 		// The model was never asked for this turn (its script held one reply, now used up).
 	});
