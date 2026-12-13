@@ -57,7 +57,11 @@ export interface Harness {
 }
 
 export async function harness(
-	options: { runner?: (deps: TestDeps) => OwnerRunner; photos?: unknown } = {},
+	options: {
+		runner?: (deps: TestDeps) => OwnerRunner;
+		photos?: unknown;
+		job_photos?: unknown;
+	} = {},
 ): Promise<Harness> {
 	const deps = await createTestDeps({
 		...SCHEDULING_CONFIG,
@@ -79,6 +83,9 @@ export async function harness(
 		surface,
 		messages: messagePort(deps),
 		random,
+		...(options.job_photos === undefined
+			? {}
+			: { job_photos: options.job_photos as never }),
 	});
 	const h: Harness = {
 		deps,

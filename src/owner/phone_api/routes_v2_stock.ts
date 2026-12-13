@@ -1,9 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { cleanImage } from "../../domain/images/index.js";
 import { PRODUCT_REQUEST_STATUSES } from "../../domain/shared/enums.js";
 import type { ResaleResult } from "../../services/resale/common.js";
 import { requestsWithStatus } from "../../services/resale/desk.js";
-import { addPhoto, proposeItem } from "../../services/resale/intake.js";
+import {
+	addPhoto,
+	photoBytes,
+	proposeItem,
+} from "../../services/resale/intake.js";
 import {
 	cancelRequest,
 	decideRequest,
@@ -45,10 +50,21 @@ const cancelBody = z.strictObject({ seen });
 const STATUS_WORDS = [...PRODUCT_REQUEST_STATUSES, "open", "all"] as const;
 const statusQuery = z.strictObject({ status: z.enum(STATUS_WORDS).optional() });
 
-/** One file field `photo` and, for intake, the owner's words; undefined for anything else. */
-async function formOf(
+/**
+ * One file field `photo`, cleaned (cleanPhoto), and the named text fields; undefined for anything
+ * else (another field, two photos, an empty or too large file). `photo` is undefined when the bytes
+ * are not a photo that can be cleaned.
+ */
+export async function formOf<F extends string>(
 	req: FastifyRequest,
-): Promise<{ words: string | null; bytes: Uint8Array } | undefined> {
+	fields: readonly F[],
+): Promise<
+	| {
+			fields: Partial<Record<F, string>>;
+			photo: { media_type: string; bytes: Uint8Array } | undefined;
+	  }
+	| undefined
+> {
 	const type = req.headers["content-type"] ?? "";
 	if (!MULTIPART.test(type) || !Buffer.isBuffer(req.body)) return undefined;
 	try {
@@ -57,20 +73,65 @@ async function formOf(
 		}).formData();
 		const photos = form.getAll("photo");
 		const photo = photos[0];
-		const words = form.get("words");
 		if (
 			photos.length !== 1 ||
 			photo === undefined ||
 			typeof photo === "string" ||
 			photo.size === 0 ||
-			photo.size > MAX_PHOTO_BYTES ||
-			(words !== null && typeof words !== "string")
+			photo.size > MAX_PHOTO_BYTES
 		)
 			return undefined;
-		return { words, bytes: new Uint8Array(await photo.arrayBuffer()) };
+		const out: Partial<Record<F, string>> = {};
+		for (const [name, value] of form.entries()) {
+			if (name === "photo") continue;
+			if (!(fields as readonly string[]).includes(name)) return undefined;
+			if (typeof value !== "string" || form.getAll(name).length !== 1)
+				return undefined;
+			out[name as F] = value;
+		}
+		return {
+			fields: out,
+			photo: cleanPhoto(new Uint8Array(await photo.arrayBuffer())),
+		};
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * A photo as it may be kept or shown: only the parts that hold the picture (src/domain/images),
+ * so EXIF with its place and time, XMP, comments and thumbnails are dropped. undefined: not a
+ * JPEG, PNG or WebP that can be read through, and so neither kept nor served.
+ */
+export function cleanPhoto(
+	bytes: Uint8Array,
+): { media_type: string; bytes: Uint8Array } | undefined {
+	const cleaned = cleanImage(Buffer.from(bytes));
+	return cleaned.ok
+		? {
+				media_type: cleaned.value.media_type,
+				bytes: new Uint8Array(cleaned.value.data),
+			}
+		: undefined;
+}
+
+const NOT_A_PHOTO =
+	"The file is not a JPEG, PNG or WebP photo that can be read.";
+
+/** A photo's bytes to the phone: cleaned again on the way out, never cached (the app's hook). */
+export function sendPhoto(
+	reply: FastifyReply,
+	stored: { bytes: Uint8Array } | undefined,
+) {
+	if (stored === undefined)
+		return send(reply, 404, "not_found", "There is no such photo.");
+	const photo = cleanPhoto(stored.bytes);
+	if (photo === undefined)
+		return send(reply, 422, "not_a_photo", "This photo cannot be shown.");
+	return reply
+		.header("content-type", photo.media_type)
+		.header("content-disposition", "inline")
+		.send(Buffer.from(photo.bytes));
 }
 
 function resale<T>(
@@ -170,7 +231,7 @@ export function registerV2Stock(app: FastifyInstance, ctx: PhoneContext): void {
 	);
 
 	app.post("/stock/intake", async (req, reply) => {
-		const form = await formOf(req);
+		const form = await formOf(req, ["words"]);
 		if (form === undefined)
 			return send(
 				reply,
@@ -178,13 +239,16 @@ export function registerV2Stock(app: FastifyInstance, ctx: PhoneContext): void {
 				"bad_request",
 				"Send one photo, and a few words of what it is.",
 			);
-		if (form.words !== null && clean(form.words) !== form.words)
+		if (form.photo === undefined)
+			return send(reply, 422, "not_a_photo", NOT_A_PHOTO);
+		const words = form.fields.words ?? null;
+		if (words !== null && clean(words) !== words)
 			return send(reply, 422, "bad_words", "A card number is never kept.");
-		const made = await proposeItem(services, { owner_words: form.words });
+		const made = await proposeItem(services, { owner_words: words });
 		if (!made.ok) return resale(reply, made, () => undefined);
 		const photo = await addPhoto(services, {
 			item_id: made.value.item_id,
-			bytes: form.bytes,
+			bytes: form.photo.bytes,
 		});
 		return resale(reply, photo, (v) => ({
 			item_id: made.value.item_id,
@@ -196,17 +260,29 @@ export function registerV2Stock(app: FastifyInstance, ctx: PhoneContext): void {
 	app.post<{ Params: { id: string } }>(
 		"/stock/:id/photos",
 		async (req, reply) => {
-			const form = await formOf(req);
-			if (form === undefined || form.words !== null)
+			const form = await formOf(req, []);
+			if (form === undefined)
 				return send(reply, 400, "bad_request", "Send one photo.");
+			if (form.photo === undefined)
+				return send(reply, 422, "not_a_photo", NOT_A_PHOTO);
 			const photo = await addPhoto(services, {
 				item_id: req.params.id,
-				bytes: form.bytes,
+				bytes: form.photo.bytes,
 			});
 			return resale(reply, photo, (v) => ({
 				item_id: req.params.id,
 				photo_id: v.photo_id,
 			}));
+		},
+	);
+	app.get<{ Params: { id: string; photo_id: string } }>(
+		"/stock/:id/photos/:photo_id",
+		async (req, reply) => {
+			const record = await stockRecord(services, req.params.id);
+			// Only a photo of this item, still shown.
+			if (!record?.photos.some((p) => p.id === req.params.photo_id))
+				return send(reply, 404, "not_found", "There is no such photo.");
+			return sendPhoto(reply, await photoBytes(services, req.params.photo_id));
 		},
 	);
 

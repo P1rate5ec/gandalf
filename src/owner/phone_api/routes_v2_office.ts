@@ -17,7 +17,13 @@ import {
 } from "../../services/office/invoices.js";
 import type { PricedLine } from "../../services/office/lines.js";
 import { CHANNELS } from "../../services/office/messages.js";
+import {
+	addPhoto as addJobPhoto,
+	photosOfJob,
+	readPhoto as readJobPhoto,
+} from "../../services/office/photos.js";
 import { type PhoneContext, send } from "./app.js";
+import { formOf, sendPhoto } from "./routes_v2_stock.js";
 import {
 	clean,
 	cleanOrNull,
@@ -99,6 +105,65 @@ export function registerV2Office(
 	ctx: PhoneContext,
 ): void {
 	const { services } = ctx;
+
+	// --- job photos: upload from the phone (cleaned first), bytes of one photo ------------------
+	app.post<{ Params: { id: string } }>(
+		"/jobs/:id/photos",
+		async (req, reply) => {
+			const form = await formOf(req, ["stage", "caption"]);
+			if (form === undefined)
+				return send(
+					reply,
+					400,
+					"bad_request",
+					"Send one photo, and if you like a stage and a caption.",
+				);
+			if (ctx.job_photos === undefined)
+				return send(
+					reply,
+					503,
+					"photos_off",
+					"There is no job photo folder on the computer.",
+				);
+			if (form.photo === undefined)
+				return send(
+					reply,
+					422,
+					"not_a_photo",
+					"The file is not a JPEG, PNG or WebP photo that can be read.",
+				);
+			const caption = form.fields.caption ?? "";
+			if (clean(caption) !== caption)
+				return send(reply, 422, "bad_words", "A card number is never kept.");
+			const done = await addJobPhoto(services, ctx.job_photos, {
+				job_id: req.params.id,
+				stage: form.fields.stage ?? "during",
+				caption,
+				bytes: form.photo.bytes,
+			});
+			return answer(reply, done, done.ok ? { ...done.value } : {});
+		},
+	);
+	app.get<{ Params: { id: string; photo_id: string } }>(
+		"/jobs/:id/photos/:photo_id",
+		async (req, reply) => {
+			if (ctx.job_photos === undefined)
+				return send(
+					reply,
+					503,
+					"photos_off",
+					"There is no job photo folder on the computer.",
+				);
+			// Only a photo of this job, still shown.
+			const shown = await photosOfJob(services, req.params.id);
+			if (!shown.some((p) => p.id === req.params.photo_id))
+				return send(reply, 404, "not_found", "There is no such photo.");
+			return sendPhoto(
+				reply,
+				await readJobPhoto(services, ctx.job_photos, req.params.photo_id),
+			);
+		},
+	);
 
 	app.get("/estimates", async () => ({
 		estimates: (await listEstimates(services)).map((e) => ({

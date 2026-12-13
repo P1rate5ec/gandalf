@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
@@ -33,6 +34,8 @@ export interface PhoneApiDeps {
 	/** The owner's own service of waiting messages (src/cli/message_port.ts). */
 	readonly messages: MessagePort | undefined;
 	readonly random: RandomBytes;
+	/** Where job photos are kept (JOB_PHOTO_DIR); absent: the job photo routes answer photos_off. */
+	readonly job_photos?: JobPhotoStore;
 	readonly ready?: () => Promise<boolean>;
 }
 

@@ -1,10 +1,11 @@
 // The v2 routes: calls, contacts, leads, visits, tasks, questions, alerts, messages, office, stock, automations.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FsPhotoStore } from "../../../src/adapters/photo_store/fs.js";
+import { FolderPhotoStore } from "../../../src/adapters/photos/folder.js";
 import {
 	calls,
 	callTurns,
@@ -17,7 +18,12 @@ import {
 	tasks,
 	unansweredQuestions,
 } from "../../../src/db/schema.js";
-import { PNG } from "../../support/photos.js";
+import { addPhoto as addJobPhoto } from "../../../src/services/office/photos.js";
+import {
+	jpegWithMetadata,
+	PNG,
+	pngWithMetadata,
+} from "../../support/photos.js";
 import { TEST_CARD } from "../services/support.js";
 import {
 	CALL,
@@ -27,6 +33,7 @@ import {
 	harness,
 	INVOICE,
 	ITEM,
+	JOB,
 	PRODUCT,
 	seed,
 } from "./support.js";
@@ -43,6 +50,39 @@ afterEach(async () => {
 	await h.close();
 	rmSync(folder, { recursive: true, force: true });
 });
+
+const SECRET = "GPS-43.6532,-79.3832";
+
+/** A multipart upload with one `photo` and the given fields, as the phone sends it. */
+async function upload(
+	path: string,
+	bytes: Uint8Array,
+	fields: Record<string, string> = {},
+	on: Harness = h,
+) {
+	const form = new FormData();
+	for (const [name, value] of Object.entries(fields)) form.append(name, value);
+	form.append("photo", new Blob([new Uint8Array(bytes)]), "photo");
+	const req = new Request("http://x/", { method: "POST", body: form });
+	const res = await on.app.inject({
+		method: "POST",
+		url: `/m/v1${path}`,
+		headers: {
+			authorization: `Bearer ${on.token}`,
+			"content-type": req.headers.get("content-type") ?? "",
+		},
+		payload: Buffer.from(await req.arrayBuffer()),
+	});
+	return { status: res.statusCode, body: res.json() };
+}
+
+/** A GET whose answer is read as bytes. */
+const raw = (path: string, token = h.token, on: Harness = h) =>
+	on.app.inject({
+		method: "GET",
+		url: `/m/v1${path}`,
+		headers: token === "" ? {} : { authorization: `Bearer ${token}` },
+	});
 
 describe("calls", () => {
 	test("list and detail with the call note; card numbers never leave", async () => {
@@ -479,7 +519,9 @@ describe("stock", () => {
 		form.append("words", "Old cedar door");
 		form.append(
 			"photo",
-			new Blob([new Uint8Array(PNG)], { type: "image/png" }),
+			new Blob([new Uint8Array(pngWithMetadata(SECRET))], {
+				type: "image/png",
+			}),
 			"door.png",
 		);
 		const req = new Request("http://x/", { method: "POST", body: form });
@@ -510,6 +552,17 @@ describe("stock", () => {
 				.from(stockPhotos)
 				.where(eq(stockPhotos.itemId, body.item_id)),
 		).toHaveLength(1);
+		// Kept without its metadata: the place and time in it never reach the disk.
+		for (const name of readdirSync(join(folder, "photos")))
+			expect(readFileSync(join(folder, "photos", name)).includes(SECRET)).toBe(
+				false,
+			);
+		// Bytes that only look like a photo are not kept.
+		const fake = await upload("/stock/intake", PNG, { words: "Door" });
+		expect(fake).toMatchObject({
+			status: 422,
+			body: { error: "not_a_photo" },
+		});
 		const bad = await h.app.inject({
 			method: "POST",
 			url: "/m/v1/stock/intake",
@@ -520,6 +573,34 @@ describe("stock", () => {
 			payload: "{}",
 		});
 		expect(bad.statusCode).toBe(400);
+	});
+	test("photo bytes: served to the paired phone only, cleaned, never cached", async () => {
+		const made = await upload("/stock/intake", pngWithMetadata(SECRET), {
+			words: "Old cedar door",
+		});
+		expect(made.status).toBe(200);
+		const { item_id, photo_id } = made.body;
+		const got = await raw(`/stock/${item_id}/photos/${photo_id}`);
+		expect(got.statusCode).toBe(200);
+		expect(got.headers["content-type"]).toBe("image/png");
+		expect(got.headers["cache-control"]).toBe("no-store");
+		expect(got.rawPayload.subarray(0, 4)).toEqual(PNG.subarray(0, 4));
+		expect(got.rawPayload.includes(SECRET)).toBe(false);
+		expect((await raw(`/stock/${ITEM}/photos/${photo_id}`)).statusCode).toBe(
+			404,
+		);
+		expect(
+			(await raw(`/stock/${item_id}/photos/${photo_id}`, "")).statusCode,
+		).toBe(401);
+		// Another item's photos are added the same way, cleaned.
+		const more = await upload(
+			`/stock/${ITEM}/photos`,
+			jpegWithMetadata(SECRET),
+		);
+		expect(more.body).toEqual({ item_id: ITEM, photo_id: expect.any(String) });
+		const jpeg = await raw(`/stock/${ITEM}/photos/${more.body.photo_id}`);
+		expect(jpeg.headers["content-type"]).toBe("image/jpeg");
+		expect(jpeg.rawPayload.includes(SECRET)).toBe(false);
 	});
 	test("an offer: refused when it changed since it was shown, then held on a yes", async () => {
 		const id = "00000000-0000-4000-8000-000000000401";
@@ -604,4 +685,88 @@ test("automations: try one and run all, into the simulated outbox only", async (
 		note: "Into the simulated outbox: nothing was sent.",
 	});
 	expect((await h.post("/automations/99/try")).status).toBe(404);
+});
+
+describe("job photos", () => {
+	let jobFolder = "";
+	let jobs: Harness;
+	beforeEach(async () => {
+		jobFolder = mkdtempSync(join(tmpdir(), "phone-api-jobs-"));
+		jobs = await harness({ job_photos: new FolderPhotoStore(jobFolder) });
+		await seed(jobs.deps);
+	});
+	afterEach(async () => {
+		await jobs.close();
+		rmSync(jobFolder, { recursive: true, force: true });
+	});
+	test("upload from the phone, listed on the job, bytes served cleaned", async () => {
+		const made = await upload(
+			`/jobs/${JOB}/photos`,
+			jpegWithMetadata(SECRET),
+			{ stage: "before", caption: "Front steps" },
+			jobs,
+		);
+		expect(made.body).toEqual({ job_id: JOB, photo_id: expect.any(String) });
+		for (const name of readdirSync(jobFolder))
+			expect(readFileSync(join(jobFolder, name)).includes(SECRET)).toBe(false);
+		expect((await jobs.get(`/jobs/${JOB}`)).body.photos).toEqual([
+			expect.objectContaining({
+				id: made.body.photo_id,
+				caption: "Front steps",
+			}),
+		]);
+		const got = await raw(
+			`/jobs/${JOB}/photos/${made.body.photo_id}`,
+			jobs.token,
+			jobs,
+		);
+		expect(got.statusCode).toBe(200);
+		expect(got.headers["content-type"]).toBe("image/jpeg");
+		expect(got.headers["cache-control"]).toBe("no-store");
+		expect(got.rawPayload.includes(SECRET)).toBe(false);
+		expect(
+			(
+				await raw(
+					`/jobs/00000000-0000-4000-8000-0000000000b9/photos/${made.body.photo_id}`,
+					jobs.token,
+					jobs,
+				)
+			).statusCode,
+		).toBe(404);
+		expect(
+			(await upload(`/jobs/${JOB}/photos`, PNG, {}, jobs)).body.error,
+		).toBe("not_a_photo");
+		expect(
+			(
+				await upload(
+					`/jobs/${JOB}/photos`,
+					jpegWithMetadata(SECRET),
+					{ stage: "someday" },
+					jobs,
+				)
+			).status,
+		).toBe(422);
+	});
+	test("a photo kept with its metadata (from the computer) is cleaned when served", async () => {
+		const kept = await addJobPhoto(jobs.deps, new FolderPhotoStore(jobFolder), {
+			job_id: JOB,
+			stage: "during",
+			caption: "",
+			bytes: pngWithMetadata(SECRET),
+		});
+		if (!kept.ok) throw new Error(kept.error.message);
+		const got = await raw(
+			`/jobs/${JOB}/photos/${kept.value.photo_id}`,
+			jobs.token,
+			jobs,
+		);
+		expect(got.headers["content-type"]).toBe("image/png");
+		expect(got.rawPayload.includes(SECRET)).toBe(false);
+	});
+	test("without a job photo folder the routes say so", async () => {
+		expect(
+			(await upload(`/jobs/${JOB}/photos`, jpegWithMetadata(SECRET), {})).body
+				.error,
+		).toBe("photos_off");
+	});
 });

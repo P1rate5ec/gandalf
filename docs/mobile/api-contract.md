@@ -287,6 +287,7 @@ amount is integer minor units in the invoice's currency; a card is never a metho
 | `GET /stock/:id` | | `StockDetail` |
 | `POST /stock/intake` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), `words` (what it is) | `{ item_id, photo_id, state: "proposed", note }` |
 | `POST /stock/:id/photos` | `multipart/form-data`: `photo` | `{ item_id, photo_id }` |
+| `GET /stock/:id/photos/:photo_id` | | the photo's bytes (`image/jpeg`, `image/png` or `image/webp`), metadata removed; `404 not_found` (not this item's, or removed), `422 not_a_photo` |
 | `GET /stock/requests?status=<status>` | | `{ "requests": { id, status, product, quantity, kind, unit_price: Money \| null, hold_ends: string \| null, at, needs_face_id: true }[] }` (oldest first, at most 200) |
 | `POST /stock/requests/:id` (Face ID) | `{ "answer": "approve" \| "decline", "hold_until"?: ISO, "seen": { "quantity", "unit_price_minor", "currency" } }` | `{ outcome: "approved" \| "declined", held }` |
 | `POST /stock/requests/:id/cancel` (Face ID) | `{ "seen": {...} }` | `{ outcome: "cancelled", released }` |
@@ -306,7 +307,25 @@ bad_request`. Each request carries its `status`, and `hold_ends` (when an approv
 `null`). A cancel sends `seen` from the same row.
 
 Intake makes a proposal only; it reaches the catalogue when the owner confirms its facts (on the
-computer today). Photo metadata is not stripped yet (FL-42). An approval needs `hold_until` in the future.
+computer today). An approval needs `hold_until` in the future.
+
+**Photos** (2026-12-13). A photo the phone sends (intake, `POST /stock/:id/photos`, `POST
+/jobs/:id/photos`) is cleaned before it is kept: only the parts that hold the picture
+(`src/domain/images`), so EXIF (place, time, camera), XMP, comments, thumbnails and colour profiles are
+dropped; bytes that cannot be read through as a JPEG, PNG or WebP are refused `422 not_a_photo`. A
+photo's bytes are served the same way, cleaned again on the way out (photos kept from the computer's
+inbox folder or page before this date may hold metadata on disk; none of it is served). Byte routes
+need the token like every route, answer `cache-control: no-store`, `content-disposition: inline`.
+The app fetches them with the bearer header (an image component given the URL alone gets `401`).
+
+### Job photos
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /jobs/:id/photos` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), optional `stage` (`before`, `during`, `after`, `issue`, `delivery`; default `during`), optional `caption` (at most 300 characters) | `{ job_id, photo_id }`; `404 not_found`, `422 invalid_input` (stage or caption), `422 not_a_photo`, `422 bad_words`, `503 photos_off` |
+| `GET /jobs/:id/photos/:photo_id` | | the photo's bytes, cleaned, as above; `404 not_found` (not this job's, or removed) |
+
+`GET /jobs/:id` lists the job's photos (`photos: { id, caption, at }[]`).
 
 ### The assistant's questions
 
@@ -328,7 +347,7 @@ Both go into the SIMULATED outbox only; `simulated` counts messages written ther
 
 ### Not in v2 (still computer only, or later)
 
-Appointment book/move/cancel, job create/complete, change orders, job photos upload, suppliers and
+Appointment book/move/cancel, job create/complete, change orders, job photo describe and remove, suppliers and
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
 policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
