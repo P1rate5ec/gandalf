@@ -517,3 +517,29 @@ const RUNNING: ChangeError = {
 	code: "running",
 	message: "It is already running, or waiting to run. Wait for it to finish.",
 };
+
+/** How long past due before the pages say something is not running. */
+export const ATTENTION_AFTER_MS = 10 * 60_000;
+
+export type Attention = "clock_not_running" | "assistant_not_running";
+
+/**
+ * What the owner should know when a routine is not moving: its time passed and the clock did not
+ * mark it (the clock is off), or its run waits and the owner server did not start it (the
+ * assistant is off, or has no model). Null when all is well.
+ */
+export function routineAttention(r: RoutineView, now: Date): Attention | null {
+	const late = (at: Date) => now.getTime() - at.getTime() > ATTENTION_AFTER_MS;
+	if (r.last_run?.state === "due" && late(r.last_run.created_at))
+		return "assistant_not_running";
+	if (r.state === "active" && r.next_run_at !== null && late(r.next_run_at))
+		return "clock_not_running";
+	return null;
+}
+
+export const ATTENTION_WORDS: Readonly<Record<Attention, string>> = {
+	clock_not_running:
+		"Its time has passed and it hasn't run: the clock (pnpm clock) is not running on the computer.",
+	assistant_not_running:
+		"It is waiting to run: the assistant (pnpm owner:server, with a model) is not running on the computer.",
+};

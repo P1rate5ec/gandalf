@@ -27,6 +27,7 @@ import { callLines } from "../../services/owner_day/briefing.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
 import { type PhoneContext, send } from "./app.js";
 import { messageNow } from "./approvals.js";
+import { registerRecurring } from "./routes_recurring.js";
 import { jobSummary } from "./routes_v1.js";
 import { registerV2Office } from "./routes_v2_office.js";
 import { registerV2Stock } from "./routes_v2_stock.js";
@@ -487,4 +488,5 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 
 	registerV2Office(app, ctx);
 	registerV2Stock(app, ctx);
+	registerRecurring(app, ctx);
 }

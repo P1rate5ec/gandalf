@@ -400,3 +400,57 @@ Appointment book/move/cancel, job create/complete, change orders, job photo desc
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
 policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
+
+## recurring (2026-12-13, lane recurring, D-156)
+
+Routines: "Say it once. It's done every week." Served on the same base as v2 (`/healthz` still answers
+`versions: [1, 2]`); a computer from before this section answers `404 not_found` on every route below, and the
+app says so. Code: `src/owner/phone_api/routes_recurring.ts`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /routines` | | `{ "routines": Routine[] }`, active ones by next run, then paused ones (deleted ones never) |
+| `POST /routines/propose` | `{ "words": string }` (1 to 600) | `{ "proposal": Proposal }`; `422 not_understood` with `reason` and `message` (one plain question to show the owner); `503 timezone_unknown` |
+| `POST /routines` | `{ "schedule": Schedule, "instruction": string, "read_back_sha256": hex64 }`, exactly as proposed | `201 { "routine": Routine }`; `409 changed` (not the read-back shown, or the business zone changed), `409 too_many` (50), `422 not_understood`, `503 timezone_unknown` |
+| `GET /routines/:id` | | `{ "routine": Routine, "runs": Run[] }` (newest first, at most 30) |
+| `POST /routines/:id/pause` | | `{ "routine": Routine }`; `409 already` |
+| `POST /routines/:id/resume` | | `{ "routine": Routine }` (the next run is the next one from now; what passed while paused does not run); `409 already` |
+| `POST /routines/:id/run` | | `202 { "run": Run, "note": string }`; `409 running` (a run of it waits or runs) |
+| `POST /routines/:id/delete` | | `{ "deleted": true }`; a run that had not started is cancelled |
+
+Every `:id` route answers `404 not_found` for an id that is not a routine's.
+
+```ts
+type Schedule =
+  | { kind: "daily"; time: "HH:MM" }
+  | { kind: "weekly"; days: number[]; time: "HH:MM" }            // 0 Sunday .. 6 Saturday, sorted, once each
+  | { kind: "monthly_day"; day: number; time: "HH:MM" }          // 1 .. 28
+  | { kind: "monthly_last_day"; time: "HH:MM" }
+  | { kind: "monthly_weekday"; nth: "first" | "second" | "third" | "fourth" | "last"; weekday: number; time: "HH:MM" };
+// time is the business's wall clock in `timezone`; every instant below is ISO 8601 UTC.
+type Proposal = { schedule: Schedule; timezone: string; instruction: string; read_back: string;
+  question: string /* read_back + " Save?" */; read_back_sha256: string; first_run_at: string };
+type Routine = { id: string; read_back: string; instruction: string; schedule: Schedule; timezone: string;
+  state: "active" | "paused"; next_run_at: string | null; last_run_at: string | null;
+  created_via: "owner_phone" | "assistant" | "inspection_ui"; created_at: string; last_run: Run | null;
+  attention: null | "clock_not_running" | "assistant_not_running"; attention_words: string | null };
+type Run = { id: string; trigger: "schedule" | "run_now";
+  state: "due" | "running" | "waiting_approval" | "done" | "failed" | "stopped" | "cancelled";
+  due_at: string; missed: number /* scheduled runs folded into this one */; result: string | null;
+  created_at: string; started_at: string | null; finished_at: string | null };
+```
+
+Rules:
+
+- The phone never parses a schedule. It sends the owner's sentence, shows `question` in a confirm sheet, and on
+  "Save" sends back `schedule`, `instruction` and `read_back_sha256` unchanged. The computer writes the read-back
+  again from them and refuses (`409 changed`) unless it hashes to what was shown.
+- What is understood: every day; weekdays; weekends; chosen days of the week; the 1st to the 28th of every month;
+  the last day of every month; the first to fourth or last given weekday of every month. A bare hour from 7 to 11 is
+  the morning and 12 is noon (shown in the read-back for the owner to confirm); 1 to 6 without AM or PM, midnight,
+  "every other week", one-time words ("tomorrow"), two times, or a day of the month after the 28th are asked about.
+- A run is carried out by the owner's assistant on the computer as a normal task: anything that would message a
+  customer or move money waits in Approve (state `waiting_approval`); nothing is sent by a routine itself.
+- `missed > 0`: the computer was off at those times; the routine ran once on wake, not once for each.
+- `attention_words` is a plain sentence for the owner when a routine is not moving (the clock or the assistant
+  is not running on the computer).
