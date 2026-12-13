@@ -1,7 +1,10 @@
 // Re-review R5 (2026-12-13): a start gate that notices a migration the database has not had, even
 // one that changes only a constraint (0020), and fails closed when it cannot tell.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { MIGRATIONS_FOLDER } from "../../../src/db/client.js";
 import {
 	journalMigrations,
 	migrationProblems,
@@ -23,6 +26,31 @@ test("the journal lists every migration by tag, in order, each with its time", (
 	expect(all[0]?.tag).toBe("0000_init");
 	expect(all.map((m) => m.tag)).toContain("0020_owner_phone_task_source");
 	for (const m of all) expect(Number.isSafeInteger(m.when)).toBe(true);
+});
+
+// Review F-1 (2026-12-13, D-161): drizzle applies a migration only when its journal time is later
+// than the last applied one, so a time that goes backwards is skipped for good on a database that
+// already has the later-numbered ones. Times must strictly increase with idx, and tags with them.
+test("journal times strictly increase with idx, and tags are numbered in the same order", () => {
+	const journal = JSON.parse(
+		readFileSync(join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8"),
+	) as { entries: { idx: number; when: number; tag: string }[] };
+	const entries = journal.entries;
+	expect(entries.length).toBeGreaterThanOrEqual(24);
+	for (let i = 1; i < entries.length; i++) {
+		const prev = entries[i - 1];
+		const cur = entries[i];
+		if (prev === undefined || cur === undefined) throw new Error("journal gap");
+		expect(cur.idx, `${cur.tag} idx`).toBeGreaterThan(prev.idx);
+		expect(cur.when, `${cur.tag} time after ${prev.tag}`).toBeGreaterThan(
+			prev.when,
+		);
+		expect(cur.tag > prev.tag, `${cur.tag} after ${prev.tag}`).toBe(true);
+		expect(Number(cur.tag.slice(0, 4)), `${cur.tag} number`).toBeGreaterThan(
+			Number(prev.tag.slice(0, 4)),
+		);
+	}
+	for (const e of entries) expect(e.tag).toMatch(/^\d{4}_[a-z0-9_]+$/);
 });
 
 test("a fully migrated database misses nothing, and the gate says nothing", async () => {
