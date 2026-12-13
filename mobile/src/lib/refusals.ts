@@ -26,6 +26,8 @@ export const REFUSAL_WORDS: Record<string, string> = {
 	no_hold_end: "Say until when it is held: a time still to come.",
 	not_enough: "There aren't that many for sale.",
 	offline: "Can't reach your computer. Nothing was sent.",
+	rate_limited: "The computer is getting too many requests from this phone. Wait a few seconds and try again. Nothing was done.",
+	wrong_host: "The computer doesn't answer to the name this phone uses. Pair again with the address pnpm phone:pair shows. Nothing was done.",
 };
 
 /** Codes where the computer's own sentence says more than ours. */

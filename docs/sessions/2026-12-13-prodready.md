@@ -32,3 +32,7 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   tokens: 30 x 401 then 429 with `retry-after: 2`, each logged as one JSON warn line with request id,
   no token; SIGTERM printed "stopping (finishing requests in flight)", the process ended and the port
   closed. Not observed: a request in flight at SIGTERM, a real Tailscale serve in front.
+- R2 (mobile): `mobile/src/__tests__/transport.test.ts` first: 9 of 15 red, then `originOf` in
+  `src/api/address.ts` and the origin check in `GandalfClient.send` (also covers photos; a 401 from
+  another origin never unpairs). Plain words for `rate_limited` and `wrong_host`. Mobile tsc exit 0;
+  jest 9 suites, 215 passed.
