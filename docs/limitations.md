@@ -1997,3 +1997,20 @@ model, or a real send. Runbook: `docs/runbooks/phone.md`.
 | FL-167 | The mobile app does not yet follow the contract changes of 2026-12-13 (v1 as built 20 to 26: `sending`, `stopped_here`/`pending_elsewhere`, outcome `refused`, `POST /unpair`, the 60-character name, the pairing address rule, healthz 503). The server keeps `stopped` and every old field, so an older app still works, but it shows `refused` as unknown and does not revoke on unpair | closed 2026-12-13 by the mobile alignment commits 490234a5 to ae5d730a (re-review R4) |
 | FL-168 | `phone:api` keeps the first pairing key it reads until restarted: if the key file is deleted or replaced while it runs, a fresh code from `phone:pair` is refused as wrong and counts toward the lockout. Restart `phone:api` after replacing the key (re-review R1) | open, 2026-12-13 |
 | FL-169 | On a real phone, React Native's fetch follows redirects natively and ignores `redirect: "error"`; whether the bearer header follows a redirect to another host is up to the platform (OkHttp drops it; iOS not verified). The app's redirect refusal is proven only with a stubbed fetch (re-review R2) | open, 2026-12-13 |
+
+## 2026-12-13: the owner's writing style (lane `style`, D-155), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/unit/style tests/integration/phone_api/style.test.ts tests/integration/http/admin_style.test.ts`
+and `cd mobile && npx jest src/__tests__/style.test.tsx` (PGlite, fakes, the mobile mock; counts in
+`docs/sessions/2026-12-13-style.md`). Nothing ran against a real PostgreSQL, a real model, a real phone or a real send.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-170 | Migration 0021 (`writing_style_settings`, `writing_style_observations`) is proven on PGlite only, and a deployed public role gets read-only on the new tables only when Bobby re-runs `pnpm db:grant-runtime` for both roles after it is applied | open, 2026-12-13 |
+| FL-171 | Customer-data stripping is heuristic (contact names, capitalised mid-sentence words, digits, emails, links, street shapes, cards). A lower-case name that is not on the message's contact is not stripped; it is still never stored, because phrases and words come only from a fixed English vocabulary and greetings and closings only from fixed shapes. Proven by unit and integration tests with fictional data, not by an audit of real messages | open by design, 2026-12-13 |
+| FL-172 | Learning is best-effort and silent: it runs after the owner's yes or change is committed, so a crash in between, or a database error (swallowed in a savepoint), loses that one observation without a log line | open, 2026-12-13 |
+| FL-173 | Not styled by code: the receptionist's queued messages, visit move and cancel messages, resale messages and automatic follow-up sends (their wording is the approved template; a styled template is only a draft until he approves it). The owner can restyle a waiting message by hand | open by design, 2026-12-13 |
+| FL-174 | The guidance given to a drafting specialist is proven present in its system prompt (unit test) but its effect on a real model's drafts is not measured: no eval, no real model run | open, 2026-12-13 |
+| FL-175 | The phone screen is proven with the mock and jest only; no real phone has shown it. A computer from before this section answers `404`, shown as an error with a retry (`/healthz` versions are unchanged) | open, 2026-12-13 |
+| FL-176 | English only: closings, contractions, the vocabulary and the greeting shapes are English. A preview fills `{name}` with the fictional "Sam" | open, 2026-12-13 |
+

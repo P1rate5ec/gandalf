@@ -1255,3 +1255,28 @@ still his to check.
   `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
   Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
   public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-155 The owner's writing style (lane `style`, 2026-12-13; Myco parity "it sounds like you").** A style is
+  plain features learned by code, never a model-written blob: greeting shape ("Hi {name},"), closing phrase,
+  tone (contractions and casual words against full forms and stiff words), length (weighted median words),
+  emoji share, phrases of two or three common words seen in two or more messages, and words to avoid (common
+  words he removed in two or more edits and never used himself). Sources and weights: his change to a waiting
+  message 3 (the edit diff), a pasted sample 2, his own `owner_draft` approved as written 1; a code-written
+  message approved unchanged teaches nothing; nothing is said from fewer than three. Customer data is stripped
+  first (`src/domain/style/personal.ts`: contact names, capitalised mid-sentence words that are not common
+  words, all digits, emails, links, street addresses, card numbers) and only features are stored
+  (`writing_style_settings`, `writing_style_observations`, migration 0021, at most 200 kept); phrases and
+  words come only from a fixed vocabulary, so a name or product that slips the stripping is still not kept.
+  His own settings override each part and are refused if they hold a digit, link, card or stray brace. Off by
+  default; off means nothing learned and nothing changed. Applying: models (a specialist granted
+  `draft_message`) get bounded guidance that says facts and prices never come from it; code applies only
+  additive, meaning-preserving transforms (greeting, sign-off before the STOP line, contractions made or
+  spelled out), refuses any result whose digits, `{{placeholders}}` or STOP count changed, and drops additions
+  to keep a short writer's text in one SMS. Where: the phone's and assistant's `draftMessage`, the office's
+  outbox writer through `ServiceDeps.style_drafts` (set only by owner-side start-up, `src/cli/owner_deps.ts`),
+  an explicit restyle of any waiting message (as the owner's change by the hash shown), and a styled **draft**
+  version of a follow-up wording that he approves like any other. The public receptionist's drafts and
+  automatic follow-up sends are never styled by code. Every styled draft waits for his yes to its exact
+  bytes. Learning runs after the yes or change is committed, in a savepoint, and never fails his answer.
+  Desktop: Settings > Your writing style (`src/http/admin/view_style.ts`, through `StylePort`). Phone: contract
+  section "style", More > Your writing style.

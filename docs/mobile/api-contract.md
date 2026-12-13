@@ -400,3 +400,74 @@ Appointment book/move/cancel, job create/complete, change orders, job photo desc
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
 policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
+
+## style (2026-12-13, lane style, D-155)
+
+The owner's writing style: drafts Gandalf writes to customers can sound like him. Same base, token, error
+shape and rules as v1 and v2; served by the same `pnpm phone:api` (`src/owner/phone_api/routes_style.ts`).
+Built and tested in simulation (`tests/integration/phone_api/style.test.ts`). `/healthz` versions are
+unchanged (`[1, 2]`): a computer from before this section answers these routes `404 not_found`, and the app
+shows that as an error with a retry.
+
+The style is **off** until the owner turns it on. While off, nothing is learned from his messages and no
+draft is changed. It is learned only from: a message of his own (`owner_draft`: written on the phone, on the
+computer's pages or by his assistant at his asking) that he approved as written (weight 1); his change to any
+waiting message's words (weight 3, the strongest sign: the common words he took out and put in are counted);
+and a message he pastes (weight 2). Nothing is learned from fewer than three. No message is kept: customer
+names, numbers, addresses, emails, links and card numbers are taken out first, and only greeting and sign-off
+shapes, counts, and phrases of common words (a fixed vocabulary) are stored. Business facts and prices never
+come from a style.
+
+```ts
+type StyleParts = {
+  greeting: string | null;      // "Hi {name}," ({name}: the customer's first name); null: none
+  sign_off: string | null;      // "Thanks," ; null: none
+  formality: "casual" | "neutral" | "formal";
+  length: "short" | "medium" | "long";
+  emoji: "never" | "sometimes" | "often";
+  phrases: string[];            // at most 12 when set, 8 when learned
+  avoid: string[];              // words he never uses; at most 20
+};
+type StyleView = {
+  enabled: boolean; ready: boolean;                     // ready: three or more messages
+  evidence: { approved: number; edited: number; samples: number };
+  learned: Partial<StyleParts>;                         // a part is missing while there is not enough
+  overrides: Partial<StyleParts>;                       // what he set; it wins over learned
+  effective: StyleParts;                                // what is used
+  updated_at: string | null;
+};
+type StyleChange = { code: "greeting" | "sign_off" | "contractions" | "full_forms"; words: string };
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /style` | | `StyleView` |
+| `POST /style` | `{ "overrides": Partial<StyleParts> }` (all at once; a part left out is learned) | `StyleView`; `422 bad_style` (a number, link, address, card, stray brace, or unknown key) |
+| `POST /style/switch` | `{ "on": boolean }` | `StyleView` |
+| `POST /style/reset` | `{ "confirm": true }` | `StyleView` (learned and set both forgotten; on or off stays) |
+| `POST /style/samples` | `{ "text": string }` (1 to 2000) | `StyleView`; `422 bad_words` (a card number) |
+| `POST /style/preview` | `{ "text": string, "channel"?: "sms" \| "email" }` | `{ enabled, before, after, changes: StyleChange[], avoided: string[] }`; changes nothing, works while off |
+| `POST /style/messages/:id` (Face ID not needed: nothing is sent) | `{ "shown_sha256": string }` | `{ "outcome": "restyled", "approval_id", "changes" }`, `{ "outcome": "unchanged" }` or `{ "outcome": "changed" }`; `409 style_off`, `409 has_document`, `404 not_found` |
+| `POST /style/templates` | `{ "trigger_id": string, "channel": "sms" \| "email" }` | `{ template_id, version, body, changes, state: "draft" }` or `{ "outcome": "unchanged" }`; `409 style_off`, `404 not_found` |
+
+Rules:
+
+1. **Approval is unchanged.** A styled message is a draft like any other: it waits in `/approvals` with its
+   exact words, and `payload_sha256` is of those words. `POST /style/messages/:id` is the owner's own change of
+   a waiting message's words (as `POST /messages/:id/change`, by the hash shown): after it, the old hash is
+   worth nothing and the app reads `/approvals` again. A restyle is not learned from (the words are the
+   style's, not his).
+2. What code adds: a greeting at the start, a sign-off at the end (before "Reply STOP to opt out."), and short
+   forms made (`casual`) or spelled out (`formal`). Nothing is taken away; a result whose digits, placeholders
+   or STOP wording differ from the original is not used. A `short` writer's text stays within one 160-character
+   text: the sign-off, then the greeting, are left off first. Words he avoids are listed in `avoided`, never
+   changed by code.
+3. `POST /inbox/:contact_id/draft` takes `"style"?: boolean` and answers `body` (the words that wait) and
+   `styled` (whether the style changed them). With the style on and `style` not `false`, his style is put on
+   the words he typed.
+4. `POST /style/templates` makes a **draft** version of a follow-up's wording (from the approved one, else
+   the starter wording) with his style on it. It is used only after he approves it on the computer's
+   follow-up pages, as every wording is.
+5. Messages the computer's office writes (estimates, invoices, change orders, supplier requests) and his
+   assistant's drafts take the style on the computer's side when it is on; the public receptionist's messages
+   never do (restyle them with `POST /style/messages/:id`).
