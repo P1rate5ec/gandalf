@@ -1,0 +1,217 @@
+import type {
+	AccessToken,
+	OAuthGrant,
+	StartLoopback,
+} from "../../adapters/oauth/port.js";
+import {
+	CATALOG,
+	type ConnectionName,
+	checkUses,
+	grantedUses,
+	scopesFor,
+} from "../../domain/connections/index.js";
+import type { ServiceDeps } from "../deps.js";
+import { authOf, type ConnectionsKit } from "./kit.js";
+import {
+	type ConnectionRow,
+	type ConnectionSettings,
+	recordConnected,
+} from "./records.js";
+
+/*
+ * Connecting (D-157), run only by `pnpm connect` on the owner's computer: the OAuth 2.0
+ * authorization-code flow of an installed app with PKCE (S256) and a loopback redirect (RFC 8252),
+ * asking exactly the scopes of the uses he picked. Bobby makes the OAuth client at Google or Intuit
+ * himself and gives it in a file or the environment (invariant 12); he signs in and consents in his
+ * own browser. The grant is stored encrypted; the connection is recorded connected and OFF.
+ */
+
+export interface ConnectRun {
+	readonly name: ConnectionName;
+	readonly uses: readonly string[];
+	/** A PKCE pair and a state value, freshly random (src/adapters/oauth/pkce.ts). */
+	readonly pkce: { readonly verifier: string; readonly challenge: string };
+	readonly state: string;
+	readonly start_loopback: StartLoopback;
+	/** Shows the address to open (the terminal prints it). */
+	readonly show: (url: string) => void;
+	readonly environment?: "sandbox" | "production";
+	/** Intuit needs the exact redirect it was given: a fixed port and the name "localhost". */
+	readonly redirect_port?: number;
+	readonly timeout_ms?: number;
+}
+
+export type ConnectOutcome =
+	| {
+			readonly ok: true;
+			readonly row: ConnectionRow;
+			readonly not_granted: readonly string[];
+	  }
+	| {
+			readonly ok: false;
+			readonly code:
+				| "bad_uses"
+				| "not_set_up"
+				| "denied"
+				| "timeout"
+				| "no_company"
+				| "exchange_failed"
+				| "no_refresh_token"
+				| "nothing_granted";
+			readonly detail?: string;
+	  };
+
+export async function connect(
+	deps: ServiceDeps,
+	kit: ConnectionsKit,
+	run: ConnectRun,
+): Promise<ConnectOutcome> {
+	const checked = checkUses(run.name, run.uses);
+	if (!checked.ok)
+		return { ok: false, code: "bad_uses", detail: checked.problem.code };
+	const auth = authOf(kit, run.name);
+	const client = auth.client();
+	if (client === undefined) return { ok: false, code: "not_set_up" };
+	const asked = scopesFor(run.name, checked.uses);
+	const intuit = auth.provider.vendor === "intuit";
+	const loop = await run.start_loopback({
+		state: run.state,
+		...(run.redirect_port === undefined ? {} : { port: run.redirect_port }),
+		redirect_host: intuit ? "localhost" : "127.0.0.1",
+		...(run.timeout_ms === undefined ? {} : { timeout_ms: run.timeout_ms }),
+	});
+	let back: Awaited<ReturnType<typeof loop.wait>>;
+	try {
+		run.show(
+			auth.provider.authorizeUrl(client, {
+				redirect_uri: loop.redirect_uri,
+				scopes: asked,
+				state: run.state,
+				code_challenge: run.pkce.challenge,
+			}),
+		);
+		back = await loop.wait();
+	} finally {
+		await loop.close();
+	}
+	if (!back.ok)
+		return { ok: false, code: back.reason === "denied" ? "denied" : "timeout" };
+	if (intuit && back.realm_id === null)
+		return { ok: false, code: "no_company" };
+	const answer = await auth.provider.exchange(client, {
+		code: back.code,
+		code_verifier: run.pkce.verifier,
+		redirect_uri: loop.redirect_uri,
+	});
+	if (!answer.ok)
+		return { ok: false, code: "exchange_failed", detail: answer.code };
+	if (answer.refresh_token === null) {
+		await auth.provider
+			.revoke(client, answer.access_token)
+			.catch(() => "failed");
+		return { ok: false, code: "no_refresh_token" };
+	}
+	// Intuit does not list scopes in its answer: what was asked is what its one scope gives.
+	const granted = answer.scopes ?? asked;
+	const allowed = grantedUses(run.name, granted).filter((u) =>
+		checked.uses.includes(u),
+	);
+	if (allowed.length === 0) {
+		await auth.provider
+			.revoke(client, answer.refresh_token)
+			.catch(() => "failed");
+		return { ok: false, code: "nothing_granted" };
+	}
+	const now = deps.clock.now().getTime();
+	const grant: OAuthGrant = {
+		refresh_token: answer.refresh_token,
+		access_token: answer.access_token,
+		access_expires_at:
+			answer.expires_in === null ? null : now + answer.expires_in * 1000,
+		scopes: [...granted].sort(),
+		...(intuit && back.realm_id !== null
+			? { realm_id: back.realm_id, environment: run.environment ?? "sandbox" }
+			: {}),
+	};
+	await kit.vault.write(run.name, grant);
+	const token: AccessToken = async () => answer.access_token;
+	const { account, settings } = await firstLook(
+		kit,
+		run,
+		token,
+		back.realm_id,
+		allowed,
+	);
+	const row = await recordConnected(deps, {
+		name: run.name,
+		account,
+		granted_scopes: granted,
+		asked_uses: allowed,
+		settings,
+	});
+	return {
+		ok: true,
+		row,
+		not_granted: checked.uses.filter((u) => !allowed.includes(u)),
+	};
+}
+
+/** The account's name and sensible first settings; a failed look leaves them unknown, never fails the connect. */
+async function firstLook(
+	kit: ConnectionsKit,
+	run: ConnectRun,
+	token: AccessToken,
+	realm: string | null,
+	uses: readonly string[],
+): Promise<{ account: string | null; settings: ConnectionSettings }> {
+	try {
+		if (run.name === "gmail") {
+			const profile = await kit.gmail(token).profile();
+			return {
+				account: profile.ok ? profile.value.email : null,
+				settings: { gmail_label: "INBOX" },
+			};
+		}
+		if (run.name === "calendar") {
+			const list = await kit.calendar(token).calendars();
+			const primary = list.ok ? list.value.find((c) => c.primary) : undefined;
+			return {
+				account: primary?.name ?? null,
+				settings:
+					primary === undefined
+						? {}
+						: {
+								...(uses.includes("busy_times")
+									? { calendars: [primary.id] }
+									: {}),
+								...(uses.includes("write_visits") && primary.access === "owner"
+									? {
+											write_calendar: primary.id,
+											write_calendar_name: primary.name,
+										}
+									: {}),
+							},
+			};
+		}
+		const environment = run.environment ?? "sandbox";
+		if (realm === null) return { account: null, settings: {} };
+		const name = await kit
+			.quickbooks(token, { realm_id: realm, environment })
+			.companyName();
+		return {
+			account: name.ok ? name.value : null,
+			settings: { realm_id: realm, environment },
+		};
+	} catch {
+		return {
+			account: null,
+			settings:
+				run.name === "quickbooks" && realm !== null
+					? { realm_id: realm, environment: run.environment ?? "sandbox" }
+					: {},
+		};
+	}
+}
+
+export const ALL_USES = (name: ConnectionName): string[] =>
+	CATALOG[name].uses.map((u) => u.key);
