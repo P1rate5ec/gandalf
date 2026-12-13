@@ -1255,3 +1255,28 @@ still his to check.
   `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
   Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
   public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-157 (2026-12-13, lane `connections`):** Gandalf connects to Gmail, Google Calendar and QuickBooks Online
+  ("use what you already have; you choose what it sees"), simulation only until Bobby connects. Each is a
+  separate connection with its own grant, recorded **off** when connected, switched on and off, narrowed to
+  the uses Bobby ticks (each use asks only its own scopes: Gmail `gmail.readonly` / `gmail.compose`;
+  Calendar `calendar.calendarlist.readonly` with `calendar.events.freebusy` for busy times or
+  `calendar.events.owned` for visits; QuickBooks `com.intuit.quickbooks.accounting`), and disconnected
+  (revoked at the provider, deleted here either way). Connecting is only `pnpm connect <name>`, run by Bobby:
+  OAuth 2.0 with PKCE S256 and a constant-time `state` check, on a loopback listener (127.0.0.1, random port
+  for Google; `localhost` and a fixed registered port for Intuit), with his own client from
+  `GOOGLE_OAUTH_CLIENT_FILE` / `QUICKBOOKS_CLIENT_FILE` (0600, or the matching environment variables); no
+  agent creates or types them. Refresh tokens are sealed with AES-256-GCM under `var/connections.key` (0600,
+  folder 0700, made only by `pnpm connect`) in `var/connections/<name>.grant`, bound to the name; they never
+  reach the database, logs, pages or the phone. Vendors only behind `src/adapters/{oauth,google_gmail,
+  google_calendar,quickbooks}` with fakes. Uses: Gmail mail in one label becomes inbox items and leads
+  (through the inbound path, card numbers removed, STOP kept), replies are drafted for approval; Calendar
+  busy times join booking's busy intervals, booked visits are drafted for approval; QuickBooks open invoices
+  are listed next to Money (not in its totals; amounts to minor units in `src/domain/pricing` only when
+  exact), overdue ones get a reminder drafted for approval. **Nothing is sent**: the Gmail port has no send;
+  an approved reply or reminder becomes a Gmail draft, an approved visit a calendar event, each decided by
+  the SHA-256 of the exact shown words and only while the connection and its use are on. Turning a use off
+  deletes what it read and withdraws its drafts. Phone: section "connections" of the contract and approval
+  kind `connection` (Face ID except calendar visits); mobile More > Connections; desktop Settings >
+  Connections. Migration 0023 (tables `connections`, `connection_busy`, `connection_invoices`,
+  `connection_seen`, `connection_drafts`). Limits FL-190 to FL-199; runbook docs/runbooks/connections.md.

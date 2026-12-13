@@ -57,7 +57,8 @@ describe("Gmail never sends", () => {
 		expect(raw).toContain("In-Reply-To: <m1@x>\r\n");
 		expect(raw).toContain("References: <m0@x> <m1@x>\r\n");
 		expect(
-			(r.seen[0]?.init.headers as Record<string, string>).authorization,
+			(r.seen[0]?.init.headers as Record<string, string> | undefined)
+				?.authorization,
 		).toBe("Bearer tok");
 	});
 
