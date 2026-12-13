@@ -400,3 +400,26 @@ Appointment book/move/cancel, job create/complete, change orders, job photo desc
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
 policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
+
+## prodready (2026-12-13, D-159)
+
+Additions to every route of v1 and v2. No route, request or answer shape changes; an older app keeps
+working, and shows the two new refusals by their `message`.
+
+1. **Host check (FL-161).** The server answers only when the `Host` header names one of its allowed
+   names: `localhost`, `127.0.0.1`, `::1`, a named `PHONE_API_HOST`, and each name in
+   `PHONE_API_ALLOWED_HOSTS` (case ignored, port ignored). Otherwise, on every route including
+   `/healthz` and `/pair`, before the token is read: `421 {"error":"wrong_host","message":...}`.
+2. **Rate limits (FL-162),** token buckets in the server's memory (a restart refills them):
+   - each paired phone, every signed-in route: 120 at once, 4 a second after;
+   - `POST /pair`: each code about to be compared, by caller address: 10 at once, 1 every 6 s (a body
+     with a bad name is `400` and costs nothing; the five-wrong-codes lockout still applies);
+   - a missing or wrong token, by caller address: 30 at once, 1 every 2 s. The lookup runs first, so a
+     paired phone behind the same address (Tailscale serve) is never slowed by it.
+   Past a bucket: `429 {"error":"rate_limited","message":...}` with `Retry-After: <seconds>` (at least 1).
+3. **Request id.** Every answer carries `X-Request-Id` (a UUID the server makes; one the phone sends is
+   ignored). The server's log lines for a refusal-as-too-many and for a failed request carry the same id.
+4. **The app** refuses an answer whose final address (`Response.url`, when the platform reports it) is
+   not on the paired base's origin (re-review R2), shows `rate_limited` and `wrong_host` in plain words,
+   and says a change that got no answer in time may have been done (`no_answer`, never "nothing was
+   sent").

@@ -1255,3 +1255,28 @@ still his to check.
   `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
   Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
   public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-159 Phone API, app and computer side made production ready (lane prodready, 2026-12-13).** Re-review leftovers:
+  R1 the running server re-reads the pairing key whenever the file's device, inode, size, times or mode change,
+  checked at every pairing before a code is compared (FL-168 closed); R6 the key is written to a temporary 0600
+  file, fsynced, then hard-linked into place (`EEXIST`: another made it, use that); R5 `pnpm phone:api` refuses
+  to start unless every migration in the journal is recorded in `drizzle.__drizzle_migrations` (by `created_at`,
+  as drizzle decides), and refuses when that table cannot be read (`src/db/migration_check.ts`; phone:api only,
+  as the owner role reads it); R2 the app refuses any answer whose `Response.url` is not on the paired origin
+  (FL-169 kept for the platform's header handling). Hardening: a Host header allowlist (loopback names, a named
+  bind address, `PHONE_API_ALLOWED_HOSTS`; `421 wrong_host`; `0.0.0.0` requires the list); in-memory token
+  buckets per device (120, 4/s), per address for codes compared by `/pair` (10, 1/6 s, after the body is
+  validated so a bad name costs nothing), and per address for wrong tokens (30, 1/2 s, after the lookup so the
+  paired phone behind Tailscale's single address is never slowed), `429 rate_limited` + `Retry-After`; a
+  server-made `X-Request-Id` on every answer (a caller's is ignored) and in every log line; warn lines for
+  limits, error lines for 5xx, never a token, body, query or message; graceful shutdown on SIGTERM/SIGINT
+  (finish requests, close the assistant, then the database; 15 s deadline; a second signal stops at once).
+  App: `app.config.ts` over `app.json` (variants by `APP_VARIANT` with `.dev`/`.preview` suffixes, build
+  numbers, `allowBackup: false`, blocked Android permissions for microphone, storage, media and overlay;
+  identifiers stay the placeholder `app.gandalf.owner` for Bobby to replace), `eas.json` with development,
+  preview and production profiles and no account fields, a recovery screen for a screen that throws (never
+  shows the error's text), an accessibility walk of every screen in Jest, a `no_answer` wording for a timed-out
+  change, and `npm audit` at zero by two overrides that keep SDK 58. CI's mobile job also runs
+  `npm --prefix mobile run config:check` (`expo config --type public`, EXPO_OFFLINE=1, per variant), allowlisted
+  in `tests/security/ci_workflow.test.ts`. BR-9/BC-9 left unskipped (no recorded decision for `skipIf(isRoot)`).
+  Runbook: `docs/runbooks/phone_production.md`. Limitations FL-210 to FL-219.
