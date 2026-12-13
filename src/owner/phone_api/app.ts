@@ -18,6 +18,7 @@ import {
 	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import type { PushNotifier } from "../push/notifier.js";
 import {
 	allowedHostName,
 	DEFAULT_LIMITS,
@@ -26,10 +27,9 @@ import {
 	type PhoneApiLimits,
 	RateLimiter,
 } from "./guard.js";
-import { registerStyle } from "./routes_style.js";
 import { registerConnections } from "./routes_connections.js";
-import type { PushNotifier } from "../push/notifier.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
+import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -79,6 +79,7 @@ export interface PhoneApiDeps {
 	readonly limits?: PhoneApiLimits;
 	/** Milliseconds for the rate limits' buckets. Absent: performance.now (never goes back). */
 	readonly now?: () => number;
+	/**
 	 * The owner's connections (D-157): the vault and the providers. Absent: they are listed and
 	 * switched, but nothing is read, revoked or drafted from here.
 	 */

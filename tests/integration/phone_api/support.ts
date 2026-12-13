@@ -21,7 +21,6 @@ import {
 	buildPhoneApi,
 	type PhoneApiDeps,
 } from "../../../src/owner/phone_api/app.js";
-import { buildPhoneApi } from "../../../src/owner/phone_api/app.js";
 import type { PushNotifier } from "../../../src/owner/push/notifier.js";
 import type { OwnerRunner } from "../../../src/owner/runner.js";
 import { createSurface } from "../../../src/owner/surface.js";

@@ -930,6 +930,7 @@ export class MockGandalf implements GandalfApi {
 	}
 	async previewStyle(text: string, _channel: WrittenChannel) {
 		return this.wait(this.writing.preview(text));
+	}
 	// connections (D-157): src/api/mockConnections.ts
 	async connections() {
 		return this.wait(this.links.all());

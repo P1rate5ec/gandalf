@@ -483,6 +483,7 @@ export class GandalfClient implements GandalfApi {
 	}
 	previewStyle(text: string, channel: WrittenChannel) {
 		return this.request<StylePreview>("POST", "/style/preview", { text, channel });
+	}
 	// recurring (D-156)
 	routines() {
 		return this.request<{ routines: Routine[] }>("GET", "/routines");
@@ -511,6 +512,7 @@ export class GandalfClient implements GandalfApi {
 	}
 	deleteRoutine(id: string) {
 		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
+	}
 
 	// connections (D-157)
 	connections() {
@@ -530,6 +532,7 @@ export class GandalfClient implements GandalfApi {
 	}
 	quickBooksInvoices() {
 		return this.request<{ invoices: QuickBooksInvoice[]; as_of: string | null }>("GET", "/connections/quickbooks/invoices");
+	}
 
 	// --- pushvoice (D-158) ------------------------------------------------------------------
 	pushStatus() {

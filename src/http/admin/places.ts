@@ -148,6 +148,8 @@ export const PLACES: readonly Place[] = [
 				"/settings/style",
 				"Your writing style",
 				"How drafts to customers sound like you",
+			),
+			tab(
 				"/connections",
 				"Connections",
 				"Gmail, Calendar and QuickBooks: on, off, and what each may see",

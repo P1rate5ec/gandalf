@@ -38,8 +38,8 @@ import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
-import { registerStyleRoutes } from "./routes_style.js";
 import { registerRoutineRoutes } from "./routes_routines.js";
+import { registerStyleRoutes } from "./routes_style.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
