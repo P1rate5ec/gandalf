@@ -5,6 +5,7 @@ import Fastify, {
 	type FastifyRequest,
 } from "fastify";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
+import type { VoiceAdapter } from "../../adapters/voice/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
@@ -27,6 +28,8 @@ import {
 } from "./guard.js";
 import { registerStyle } from "./routes_style.js";
 import { registerConnections } from "./routes_connections.js";
+import type { PushNotifier } from "../push/notifier.js";
+import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -80,6 +83,10 @@ export interface PhoneApiDeps {
 	 * switched, but nothing is read, revoked or drafted from here.
 	 */
 	readonly connections?: ConnectionsKit;
+	/** Push alerts (PHONE_PUSH=expo); absent: tokens are kept but nothing is sent (D-158). */
+	readonly push?: PushNotifier | undefined;
+	/** Speech for the phone's hold-to-talk (PHONE_VOICE); absent: voice is off (D-158). */
+	readonly voice?: VoiceAdapter | undefined;
 }
 
 /**
@@ -339,6 +346,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerV2(scoped, ctx);
 			registerStyle(scoped, ctx);
 			registerConnections(scoped, ctx);
+			registerPushVoice(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

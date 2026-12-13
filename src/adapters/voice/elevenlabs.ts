@@ -1,4 +1,8 @@
-import { type VoiceAdapter, VoiceAdapterError } from "./port.js";
+import {
+	type SpeechMediaType,
+	type VoiceAdapter,
+	VoiceAdapterError,
+} from "./port.js";
 
 /**
  * ElevenLabs text-to-speech and speech-to-text. The key is read from the
@@ -56,12 +60,18 @@ export class ElevenLabsVoice implements VoiceAdapter {
 	async transcribe(request: {
 		audio: Uint8Array;
 		signal: AbortSignal;
+		media_type?: SpeechMediaType;
 	}): Promise<string> {
 		const fetchImpl = this.options.fetchImpl ?? fetch;
 		const body = new FormData();
 		const copy = new ArrayBuffer(request.audio.byteLength);
 		new Uint8Array(copy).set(request.audio);
-		body.set("file", new Blob([copy], { type: "audio/wav" }), "audio.wav");
+		const m4a = request.media_type === "audio/mp4";
+		body.set(
+			"file",
+			new Blob([copy], { type: m4a ? "audio/mp4" : "audio/wav" }),
+			m4a ? "audio.m4a" : "audio.wav",
+		);
 		body.set("model_id", this.options.sttModel ?? "scribe_v1");
 		let response: Response;
 		try {

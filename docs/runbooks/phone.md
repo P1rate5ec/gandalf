@@ -110,6 +110,18 @@ negotiation policy, deleting a contact, and the computer-control setup stay on t
 asks the phone's Face ID first, and the computer acts only if what the phone showed is still what is
 on record.
 
+## 5a. Push alerts and voice (off until you turn them on)
+
+Both are off by default (D-158). The accounts and keys are yours to make; the steps are in
+`mobile/README.md` ("Turning on real push", "Turning on voice"). On the computer, start the phone API
+with, for example:
+
+    PHONE_PUSH=expo EXPO_ACCESS_TOKEN=<your token> PHONE_VOICE=voicebox VOICEBOX_PORT=4399 pnpm phone:api
+
+Its first line says `push alerts on|off, voice off|voicebox|elevenlabs`. A wrong setting stops it with
+the setting's name (never its value). Run `pnpm db:migrate` first (migration 0024), then re-run
+`pnpm db:grant-runtime` for both roles so the new push tables are closed to them.
+
 ## 6. If something is wrong
 
 | Sign | Cause and fix |
@@ -122,3 +134,9 @@ on record.
 | `the database has not had every migration (missing: ...)` | Run `pnpm db:migrate` (as the owner role), then start again. |
 | `wrong_host` (421) | The phone used a name not in `PHONE_API_ALLOWED_HOSTS`. Add the name `pnpm phone:pair --url` used, restart `pnpm phone:api`. |
 | `rate_limited` (429) | Too many requests at once; the app waits and tries again. Many in a row from a paired phone means something on it is looping: look at the log lines `phone_api_rate_limited`. |
+| Settings: "no Expo project yet" | `eas init` has not been run for the app build (mobile/README.md, push step 1). |
+| Settings: "isn't sending alerts yet" | The phone API runs without `PHONE_PUSH=expo`. |
+| Settings: "alert address stopped working" | Apple or Google dropped the token (app deleted, restored phone). Turn alerts off and on. |
+| Test alert `push_failed` | The push service refused: check the access token and the APNs or FCM key in `eas credentials`. |
+| Hold-to-talk says voice is off | `PHONE_VOICE` is not set for the phone API. |
+| Android: "could not hear that recording" | `PHONE_VOICE=voicebox` reads WAV only; use ElevenLabs for Android, or an iPhone. |

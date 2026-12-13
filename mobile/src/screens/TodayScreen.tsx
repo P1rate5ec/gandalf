@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import type { NeedsYou, Today } from "../api/types";
 import { useResource } from "../hooks/useResource";
@@ -7,6 +8,7 @@ import { formatShort, formatTime, redactCards } from "../lib/format";
 import { hrefFor, needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
+import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
 
 /** One "needs you" card as the screen shows it. */
 export type Need = { id: string; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
@@ -70,30 +72,46 @@ const KIND_ICON: Record<NeedsYou["kind"], IconName> = {
 	unanswered: "help-buoy",
 };
 
-export function AskBar({ onPress, onMic }: { onPress: () => void; onMic: () => void }) {
+export function AskBar({ onPress, onTap, onHeard }: { onPress: () => void; onTap: () => void; onHeard: (words: string) => void }) {
 	const t = useTheme();
+	const [talk, setTalk] = useState<{ state: TalkState; seconds: number }>({ state: "idle", seconds: 0 });
+	const [problem, setProblem] = useState<string | null>(null);
 	return (
-		<View style={[styles.askBar, { backgroundColor: t.card, borderColor: t.border }]}>
-			<Pressable
-				onPress={onPress}
-				style={styles.askInput}
-				accessibilityRole="button"
-				accessibilityLabel="Ask Gandalf"
-				accessibilityHint="Opens the chat with your assistant"
-				testID="ask-bar"
-			>
-				<Icon name="sparkles" size={20} color={t.primary} />
-				<Txt muted>Ask Gandalf…</Txt>
-			</Pressable>
-			<Pressable
-				onPress={onMic}
-				style={[styles.mic, { backgroundColor: t.primary }]}
-				accessibilityRole="button"
-				accessibilityLabel="Talk to Gandalf"
-				testID="ask-mic"
-			>
-				<Icon name="mic" size={24} color={t.onPrimary} />
-			</Pressable>
+		<View style={{ gap: space.s }}>
+			<View style={[styles.askBar, { backgroundColor: t.card, borderColor: t.border }]}>
+				<Pressable
+					onPress={onPress}
+					style={styles.askInput}
+					accessibilityRole="button"
+					accessibilityLabel="Ask Gandalf"
+					accessibilityHint="Opens the chat with your assistant"
+					testID="ask-bar"
+				>
+					<Icon name="sparkles" size={20} color={t.primary} />
+					<Txt muted>Ask Gandalf…</Txt>
+				</Pressable>
+				<HoldToTalk
+					size="bar"
+					testID="ask-mic"
+					onTap={onTap}
+					onHeard={(words) => {
+						setProblem(null);
+						onHeard(words);
+					}}
+					onProblem={setProblem}
+					onState={(state, seconds) => {
+						if (state !== "idle") setProblem(null);
+						setTalk({ state, seconds });
+					}}
+				/>
+			</View>
+			{talk.state !== "idle" || problem ? (
+				<View style={[styles.talkNote, { backgroundColor: talk.state === "recording" ? t.dangerSoft : t.cardAlt }]} accessibilityRole="alert" testID="today-voice-note">
+					<Txt variant="small">
+						{talk.state === "recording" ? `Listening… ${talk.seconds}s of 60. Let go to stop.` : talk.state === "hearing" ? "Hearing what you said…" : problem}
+					</Txt>
+				</View>
+			) : null}
 		</View>
 	);
 }
@@ -153,7 +171,7 @@ export default function TodayScreen() {
 				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
 			>
 				<View style={{ paddingHorizontal: space.l, gap: space.l }}>
-					<AskBar onPress={() => go("/ask")} onMic={() => go("/ask?voice=1")} />
+					<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
 					<Card>
 						<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
 							<Icon name="newspaper-outline" size={18} color={t.primary} />
@@ -256,7 +274,7 @@ export default function TodayScreen() {
 const styles = StyleSheet.create({
 	askBar: { flexDirection: "row", alignItems: "center", borderRadius: radius.pill, borderWidth: 1.5, paddingLeft: space.l, paddingRight: 5, minHeight: TAP + 6 },
 	askInput: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s, minHeight: TAP },
-	mic: { width: TAP - 6, height: TAP - 6, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
+	talkNote: { borderRadius: radius.s, padding: space.m },
 	need: { flexDirection: "row", alignItems: "center", gap: space.m, padding: space.m, borderRadius: radius.m, borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 5, minHeight: TAP + 16 },
 	needIcon: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
 	appt: { flexDirection: "row", gap: space.m, padding: space.l, alignItems: "center" },

@@ -15,6 +15,8 @@
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
  *   CONNECTIONS_DIR, CONNECTIONS_KEY_FILE, GOOGLE_OAUTH_CLIENT_FILE, QUICKBOOKS_CLIENT_FILE  the
  *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
+ *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
+ *                        default (src/cli/phone_pushvoice.ts, D-158)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -47,6 +49,12 @@ import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { SHUTDOWN_TIMEOUT_MS, stopOnSignals } from "./phone_api_shutdown.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
+import {
+	notifierOf,
+	type PushVoiceSettings,
+	pushVoiceSettings,
+	voiceOf,
+} from "./phone_pushvoice.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
@@ -60,6 +68,7 @@ export interface PhoneApiSettings {
 	readonly link_secret: string | undefined;
 	/** The names the Host header may carry (FL-161). */
 	readonly allowed_hosts: readonly string[];
+	readonly pushvoice: PushVoiceSettings;
 }
 
 /** Addresses that mean "every interface": no Host name follows from them. */
@@ -117,6 +126,8 @@ export function phoneApiSettings(
 	if (database_url === "") problems.push("OWNER_DATABASE_URL is missing");
 	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
 	problems.push(...ownerSwitchProblems(env));
+	const pushvoice = pushVoiceSettings(env);
+	problems.push(...pushvoice.problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {
 		host,
@@ -125,6 +136,7 @@ export function phoneApiSettings(
 		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		link_secret: env.SITE_LINK_SECRET || undefined,
 		allowed_hosts,
+		pushvoice: pushvoice.settings,
 	};
 }
 
@@ -158,17 +170,26 @@ async function main(): Promise<void> {
 			: { off_reason: models.off_reason }),
 	});
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
+	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
+	const messages = messagePort(deps);
+	const push = notifierOf(
+		settings.pushvoice,
+		{ services: deps, surface, messages },
+		logger,
+	);
 	const app = buildPhoneApi({
 		services: { ...deps, ...resale.devices },
 		surface,
-		messages: messagePort(deps),
+		messages,
 		random: (size) => new Uint8Array(randomBytes(size)),
 		job_photos: new FolderPhotoStore(
 			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
 		),
 		ready: async () => (await checkDatabase(handle.db)).ok,
 		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
-		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
+		logger,
+		push,
+		voice: voiceOf(settings.pushvoice),
 		connections: connectionsKit(process.env),
 		allowed_hosts: settings.allowed_hosts,
 	});
@@ -183,6 +204,7 @@ async function main(): Promise<void> {
 				name: "the listener",
 				run: async () => {
 					if (resumer !== undefined) clearInterval(resumer);
+					push?.stop();
 					await app.close();
 				},
 			},
@@ -192,13 +214,14 @@ async function main(): Promise<void> {
 	});
 	await app.listen({ host: settings.host, port: settings.port });
 	await runner?.resume();
+	push?.start(settings.pushvoice.push_every_ms);
 	resumer = setInterval(
 		() => void runner?.resume().catch(() => undefined),
 		RESUME_MS,
 	);
 	resumer.unref();
 	process.stdout.write(
-		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}). Pair a phone with: pnpm phone:pair\n`,
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
 }
 

@@ -2064,3 +2064,25 @@ More > Connections in the app, and Settings > Connections on the desktop. Runboo
 | FL-197 | An approved draft is claimed before the Gmail or Calendar call. If the program stops between the claim and the answer, the draft leaves the queue without a result and is not retried; a timeout after Google made the draft or event is recorded as failed although it exists (a duplicate draft is possible on a second approval of a new draft; nothing is ever sent) | open, named 2026-12-13 |
 | FL-198 | Connection records past 30 days (decided or expired drafts, whose words are personal data, and invoices not seen) are purged only when some connection reads, not by `pnpm retention:purge`. After every connection is disconnected, its decided drafts stay until a connection reads again (waiting drafts are withdrawn and read data deleted at once) | open, named 2026-12-13 |
 | FL-199 | The phone server and the desktop page can read and disconnect only when started with the same `CONNECTIONS_*` and client settings as `pnpm connect`; otherwise they switch and narrow only (`503 connections_off`). A phone API older than this section answers 404 and the app shows its error view on More > Connections | open, named 2026-12-13 |
+## 2026-12-13: push alerts and hold-to-talk (lane `pushvoice`, D-158), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/integration/phone_api/push.test.ts tests/integration/phone_api/voice.test.ts
+tests/unit/adapters/push tests/unit/adapters/voice tests/unit/cli/phone_pushvoice.test.ts
+tests/unit/owner/push_words_and_clips.test.ts tests/security/push_voice_owner_only.test.ts` (PGlite, a fake
+push sender, a fake voice, a fake fetch), and in `mobile/` `npm run typecheck` and `npx jest`
+(`src/__tests__/pushvoice.test.tsx`, Jest doubles of expo-notifications and expo-audio). Counts are in
+`docs/sessions/2026-12-13-pushvoice.md`. No push was sent to Expo, Apple or Google, no recording was made on
+a phone, and no voice provider was called.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-200 | No real push has been sent: there is no Expo project, Apple Developer membership, APNs key, Firebase project or FCM key, or Expo access token (all Bobby's, mobile/README.md). The Expo adapter is proven only against a fake fetch, in the shapes of Expo's docs as read 2026-12-13 | open, named 2026-12-13 |
+| FL-201 | The time-sensitive entitlement (`ios.entitlements`) and the Android channels are configured but never built: whether iOS shows an urgent alert through Focus needs a signed build with the capability, and the owner allowing time-sensitive alerts | open, named 2026-12-13 |
+| FL-202 | The beat reads the assistant's events from where the stream stood when `pnpm phone:api` started: a reminder, brief or answer made while it was down is not pushed (open alerts, approvals and questions are, being read each beat). Events held by the rate limit are kept in memory for 6 hours | open by design, named 2026-12-13 |
+| FL-203 | The hear and speak limits (one at a time, 20 and 30 in ten minutes) are kept in the phone API's memory and reset on restart; the push limits are counted from the database | open, named 2026-12-13 |
+| FL-204 | The voice box (`PHONE_VOICE=voicebox`) reads WAV only and an Android phone records M4A: Android's recordings are refused there with a plain message. Nothing on the computer converts audio | open, named 2026-12-13 |
+| FL-205 | Hold-to-talk never ran on a phone: the iPhone's linear-PCM WAV file, the Android M4A, the 60-second stop, the VoiceOver double-tap mode and the spoken answer fetched with a bearer header (expo-audio `headers`) are proven only with Jest doubles; the server's length reading is proven with built clips, not recorder output | open, named 2026-12-13 |
+| FL-206 | A tapped alert opening its screen (also from a cold start through `getLastNotificationResponseAsync`) and the token refresh listener are proven only with Jest doubles | open, named 2026-12-13 |
+| FL-207 | Push goes through Expo's servers and then Apple's or Google's: the words are fixed and hold no customer data or money, but the `data` carries the link's ids (approval, alert, task ids) and the badge count | open by design, named 2026-12-13 |
+| FL-208 | A push is in addition to the owner alert's own delivery and does not change it: an alert's `status` and acknowledgement are unchanged by a push, and acknowledging still needs a tap in the app (or the computer) | open by design, named 2026-12-13 |
+| FL-209 | Migration 0024 sits at journal index 21 (lanes holding 0021 to 0023 run beside this one): on merge, the journal's order and the snapshots' `prevId` chain must be re-checked and `pnpm db:grant-runtime` re-run for both roles. Migration 0024 ran on PGlite only, not on a real PostgreSQL | open, named 2026-12-13 |

@@ -491,6 +491,8 @@ export * from "./schema_owner_agent.js";
 export * from "./schema_ownerside.js";
 /** The owner's paired phones and their pairing codes (migration 0019, the phone API). */
 export * from "./schema_phone.js";
+/** Push alerts to the paired phones (migration 0024, lane pushvoice). */
+export * from "./schema_phone_push.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
 /** The owner's writing style (migration 0021, D-155). */

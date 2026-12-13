@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import type { VoiceAdapter } from "../../../src/adapters/voice/port.js";
 import { messagePort } from "../../../src/cli/message_port.js";
 import {
 	appointments,
@@ -20,6 +21,8 @@ import {
 	buildPhoneApi,
 	type PhoneApiDeps,
 } from "../../../src/owner/phone_api/app.js";
+import { buildPhoneApi } from "../../../src/owner/phone_api/app.js";
+import type { PushNotifier } from "../../../src/owner/push/notifier.js";
 import type { OwnerRunner } from "../../../src/owner/runner.js";
 import { createSurface } from "../../../src/owner/surface.js";
 import {
@@ -70,6 +73,13 @@ export async function harness(
 		extra?: Partial<PhoneApiDeps>;
 		/** The connections' kit (D-157), fakes in tests. */
 		connections?: unknown;
+		/** Lane pushvoice: a notifier built on the harness's own services and surface. */
+		push?: (sources: {
+			services: TestDeps;
+			surface: AssistantSurface;
+			messages: ReturnType<typeof messagePort>;
+		}) => PushNotifier;
+		voice?: VoiceAdapter;
 	} = {},
 ): Promise<Harness> {
 	const deps = await createTestDeps({
@@ -82,7 +92,11 @@ export async function harness(
 		drivers: [],
 		...(runner === undefined ? {} : { runner }),
 	});
+	const messages = messagePort(deps);
+	const push = options.push?.({ services: deps, surface, messages });
 	const app = buildPhoneApi({
+		...(push === undefined ? {} : { push }),
+		...(options.voice === undefined ? {} : { voice: options.voice }),
 		services: {
 			...deps,
 			...(options.photos === undefined
@@ -90,7 +104,7 @@ export async function harness(
 				: { photos: options.photos as never }),
 		},
 		surface,
-		messages: messagePort(deps),
+		messages,
 		random,
 		pairing_key: () => KEY,
 		...(options.job_photos === undefined

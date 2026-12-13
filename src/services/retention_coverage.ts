@@ -322,6 +322,14 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_phone_devices.name",
 	"owner_agent_phone_devices.token_sha256",
 	"owner_agent_phone_pairing_codes.code_sha256",
+	// Push alerts to those phones (D-158): the owner's own push token, codes, and keyed digests.
+	"owner_agent_phone_push_items.item_key",
+	"owner_agent_phone_push_messages.error",
+	"owner_agent_phone_push_messages.state",
+	"owner_agent_phone_push_messages.ticket_id",
+	"owner_agent_phone_push_tokens.dropped_reason",
+	"owner_agent_phone_push_tokens.platform",
+	"owner_agent_phone_push_tokens.token",
 	// The resale desk: what a thing is (the listing says it), states, codes and the owner's numbers.
 	"stock_items.state",
 	"stock_items.title",

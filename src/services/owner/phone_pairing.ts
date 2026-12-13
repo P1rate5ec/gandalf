@@ -3,6 +3,7 @@ import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import {
 	ownerAgentPhoneDevices,
 	ownerAgentPhonePairingCodes,
+	ownerAgentPhonePushTokens,
 	PAIRING_MAX_ATTEMPTS,
 } from "../../db/schema.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
@@ -274,6 +275,16 @@ export async function revokeDevice(
 			.update(ownerAgentPhoneDevices)
 			.set({ revokedAt: now })
 			.where(eq(ownerAgentPhoneDevices.id, device_id));
+		// Its push token goes with it (D-158): an unpaired phone is never sent an alert.
+		await tx
+			.update(ownerAgentPhonePushTokens)
+			.set({ droppedAt: now, droppedReason: "unpaired", updatedAt: now })
+			.where(
+				and(
+					eq(ownerAgentPhonePushTokens.deviceId, device_id),
+					isNull(ownerAgentPhonePushTokens.droppedAt),
+				),
+			);
 		await recordAudit(tx, {
 			actor_type: "owner",
 			action: "phone_unpaired",

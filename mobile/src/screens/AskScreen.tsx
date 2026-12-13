@@ -6,7 +6,11 @@ import type { AskState, AskTask, StopResult } from "../api/types";
 import { containsCardNumber, redactCards } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
 import { useResource } from "../hooks/useResource";
+import { speak } from "../lib/speak";
+import { soundsLikeApproval } from "../lib/voice";
+import { loadPrefs } from "../session/prefs";
 import { useSession } from "../session/SessionContext";
+import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
 import { Button, Card, ConfirmSheet, Field, Icon, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 
@@ -19,7 +23,13 @@ type Msg = { id: string; who: "me" | "gandalf" | "system"; text: string; state?:
 
 const SUGGESTIONS = ["Who owes me money?", "What's on tomorrow?", "Any new leads this week?"];
 
-export const VOICE_NOTE = "Voice arrives in the next update. For now, type your question.";
+/** A tap on the mic, not a hold (lane pushvoice). */
+export const VOICE_NOTE = "Hold the mic while you talk, then let go. You'll see the words before anything is sent.";
+
+/** Shown with words heard, before the owner sends them. */
+export const HEARD_NOTE = "Check what Gandalf heard. Change it if you need to, then send.";
+/** Shown when the words heard sound like a yes: saying it approves nothing. */
+export const NO_SPOKEN_APPROVAL = "Saying yes here doesn't approve anything. Approvals are tapped in Approve, with Face ID.";
 
 /** What the assistant is waiting to hear from the owner (contract v2, `GET /ask/questions`). */
 export function AssistantQuestions() {
@@ -97,24 +107,70 @@ export function stopWords(r: StopResult): string {
 export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number }) {
 	const t = useTheme();
 	const router = useRouter();
-	const params = useLocalSearchParams<{ voice?: string }>();
+	const params = useLocalSearchParams<{ voice?: string; heard?: string; task?: string }>();
 	const { api } = useSession();
 	const [text, setText] = useState("");
 	const [msgs, setMsgs] = useState<Msg[]>([]);
 	const [task, setTask] = useState<AskTask | null>(null);
 	const [conversationId, setConversationId] = useState<string | undefined>(undefined);
 	const [sending, setSending] = useState(false);
-	const [voiceNote, setVoiceNote] = useState(params.voice === "1");
+	const [voiceNote, setVoiceNote] = useState<string | null>(params.voice === "1" ? VOICE_NOTE : null);
+	/** Words heard and put in the box, not yet sent: the owner checks them first. */
+	const [heard, setHeard] = useState<string | null>(null);
+	const [talk, setTalk] = useState<{ state: TalkState; seconds: number }>({ state: "idle", seconds: 0 });
+	const [speakAnswers, setSpeakAnswers] = useState(false);
+	/** Tasks asked by voice: their answer may be read aloud. */
+	const byVoice = useRef<Set<string>>(new Set());
 	const [confirmStop, setConfirmStop] = useState(false);
 	const [stoppingAll, setStoppingAll] = useState(false);
 	const scroll = useRef<ScrollViewInstance>(null);
 	const finished = useRef<Set<string>>(new Set());
 
 	useEffect(() => {
-		if (params.voice === "1") setVoiceNote(true);
+		if (params.voice === "1") setVoiceNote(VOICE_NOTE);
 	}, [params.voice]);
 
+	useEffect(() => {
+		let alive = true;
+		void loadPrefs().then((p) => alive && setSpeakAnswers(p.speakAnswers));
+		return () => {
+			alive = false;
+		};
+	}, []);
+
+	const putHeard = useCallback((words: string) => {
+		setVoiceNote(null);
+		setText(words);
+		setHeard(words);
+	}, []);
+
+	// Words heard on Today come here to be checked, never sent on their own.
+	useEffect(() => {
+		if (typeof params.heard === "string" && params.heard.trim()) putHeard(params.heard.trim().slice(0, 8000));
+	}, [params.heard, putHeard]);
+
 	const push = useCallback((m: Msg) => setMsgs((prev) => [...prev, m]), []);
+
+	// A tapped alert "Your answer is ready" opens the answer it names.
+	useEffect(() => {
+		const id = params.task;
+		if (typeof id !== "string" || !/^[A-Za-z0-9-]{1,80}$/.test(id)) return;
+		let alive = true;
+		api
+			.askTask(id)
+			.then((tk) => {
+				if (!alive) return;
+				finished.current.add(`${tk.task_id}:running`);
+				setConversationId(tk.conversation_id ?? undefined);
+				setTask(tk);
+			})
+			.catch(() => {
+				if (alive) push({ id: `pt_${id}`, who: "system", text: "That answer isn't on the computer any more." });
+			});
+		return () => {
+			alive = false;
+		};
+	}, [api, params.task, push]);
 
 	const settle = useCallback(
 		(tk: AskTask) => {
@@ -131,8 +187,9 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 				stopped: "Stopped. Nothing more will be done.",
 			};
 			push({ id: `r_${key}`, who: tk.state === "done" || tk.state === "waiting_owner" ? "gandalf" : "system", text: words[tk.state], state: tk.state });
+			if (tk.state === "done" && tk.reply && speakAnswers && byVoice.current.has(tk.task_id)) speak(api.voiceReplySource(tk.task_id));
 		},
-		[push],
+		[push, speakAnswers, api],
 	);
 
 	// Poll the running task.
@@ -159,6 +216,11 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 		};
 	}, [api, task, pollMs, settle, push]);
 
+	// An answer opened from an alert that is already finished: show it once.
+	useEffect(() => {
+		if (task && !LIVE.includes(task.state)) settle(task);
+	}, [task, settle]);
+
 	useEffect(() => {
 		setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
 	}, [msgs, task?.steps.length]);
@@ -168,9 +230,12 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 		if (!q || sending) return;
 		setSending(true);
 		setText("");
+		const spoken = heard !== null;
+		setHeard(null);
 		push({ id: `q_${Date.now()}`, who: "me", text: q });
 		try {
 			const r = await api.ask(q, conversationId);
+			if (spoken) byVoice.current.add(r.task_id);
 			setConversationId(r.conversation_id ?? undefined);
 			setTask({ task_id: r.task_id, conversation_id: r.conversation_id, state: "running", reply: null, steps: [] });
 		} catch (e) {
@@ -296,13 +361,44 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 						</View>
 					) : null}
 				</ScrollView>
-				{voiceNote ? (
-					<View style={[styles.voiceNote, { backgroundColor: t.accentSoft }]} accessibilityRole="alert" testID="voice-note">
-						<Icon name="mic-off-outline" size={20} color={t.scheme === "dark" ? t.accent : "#6B4A00"} />
+				{talk.state !== "idle" ? (
+					<View style={[styles.voiceNote, { backgroundColor: talk.state === "recording" ? t.dangerSoft : t.cardAlt }]} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="voice-live">
+						{talk.state === "recording" ? <Icon name="radio-button-on" size={20} color={t.danger} /> : <ActivityIndicator color={t.primary} />}
 						<Txt variant="small" style={{ flex: 1 }}>
-							{VOICE_NOTE}
+							{talk.state === "recording" ? `Listening… ${talk.seconds}s of 60. Let go to stop.` : "Hearing what you said…"}
 						</Txt>
-						<Pressable onPress={() => setVoiceNote(false)} accessibilityRole="button" accessibilityLabel="Close note" hitSlop={12}>
+					</View>
+				) : heard !== null ? (
+					<View style={[styles.voiceNote, { backgroundColor: t.primarySoft, alignItems: "flex-start" }]} accessibilityRole="alert" testID="voice-heard">
+						<Icon name="mic-outline" size={20} color={t.primary} />
+						<View style={{ flex: 1, gap: 4 }}>
+							<Txt variant="small">{HEARD_NOTE}</Txt>
+							{soundsLikeApproval(text) ? (
+								<Txt variant="small" color={t.danger} testID="voice-no-approval">
+									{NO_SPOKEN_APPROVAL}
+								</Txt>
+							) : null}
+						</View>
+						<Pressable
+							onPress={() => {
+								setHeard(null);
+								setText("");
+							}}
+							accessibilityRole="button"
+							accessibilityLabel="Discard what was heard"
+							hitSlop={12}
+							testID="voice-discard"
+						>
+							<Icon name="trash-outline" size={20} color={t.muted} />
+						</Pressable>
+					</View>
+				) : voiceNote ? (
+					<View style={[styles.voiceNote, { backgroundColor: t.accentSoft }]} accessibilityRole="alert" testID="voice-note">
+						<Icon name="mic-outline" size={20} color={t.scheme === "dark" ? t.accent : "#6B4A00"} />
+						<Txt variant="small" style={{ flex: 1 }}>
+							{voiceNote}
+						</Txt>
+						<Pressable onPress={() => setVoiceNote(null)} accessibilityRole="button" accessibilityLabel="Close note" hitSlop={12}>
 							<Icon name="close" size={20} color={t.muted} />
 						</Pressable>
 					</View>
@@ -322,16 +418,15 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 						returnKeyType="send"
 						testID="ask-input"
 					/>
-					<Pressable
-						onPress={() => setVoiceNote(true)}
-						accessibilityRole="button"
-						accessibilityLabel="Voice"
-						accessibilityHint="Voice isn't available yet"
-						style={[styles.round, { backgroundColor: t.cardAlt }]}
-						testID="ask-voice"
-					>
-						<Icon name="mic" size={22} color={t.primary} />
-					</Pressable>
+					<HoldToTalk
+						onHeard={putHeard}
+						onProblem={(m) => {
+							setHeard(null);
+							setVoiceNote(m);
+						}}
+						onTap={() => setVoiceNote(VOICE_NOTE)}
+						onState={(state, seconds) => setTalk({ state, seconds })}
+					/>
 					<Pressable
 						onPress={() => void send(text)}
 						disabled={!text.trim() || sending}

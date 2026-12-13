@@ -5,6 +5,7 @@ import { orNotSet } from "../lib/format";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, ConfirmSheet, ErrorView, LoadingView, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
+import { AlertsAndVoice } from "./parts/AlertsAndVoice";
 
 const DRIVER_WORDS: Record<DriverState, { label: string; tone: "good" | "sim" | "plain" }> = {
 	on: { label: "On", tone: "good" },
@@ -70,6 +71,8 @@ export default function SettingsScreen() {
 							Accounts, phone numbers and keys are set up on the computer, never from the phone.
 						</Txt>
 					</View>
+
+					<AlertsAndVoice />
 
 					<SectionTitle>This phone</SectionTitle>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>

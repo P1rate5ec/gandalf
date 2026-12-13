@@ -5,6 +5,8 @@ import type { RoutinesApi } from "./routines";
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
 
+import type { PushVoiceApi } from "./pushvoice";
+
 export type Money = { minor: number; currency: string };
 
 export type DriverState = "on" | "simulated" | "off";
@@ -460,8 +462,6 @@ export type AssistantQuestion = { id: string; from: string; question: string };
 export type TryResult = { simulated: number; awaiting_approval: number; owner_tasks: number; note: string };
 export type RunResult = { simulated: number; awaiting_approval: number; skipped: number; failed: number; note: string };
 
-/** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi {
 /** Section "connections" (D-157): Gmail, Google Calendar, QuickBooks Online. */
 export type ConnectionName = "gmail" | "calendar" | "quickbooks";
 export type ConnectionState = "not_connected" | "off" | "on" | "needs_reconnect";
@@ -489,7 +489,8 @@ export type ConnectionSync = { outcome: "ok" | "failed" | "skipped"; note: strin
 export type ConnectionGone = { disconnected: true; revoked: "revoked" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
-export interface GandalfApi {
+/** Every call the app makes. The real client and the mock both implement it. */
+export interface GandalfApi extends RoutinesApi, PushVoiceApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
