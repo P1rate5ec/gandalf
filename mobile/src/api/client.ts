@@ -58,6 +58,7 @@ import type {
 	WrittenChannel,
 } from "./types";
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
+import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
@@ -552,6 +553,39 @@ export class GandalfClient implements GandalfApi {
 	}
 	voiceStatus() {
 		return this.request<VoiceStatus>("GET", "/voice");
+	}
+
+	// --- livecalls (D-165) ------------------------------------------------------------------
+	live() {
+		return this.request<{ calls: LiveCallSummary[] }>("GET", "/live");
+	}
+	liveCall(id: string, after?: number) {
+		const q = after === undefined ? "" : `?after=${after}`;
+		return this.request<LiveCallView>("GET", `/live/${enc(id)}${q}`);
+	}
+	liveCallback(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/callback`);
+	}
+	liveSay(id: string, text: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/say`, { text });
+	}
+	liveTakeOver(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/take-over`);
+	}
+	liveHandBack(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/hand-back`);
+	}
+	textBack() {
+		return this.request<TextBackView>("GET", "/text-back");
+	}
+	setTextBack(change: { on?: boolean; sending?: TextBackSending }) {
+		return this.request<TextBackView>("POST", "/text-back", change);
+	}
+	saveTextBackWords(body: string) {
+		return this.request<TextBackView>("POST", "/text-back/words", { body });
+	}
+	replyInThread(contactId: string, body: string) {
+		return this.request<ReplyDrafted>("POST", `/inbox/${enc(contactId)}/reply`, { body });
 	}
 	/** Hearing can take the computer up to 30 seconds: this call waits 40. */
 	hear(clip: AudioUpload) {

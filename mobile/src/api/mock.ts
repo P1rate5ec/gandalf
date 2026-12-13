@@ -11,6 +11,8 @@ import { MOCK_PHOTOS } from "./mockPhotos";
 import { MockStyle } from "./mockStyle";
 import type { StyleOverrides } from "./style";
 import { MockRoutines } from "./mockRoutines";
+import { MockLiveCalls } from "./mockLiveCalls";
+import type { TextBackSending } from "./livecalls";
 import type { RoutineProposal } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import type {
@@ -143,6 +145,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
 	private readonly links: MockConnections;
+	private readonly liveDesk: MockLiveCalls;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
@@ -151,6 +154,49 @@ export class MockGandalf implements GandalfApi {
 		this.links = new MockConnections(this.now);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
+		this.liveDesk = new MockLiveCalls(this.now);
+	}
+
+	// livecalls (D-165)
+	async live() {
+		return this.wait(this.liveDesk.live());
+	}
+	async liveCall(id: string, after?: number) {
+		return this.wait(this.liveDesk.one(id, after));
+	}
+	async liveCallback(id: string) {
+		return this.wait(this.liveDesk.callback(id));
+	}
+	async liveSay(id: string, text: string) {
+		return this.wait(this.liveDesk.say(id, text));
+	}
+	async liveTakeOver(id: string) {
+		return this.wait(this.liveDesk.hold(id, "take_over"));
+	}
+	async liveHandBack(id: string) {
+		return this.wait(this.liveDesk.hold(id, "hand_back"));
+	}
+	async textBack() {
+		return this.wait(this.liveDesk.textBack(0));
+	}
+	async setTextBack(change: { on?: boolean; sending?: TextBackSending }) {
+		this.liveDesk.setTextBack(change);
+		return this.textBack();
+	}
+	async saveTextBackWords(body: string) {
+		this.liveDesk.saveWords(body);
+		return this.textBack();
+	}
+	/** As the computer: only in reply to a text they sent; the draft waits in Approve. */
+	async replyInThread(contactId: string, body: string) {
+		const th = this.state.threads.find((x) => x.contact.id === contactId);
+		const c = this.state.contacts.find((x) => x.id === contactId);
+		if (!th && !c) refuse(404, "not_found", "There is no such contact.");
+		const lastIn = [...(th?.items ?? [])].reverse().find((it) => it.direction === "in" && it.channel === "sms");
+		if (!lastIn) refuse(409, "nothing_to_reply_to", "They haven't texted. Use Write a message instead.");
+		const drafted = await this.draftMessage(contactId, "sms", body.trim());
+		const m = this.state.messages.find((x) => `message:${x.id}` === drafted.approval_id);
+		return { ...drafted, body: m?.body ?? body.trim(), in_reply_to: lastIn.id };
 	}
 
 	// recurring (D-156)
