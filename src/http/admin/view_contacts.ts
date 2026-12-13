@@ -4,6 +4,7 @@ import {
 	col,
 	flags,
 	label,
+	links,
 	note,
 	pagehead,
 	pill,
@@ -96,13 +97,13 @@ function identity(view: ContactView, fmt: Formatter): SafeHtml {
 <div class="identity-main">
 <p class="identity-verified">${verifiedPill("name", contact.nameVerifiedAt !== null)}${verifiedPill("phone", contact.phoneVerifiedAt !== null)}${verifiedPill("email", contact.emailVerifiedAt !== null)}</p>
 <dl class="facts">
-<dt>Contact id</dt><dd class="mono copy">${contact.id}</dd>
 <dt>Name</dt><dd>${text(contact.fullName)}</dd>
 <dt>Phone</dt><dd class="mono">${text(contact.phoneE164)}</dd>
 <dt>Email</dt><dd>${text(contact.email)}</dd>
 <dt>Preferred contact</dt><dd>${contact.preferredContactMethod === null ? "-" : label(contact.preferredContactMethod)}</dd>
 <dt>Created</dt><dd class="when">${fmt.time(contact.createdAt)}</dd>
 <dt>Notes</dt><dd>${said(contact.notes)}</dd>
+<dt>Contact id</dt><dd class="mono copy">${contact.id}</dd>
 </dl>
 </div>
 </section>`;
@@ -124,6 +125,14 @@ export function contactPage(view: ContactView, fmt: Formatter): SafeHtml {
 		})}
 ${deleted ? note(html`Personal data for this contact was deleted ${fmt.timeInText(contact.deletedAt)}. Only the id and counts remain.`, "neutral") : ""}
 ${identity(view, fmt)}
+${
+	deleted
+		? ""
+		: links(
+				[`/estimates/new?contact=${contact.id}`, "New estimate"],
+				[`/invoices/new?contact=${contact.id}`, "New invoice"],
+			)
+}
 ${block(
 	"Job sites",
 	table(
@@ -171,7 +180,7 @@ ${block(
 			col("Kind", "label"),
 			col("Status", "status"),
 			col("Job", "label"),
-			col("Call", "code"),
+			col("Call", "label"),
 		],
 		view.leads.map((l) => ({
 			cells: [
@@ -179,7 +188,9 @@ ${block(
 				label(l.kind),
 				statusPill(l.status),
 				said(l.job_type),
-				l.call_id === null ? "-" : html`<a href="/calls/${l.call_id}">Call</a>`,
+				l.call_id === null
+					? "-"
+					: html`<a href="/calls/${l.call_id}">Open the call</a>`,
 			],
 		})),
 		"No leads.",

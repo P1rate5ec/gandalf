@@ -16,6 +16,7 @@ import {
 	offerKindOf,
 	type RunnableTrigger,
 } from "../../domain/automations/run/runnable.js";
+import { shownName } from "../../domain/automations/shown_names.js";
 import type { ServiceDeps } from "../deps.js";
 import { channelsOf, type FollowUpContext, loadContext } from "./context.js";
 import { outboxIdsOf } from "./outbox_ids.js";
@@ -329,7 +330,7 @@ export async function functionsBoard(
 				: undefined;
 		const common = {
 			number,
-			name: fn.owner_name,
+			name: shownName(fn),
 			switch_on: on,
 			last: await lastOf(deps, preview, number, triggers),
 			outbox_id: own?.id ?? null,

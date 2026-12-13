@@ -191,6 +191,7 @@ export interface LeadRow {
 	details: string | null;
 	is_verified: boolean;
 	is_seeded: boolean;
+	contact_id: string | null;
 	contact_name: string | null;
 	call_id: string | null;
 }
@@ -209,6 +210,7 @@ export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
 			details: leads.details,
 			is_verified: leads.isVerified,
 			is_seeded: leads.isSeeded,
+			contact_id: leads.contactId,
 			contact_name: contacts.fullName,
 			call_id: leads.callId,
 		})
@@ -631,6 +633,7 @@ export async function getContactView(
 					details: leads.details,
 					is_verified: leads.isVerified,
 					is_seeded: leads.isSeeded,
+					contact_id: leads.contactId,
 					contact_name: contacts.fullName,
 					call_id: leads.callId,
 				})

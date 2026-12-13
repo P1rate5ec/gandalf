@@ -39,6 +39,7 @@ import {
 	listSuppliers,
 	type Supplier,
 } from "../../services/office/suppliers.js";
+import { docChoices } from "./doc_choices.js";
 import { html, type SafeHtml } from "./html.js";
 import type { PageContext } from "./pages.js";
 import {
@@ -270,18 +271,33 @@ export const OFFICE_DETAIL_PAGES: readonly {
 	},
 ];
 
-/** Forms with a text box, each on a page of its own. */
+/**
+ * Forms with a text box, each on a page of its own. `contact` is the `?contact=` of the address
+ * (a contact page's "New estimate"); it only picks the customer the form starts with, and only
+ * when it is one of the customers offered.
+ */
 export const OFFICE_FORM_PAGES: readonly {
 	readonly path: string;
-	readonly render: (ctx: PageContext) => SafeHtml;
+	readonly render: (
+		ctx: PageContext,
+		contact?: string,
+	) => SafeHtml | Promise<SafeHtml>;
 }[] = [
 	{
 		path: "/price-book/import",
 		render: (ctx) => priceBookImportPage(ctx.fmt),
 	},
-	{ path: "/estimates/new", render: (ctx) => estimateFormPage(ctx.fmt) },
+	{
+		path: "/estimates/new",
+		render: async (ctx, contact) =>
+			estimateFormPage(ctx.fmt, undefined, await docChoices(ctx, contact)),
+	},
 	{ path: "/suppliers/new", render: (ctx) => supplierFormPage(ctx.fmt) },
-	{ path: "/invoices/new", render: (ctx) => invoiceFormPage(ctx.fmt) },
+	{
+		path: "/invoices/new",
+		render: async (ctx, contact) =>
+			invoiceFormPage(ctx.fmt, undefined, await docChoices(ctx, contact)),
+	},
 ];
 
 /** The list pages of the navigation, with the preview's file name for each. */
