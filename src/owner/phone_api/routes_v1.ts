@@ -87,6 +87,10 @@ const ASK_STATES = new Set([
 	"stopped",
 ]);
 const MAX_STEPS = 100;
+/** `GET /events?after=0` answers only the events of the last this many ids. */
+const RECENT_EVENTS = 50;
+/** The most events in one answer; the next poll follows on from `last_id`. */
+const MAX_EVENTS = 100;
 
 /** The hour on the business's clock. */
 function localHour(at: Date, timezone: string): number {
@@ -550,12 +554,18 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 		const query = afterQuery.safeParse(req.query);
 		if (!query.success)
 			return send(reply, 400, "bad_request", "after must be an event id.");
-		if (query.data.after === undefined)
-			return { events: [], last_id: await surface.last_event_id() };
-		const rows = await surface.events(query.data.after);
+		const { after } = query.data;
+		const newest = await surface.last_event_id();
+		// No cursor: start from now, no backlog.
+		if (after === undefined) return { events: [], last_id: newest };
+		// A cursor past the newest id (the database was replaced): start again from now.
+		if (after > newest) return { events: [], last_id: newest };
+		// after=0: only the recent window (the last RECENT_EVENTS ids), never the whole backlog.
+		const from = after === 0 ? Math.max(0, newest - RECENT_EVENTS) : after;
+		const rows = (await surface.events(from)).slice(0, MAX_EVENTS);
 		return {
-			events: rows.slice(0, 200).map(eventOf),
-			last_id: rows.slice(0, 200).at(-1)?.id ?? query.data.after,
+			events: rows.map(eventOf),
+			last_id: rows.at(-1)?.id ?? from,
 		};
 	});
 

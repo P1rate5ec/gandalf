@@ -145,6 +145,11 @@ mobile app follows this list.
 6. `POST /ask` answers `503 assistant_off` when no model is configured on the computer, and
    `conversation_id` may be `null` only if the task vanished at once. Steps are the last 100.
 7. `GET /events` without `after` returns `{ "events": [], "last_id": <now> }`: start polling from there.
+   Since 2026-12-13: `after=0` returns only the recent window, the events whose ids are among the last
+   50 (oldest first, `last_id` the newest), never the whole backlog. `after=<id>` returns at most 100
+   events after it, oldest first; `last_id` is the last one returned (poll again from it), or `<id>`
+   when there are none. An `after` past the newest id (the computer's database was replaced) returns
+   `{ "events": [], "last_id": <newest> }`: continue from there.
 8. `MoneyView` amounts are `Money | null`: `null` when a sum is not known (a row the office cannot
    total) or no currency is configured. The screen shows "Not known".
 9. `ThreadSummary.unread` equals `needs_reply` (the last word is the customer's); no read marks are kept.
