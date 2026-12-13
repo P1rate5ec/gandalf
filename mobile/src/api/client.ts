@@ -18,6 +18,7 @@ import type {
 	EstimateSummary,
 	GandalfApi,
 	GandalfEvent,
+	Health,
 	Invoice,
 	InvoiceSummary,
 	Job,
@@ -36,6 +37,7 @@ import type {
 	StockDetail,
 	StockItem,
 	StockRequest,
+	StopResult,
 	Task,
 	Thread,
 	ThreadSummary,
@@ -192,7 +194,7 @@ export class GandalfClient implements GandalfApi {
 	}
 
 	healthz() {
-		return this.request<{ ok: boolean; version: number }>("GET", "/healthz");
+		return this.request<Health>("GET", "/healthz");
 	}
 	pair(code: string, deviceName: string) {
 		return this.request<{ device_id: string; token: string }>("POST", "/pair", {
@@ -256,7 +258,10 @@ export class GandalfClient implements GandalfApi {
 		return this.request<{ events: GandalfEvent[]; last_id: number }>("GET", `/events${q}`);
 	}
 	stopEverything() {
-		return this.request<{ stopped: true }>("POST", "/stop-everything");
+		return this.request<StopResult>("POST", "/stop-everything");
+	}
+	unpairSelf() {
+		return this.request<{ unpaired: boolean }>("POST", "/unpair");
 	}
 
 	// --- v2 ---------------------------------------------------------------------------------

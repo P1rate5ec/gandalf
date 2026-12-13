@@ -19,6 +19,7 @@ import type {
 	EstimateStep,
 	GandalfApi,
 	GandalfEvent,
+	Health,
 	Invoice,
 	Job,
 	Lead,
@@ -138,11 +139,12 @@ export class MockGandalf implements GandalfApi {
 		this.state.lastEvent += 1;
 	}
 
-	async healthz() {
-		return this.wait({ ok: true, version: 1 });
+	async healthz(): Promise<Health> {
+		return this.wait({ ok: true, version: 2, versions: [1, 2] });
 	}
 
-	async pair(code: string, _deviceName: string) {
+	async pair(code: string, deviceName: string) {
+		if (deviceName.length > 60) refuse(400, "bad_request", "The phone's name is too long.");
 		if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) {
 			refuse(403, "pair_refused", "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.");
 		}
@@ -354,13 +356,20 @@ export class MockGandalf implements GandalfApi {
 	}
 
 	async stopEverything() {
+		let here = 0;
 		for (const entry of this.state.tasks.values()) {
 			if (entry.task.state === "running") {
 				entry.stopped = true;
 				entry.task.state = "stopped";
+				here += 1;
 			}
 		}
-		return this.wait({ stopped: true as const });
+		// The practice computer pretends one task runs in its other process (FL-160).
+		return this.wait({ stopped: true, stopped_here: here, pending_elsewhere: 1 });
+	}
+
+	async unpairSelf() {
+		return this.wait({ unpaired: true });
 	}
 
 	// --- v2 -------------------------------------------------------------------------------

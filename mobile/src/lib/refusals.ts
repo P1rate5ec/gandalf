@@ -16,7 +16,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
 	no_address: "This contact has no number or email for that. Nothing was written.",
 	has_document: "This message carries a document. Change the document on the computer instead.",
 	not_open: "That task isn't open any more.",
-	refused: "The computer refused this. Nothing was done.",
+	refused: "The computer refused this. Nothing was done. Look at it on the computer.",
 	assistant_off: "The assistant is off on the computer. Turn it on there, then ask again.",
 	photos_off: "Photos are off on the computer. Nothing was added.",
 	too_big: "That photo is over 8 MB even after making it smaller. Try another.",

@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, type ScrollViewInstance, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { isApiError } from "../api/client";
-import type { AskState, AskTask } from "../api/types";
+import type { AskState, AskTask, StopResult } from "../api/types";
 import { containsCardNumber, redactCards } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
 import { useResource } from "../hooks/useResource";
@@ -75,6 +75,23 @@ export function AssistantQuestions() {
 			})}
 		</View>
 	);
+}
+
+/**
+ * What Stop everything did, in plain words. "N stopped, M will stop shortly": tasks run by the
+ * computer's other process stop at its next beat (FL-160). The first build answered only
+ * `{ stopped: true }`, which says nothing about counts.
+ */
+export function stopWords(r: StopResult): string {
+	const here = typeof r.stopped_here === "number" ? r.stopped_here : typeof r.stopped === "number" ? r.stopped : null;
+	const later = typeof r.pending_elsewhere === "number" ? r.pending_elsewhere : 0;
+	if (here === null) {
+		return later > 0
+			? `Gandalf has let go of the computer. ${later} running ${later === 1 ? "task" : "tasks"} will stop shortly.`
+			: "Gandalf has let go of the computer and asked every running task to end.";
+	}
+	if (here === 0 && later === 0) return "Nothing was running. Gandalf has let go of the computer.";
+	return `${here} stopped${later > 0 ? `, ${later} will stop shortly` : ""}. Gandalf has let go of the computer.`;
 }
 
 export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number }) {
@@ -182,13 +199,13 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 	const stopEverything = async () => {
 		setStoppingAll(true);
 		try {
-			await api.stopEverything();
+			const res = await api.stopEverything();
 			if (task && ACTIVE.includes(task.state)) {
 				const next = { ...task, state: "stopped" as const };
 				setTask(next);
 				settle(next);
 			}
-			push({ id: `sa_${Date.now()}`, who: "system", text: "Everything stopped. Gandalf has let go of the computer and ended running tasks." });
+			push({ id: `sa_${Date.now()}`, who: "system", text: stopWords(res) });
 		} catch {
 			push({ id: `sae_${Date.now()}`, who: "system", text: "Couldn't reach the computer. Nothing was stopped. Try again." });
 		} finally {

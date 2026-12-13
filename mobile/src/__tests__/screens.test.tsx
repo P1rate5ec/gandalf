@@ -149,7 +149,7 @@ describe("Ask", () => {
 		expect(spy).not.toHaveBeenCalled();
 		await fireEvent.press(await screen.findByTestId("confirm-sheet-yes"));
 		await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-		expect(await screen.findByText(/Everything stopped/)).toBeTruthy();
+		expect(await screen.findByText(/0 stopped, 1 will stop shortly\./)).toBeTruthy();
 	});
 });
 

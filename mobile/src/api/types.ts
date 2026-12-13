@@ -10,8 +10,13 @@ export type Me = {
 	device_id: string;
 	device_name: string;
 	business: { name: string | null; timezone: string; phone: string | null };
-	/** True while nothing real can be sent. */
+	/**
+	 * True while nothing real can be sent. Since 2026-12-13 the computer says true unless sending is
+	 * positively on (review m3); the app treats anything but `false` as simulation.
+	 */
 	simulation: boolean;
+	/** Whether sending is on, when the computer says (review m3). `not_known`: a stale or unreadable heartbeat. */
+	sending?: "on" | "off" | "not_known";
 	drivers: { name: string; state: DriverState }[];
 };
 
@@ -108,9 +113,13 @@ export type Approval = {
 };
 
 export type ApprovalAnswer = "approve" | "decline";
-export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired";
-/** The computer's refusals of `POST /approvals/:id` (4xx/5xx with these error codes). */
-export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card";
+/** `refused` is accepted too, in case the computer answers a refusal as an outcome (nothing was done). */
+export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired" | "refused";
+/**
+ * The computer's refusals of `POST /approvals/:id` (4xx/5xx with these error codes). `refused`: the
+ * computer would not do it for another reason (review m7; it no longer reports those as `changed`).
+ */
+export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card" | "refused";
 
 export type AskState =
 	| "running"
@@ -189,6 +198,16 @@ export type Automation = {
 	runnable: boolean;
 	last_run_at: string | null;
 };
+
+/** `GET /healthz`: the highest version served, and (since 2026-12-13) every version served. */
+export type Health = { ok: boolean; version: number; versions?: number[] };
+
+/**
+ * `POST /stop-everything`. As first built `{ stopped: true }`; after review m4 it also counts what
+ * stopped in the API's own process (`stopped_here`) and what another process will stop at its next
+ * beat (`pending_elsewhere`). Read defensively: any count may be missing.
+ */
+export type StopResult = { stopped: boolean | number; stopped_here?: number; pending_elsewhere?: number };
 
 export type GandalfEvent = { id: number; kind: string; speak: string; link?: TabLink };
 
@@ -411,7 +430,7 @@ export type RunResult = { simulated: number; awaiting_approval: number; skipped:
 
 /** Every call the app makes. The real client and the mock both implement it. */
 export interface GandalfApi {
-	healthz(): Promise<{ ok: boolean; version: number }>;
+	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
 	today(): Promise<Today>;
@@ -430,7 +449,9 @@ export interface GandalfApi {
 	switchAutomation(num: number, on: boolean): Promise<Automation>;
 	/** Without `after`: no events, and the id to start from (as built). */
 	events(after?: number): Promise<{ events: GandalfEvent[]; last_id: number }>;
-	stopEverything(): Promise<{ stopped: true }>;
+	stopEverything(): Promise<StopResult>;
+	/** `POST /unpair`: revokes this phone's own token on the computer (review n4). */
+	unpairSelf(): Promise<{ unpaired: boolean }>;
 
 	// v2
 	calls(before?: string): Promise<{ calls: CallSummary[]; next_before: string | null }>;

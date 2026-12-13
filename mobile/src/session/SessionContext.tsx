@@ -1,7 +1,8 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { GandalfClient, normalizeBaseUrl } from "../api/client";
+import { GandalfClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { MockGandalf } from "../api/mock";
 import type { GandalfApi, Me } from "../api/types";
+import { servedVersions } from "../lib/moreMenu";
 import { clearPairing, loadPairing, type StoredPairing, savePairing } from "./storage";
 
 export const MOCK_MODE = process.env.EXPO_PUBLIC_GANDALF_MOCK === "1";
@@ -17,8 +18,24 @@ export type Session = {
 	meError: unknown;
 	reloadMe: () => Promise<void>;
 	pair: (url: string, code: string, deviceName: string) => Promise<void>;
+	/** Forgets the pairing on this phone only (a revoked token, or after `forget`). */
 	unpair: () => Promise<void>;
+	/**
+	 * Settings > Unpair: asks the computer to revoke this phone's token (`POST /unpair`), then forgets
+	 * it here whatever the answer. When the computer could not be told, `unpairNote` says so.
+	 */
+	forget: () => Promise<void>;
+	/** Shown on the pairing screen after `forget` when the computer may still accept the token. */
+	unpairNote: string | null;
+	/** The contract versions the computer serves (`/healthz`), or null when it couldn't be asked. */
+	versions: number[] | null;
 };
+
+/** The longest phone name the computer keeps (review m5). */
+export const DEVICE_NAME_MAX = 60;
+
+export const UNPAIR_NOT_TOLD =
+	"This phone forgot the computer, but couldn't tell the computer. On the computer, run pnpm phone:devices, then pnpm phone:unpair with this phone's id, so its key stops working there too.";
 
 const SessionCtx = createContext<Session | null>(null);
 
@@ -47,6 +64,8 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	const [pairing, setPairing] = useState<StoredPairing | null>(initialPairing ?? null);
 	const [me, setMe] = useState<Me | null>(null);
 	const [meError, setMeError] = useState<unknown>(null);
+	const [unpairNote, setUnpairNote] = useState<string | null>(null);
+	const [versions, setVersions] = useState<number[] | null>(null);
 	const mockApi = useRef<MockGandalf | null>(null);
 	if (mock && !mockApi.current) mockApi.current = new MockGandalf();
 
@@ -54,6 +73,7 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 		await clearPairing();
 		setPairing(null);
 		setMe(null);
+		setVersions(null);
 		setStatus("unpaired");
 	}, []);
 
@@ -93,26 +113,52 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	}, [api]);
 
 	useEffect(() => {
-		if (status === "paired") void reloadMe();
-	}, [status, reloadMe]);
+		if (status !== "paired") return;
+		void reloadMe();
+		let alive = true;
+		api
+			.healthz()
+			.then((h) => {
+				if (alive) setVersions(servedVersions(h));
+			})
+			.catch(() => {
+				if (alive) setVersions(null);
+			});
+		return () => {
+			alive = false;
+		};
+	}, [status, reloadMe, api]);
+
+	const forget = useCallback(async () => {
+		let note: string | null = null;
+		try {
+			await api.unpairSelf();
+		} catch (e) {
+			// 401 unpaired: the computer had already revoked it. Anything else: it may still work there.
+			if (!(isApiError(e) && e.kind === "unpaired")) note = UNPAIR_NOT_TOLD;
+		}
+		await unpair();
+		setUnpairNote(note);
+	}, [api, unpair]);
 
 	const pair = useCallback(
 		async (url: string, code: string, deviceName: string) => {
 			const baseUrl = normalizeBaseUrl(url);
 			const client: GandalfApi =
 				injected ?? (mock && mockApi.current ? mockApi.current : new GandalfClient({ baseUrl, token: null }));
-			const res = await client.pair(code, deviceName);
+			const res = await client.pair(code, deviceName.slice(0, DEVICE_NAME_MAX));
 			const p: StoredPairing = { baseUrl, token: res.token, deviceId: res.device_id };
 			if (!mock) await savePairing(p);
 			setPairing(p);
+			setUnpairNote(null);
 			setStatus("paired");
 		},
 		[injected, mock],
 	);
 
 	const value = useMemo<Session>(
-		() => ({ status, mock, pairing, api, me, meError, reloadMe, pair, unpair }),
-		[status, mock, pairing, api, me, meError, reloadMe, pair, unpair],
+		() => ({ status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions }),
+		[status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions],
 	);
 	return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }
