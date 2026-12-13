@@ -1255,3 +1255,25 @@ still his to check.
   `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
   Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
   public on 2026-12-13 after a full-history scan found no real secret.
+
+- **D-158 Push alerts and hold-to-talk on the phone (lane `pushvoice`, 2026-12-13).** Push goes through the
+  Expo push service (one adapter for APNs and FCM, `src/adapters/push/` with a port and a fake; Expo's
+  current docs read 2026-12-13), off unless `pnpm phone:api` runs with `PHONE_PUSH=expo`; the optional
+  `EXPO_ACCESS_TOKEN` (enhanced push security) is Bobby's and is sent only as a header. The phone sends
+  its Expo push token only after the owner turns alerts on (`POST /push/token`); tokens are kept per
+  device in migration 0024 (`owner_agent_phone_push_tokens`, `_messages`, `_items`; the `owner_agent_phone_`
+  prefix closes them to both runtime roles by statement 9), dropped on unpair, on `DeviceNotRegistered`
+  (ticket or receipt read 15 minutes later) and on turning off. A beat (default 20 s) in the phone API
+  pushes what is new since the phone opted in (alerts, approvals, assistant questions, reminders,
+  briefs, answers to phone asks), once per phone (keyed SHA-256 digests, no ids kept in the clear), in
+  fixed words with no customer data, money or model text; urgent owner alerts only are time-sensitive.
+  Limits per phone: ordinary every 2 minutes and 12 an hour, urgent every 15 s and 30 an hour; several
+  things go as one. Voice: `POST /voice/hear` takes one WAV (iPhone, linear PCM 16 kHz) or M4A (Android,
+  AAC) of at most 60 s and 2.5 MB, its length read from the file, heard through the existing voice port
+  (`PHONE_VOICE=voicebox|elevenlabs`, off by default; the port gains an optional `media_type`, and the
+  voice box refuses M4A unsent) and returns only the words, which the app puts in the Ask box for the
+  owner to check before `POST /ask`. No spoken approvals from the phone: the route never reaches the
+  owner voice desk, and approvals stay a tap and Face ID. `GET /voice/reply/:task_id` speaks a finished
+  answer for a voice ask when the owner turned "Read answers aloud" on. Contract:
+  docs/mobile/api-contract.md, section "pushvoice". Bobby's steps (Expo project, Apple Developer
+  Program and APNs key, Firebase FCM V1 key, Expo access token, voice key): mobile/README.md.

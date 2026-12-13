@@ -43,7 +43,7 @@ describe("the Expo push message", () => {
 			to: TOKEN,
 			title: "Gandalf",
 			body: "2 things need you.",
-			data: { v: 1, link: { tab: "alerts", id: "a1" } },
+			data: { v: 1, urgent: true, link: { tab: "alerts", id: "a1" } },
 			sound: "default",
 			priority: "high",
 			interruptionLevel: "time-sensitive",
@@ -56,7 +56,7 @@ describe("the Expo push message", () => {
 			interruptionLevel: "active",
 			channelId: "default",
 			collapseId: "c",
-			data: { v: 1 },
+			data: { v: 1, urgent: false },
 		});
 	});
 });

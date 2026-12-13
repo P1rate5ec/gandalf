@@ -1997,3 +1997,26 @@ model, or a real send. Runbook: `docs/runbooks/phone.md`.
 | FL-167 | The mobile app does not yet follow the contract changes of 2026-12-13 (v1 as built 20 to 26: `sending`, `stopped_here`/`pending_elsewhere`, outcome `refused`, `POST /unpair`, the 60-character name, the pairing address rule, healthz 503). The server keeps `stopped` and every old field, so an older app still works, but it shows `refused` as unknown and does not revoke on unpair | closed 2026-12-13 by the mobile alignment commits 490234a5 to ae5d730a (re-review R4) |
 | FL-168 | `phone:api` keeps the first pairing key it reads until restarted: if the key file is deleted or replaced while it runs, a fresh code from `phone:pair` is refused as wrong and counts toward the lockout. Restart `phone:api` after replacing the key (re-review R1) | open, 2026-12-13 |
 | FL-169 | On a real phone, React Native's fetch follows redirects natively and ignores `redirect: "error"`; whether the bearer header follows a redirect to another host is up to the platform (OkHttp drops it; iOS not verified). The app's redirect refusal is proven only with a stubbed fetch (re-review R2) | open, 2026-12-13 |
+
+## 2026-12-13: push alerts and hold-to-talk (lane `pushvoice`, D-158), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/integration/phone_api/push.test.ts tests/integration/phone_api/voice.test.ts
+tests/unit/adapters/push tests/unit/adapters/voice tests/unit/cli/phone_pushvoice.test.ts
+tests/unit/owner/push_words_and_clips.test.ts tests/security/push_voice_owner_only.test.ts` (PGlite, a fake
+push sender, a fake voice, a fake fetch), and in `mobile/` `npm run typecheck` and `npx jest`
+(`src/__tests__/pushvoice.test.tsx`, Jest doubles of expo-notifications and expo-audio). Counts are in
+`docs/sessions/2026-12-13-pushvoice.md`. No push was sent to Expo, Apple or Google, no recording was made on
+a phone, and no voice provider was called.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-200 | No real push has been sent: there is no Expo project, Apple Developer membership, APNs key, Firebase project or FCM key, or Expo access token (all Bobby's, mobile/README.md). The Expo adapter is proven only against a fake fetch, in the shapes of Expo's docs as read 2026-12-13 | open, named 2026-12-13 |
+| FL-201 | The time-sensitive entitlement (`ios.entitlements`) and the Android channels are configured but never built: whether iOS shows an urgent alert through Focus needs a signed build with the capability, and the owner allowing time-sensitive alerts | open, named 2026-12-13 |
+| FL-202 | The beat reads the assistant's events from where the stream stood when `pnpm phone:api` started: a reminder, brief or answer made while it was down is not pushed (open alerts, approvals and questions are, being read each beat). Events held by the rate limit are kept in memory for 6 hours | open by design, named 2026-12-13 |
+| FL-203 | The hear and speak limits (one at a time, 20 and 30 in ten minutes) are kept in the phone API's memory and reset on restart; the push limits are counted from the database | open, named 2026-12-13 |
+| FL-204 | The voice box (`PHONE_VOICE=voicebox`) reads WAV only and an Android phone records M4A: Android's recordings are refused there with a plain message. Nothing on the computer converts audio | open, named 2026-12-13 |
+| FL-205 | Hold-to-talk never ran on a phone: the iPhone's linear-PCM WAV file, the Android M4A, the 60-second stop, the VoiceOver double-tap mode and the spoken answer fetched with a bearer header (expo-audio `headers`) are proven only with Jest doubles; the server's length reading is proven with built clips, not recorder output | open, named 2026-12-13 |
+| FL-206 | A tapped alert opening its screen (also from a cold start through `getLastNotificationResponseAsync`) and the token refresh listener are proven only with Jest doubles | open, named 2026-12-13 |
+| FL-207 | Push goes through Expo's servers and then Apple's or Google's: the words are fixed and hold no customer data or money, but the `data` carries the link's ids (approval, alert, task ids) and the badge count | open by design, named 2026-12-13 |
+| FL-208 | A push is in addition to the owner alert's own delivery and does not change it: an alert's `status` and acknowledgement are unchanged by a push, and acknowledging still needs a tap in the app (or the computer) | open by design, named 2026-12-13 |
+| FL-209 | Migration 0024 sits at journal index 21 (lanes holding 0021 to 0023 run beside this one): on merge, the journal's order and the snapshots' `prevId` chain must be re-checked and `pnpm db:grant-runtime` re-run for both roles. Migration 0024 ran on PGlite only, not on a real PostgreSQL | open, named 2026-12-13 |

@@ -398,5 +398,81 @@ Both go into the SIMULATED outbox only; `simulated` counts messages written ther
 
 Appointment book/move/cancel, job create/complete, change orders, job photo describe and remove, suppliers and
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
-policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
+policies, consent and complaints, the owner page's voice desk (`/api/hear`, `/api/speak`, which can decide approvals by voice; the phone has its own hold-to-talk without that, see pushvoice), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
+
+## pushvoice (2026-12-13, lane pushvoice, D-158)
+
+Push alerts ("it texts you first") and hold-to-talk. Server: `src/owner/phone_api/routes_pushvoice.ts`,
+`src/owner/push/`, `src/services/owner/phone_push.ts`, `src/adapters/push/`, migration 0024. App:
+`mobile/src/lib/push.ts`, `mobile/src/lib/voice.ts`, `mobile/src/screens/parts/HoldToTalk.tsx`,
+`mobile/src/screens/parts/AlertsAndVoice.tsx`. `/healthz` versions are unchanged: an older computer
+answers these routes `404 not_found`, which the app shows as "can't tell right now".
+
+### Push
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /push` | | `PushStatus` |
+| `POST /push/token` | `{ "token": string, "platform": "ios" \| "android", "urgent_only"?: boolean }` | `PushStatus`; `400 bad_request` (not an Expo push token `ExponentPushToken[...]` or `ExpoPushToken[...]`) |
+| `POST /push/settings` | `{ "urgent_only": boolean }` | `PushStatus`; `409 not_registered` |
+| `POST /push/off` | | `PushStatus` (`registered: false`, `dropped: "turned_off"`) |
+| `POST /push/test` | | `{ "sent": true }`; `503 push_off` (the computer does not send), `409 not_registered`, `429 too_soon` (one a minute), `502 push_failed` |
+
+```ts
+type PushStatus = {
+  sending: "on" | "off";        // "on" only when pnpm phone:api runs with PHONE_PUSH=expo
+  registered: boolean;          // this phone has a live token
+  urgent_only: boolean;
+  platform: "ios" | "android" | null;
+  dropped: "device_not_registered" | "unpaired" | "turned_off" | null;
+};
+```
+
+Rules:
+
+1. The phone asks the system for notification permission and sends its token only after the owner
+   turns alerts on in Settings. One token per paired phone; a new one replaces the old; the same token
+   held by an older pairing of the phone moves to the new one. Unpairing (either way) drops it.
+2. Things already open when a phone turns alerts on are marked as told (the app shows them); only what
+   comes after is pushed. Each thing is pushed once per phone.
+3. What is pushed: an unacknowledged owner alert (urgent), an approval waiting, a question from the
+   assistant, a reminder, a brief or debrief, the answer to a task asked from the phone. Urgent-only
+   phones get only the first.
+4. The words are fixed and hold no customer data, no money and no text the model or a caller wrote:
+   title `Gandalf` or `Gandalf: urgent`; body one of "An urgent call needs you.", "Something is waiting
+   for your OK.", "Gandalf has a question for you.", "You have a reminder.", "Your answer is ready.",
+   "Your brief is ready.", "N things need you.", "Urgent: N things need you.", or the test's "Test from
+   Gandalf. Alerts reach this phone." The badge is the number of open things.
+5. The notification's `data` is `{ "v": 1, "urgent": boolean, "link"?: Link }` with the `Link` shape of
+   `/today` plus the tab `answer` (`id`: the task; the app opens Ask with that answer). No link (several
+   things): Today. The app follows only known tabs and ids of `[A-Za-z0-9:_-]{1,80}`.
+6. Urgent: iOS `interruptionLevel: "time-sensitive"`, priority high, Android channel `urgent`, kept 6
+   hours. Others: `active`, default priority, channel `default`, kept 24 hours, collapsed under one id.
+7. Limits per phone: an ordinary push at most every 2 minutes and 12 an hour (several new things go as
+   one); an urgent one at most every 15 seconds and 30 an hour. Held things go with the next push.
+8. Receipts are read 15 minutes after sending; `DeviceNotRegistered` (ticket or receipt) drops the
+   token, unless the phone registered a newer one since. A failed request backs off from 30 s to 10
+   minutes and marks nothing as told.
+
+### Voice
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /voice` | | `{ hear: boolean, speak: boolean, max_seconds: 60, max_bytes: 2500000, formats: ["audio/wav", "audio/mp4"] }` |
+| `POST /voice/hear` | `multipart/form-data`: one file field `audio` and nothing else: a WAV (linear PCM; an iPhone) or an M4A (AAC; Android), at most 2.5 MB and 60 seconds | `{ "text": string, "seconds": number }` (`text` may be `""`: nothing heard); `400 bad_request`, `413 too_big`, `415 not_audio`, `422 too_long`, `422 too_short`, `422 not_heard`, `429 busy` (one at a time, 20 in ten minutes), `502 voice_failed`, `503 voice_off` |
+| `GET /voice/reply/:task_id` | | the finished answer spoken (`audio/mpeg` or `audio/wav`), at most 1500 characters cut at a sentence; `404 not_found`, `409 not_ready`, `429 busy` (30 in ten minutes), `502 voice_failed`, `503 voice_off` |
+
+Rules:
+
+1. The length is read from the file (the WAV data chunk, the MPEG-4 movie header), never taken from
+   the phone; a file whose length cannot be read is refused.
+2. Hearing does nothing with the words. The phone puts them in the Ask box for the owner to check or
+   change, and they are sent only by his `POST /ask`. Nothing heard here answers an approval or a
+   question: spoken approvals are not possible from the phone (approvals stay a tap and Face ID). Words
+   that sound like a yes are shown with a note that saying it approves nothing.
+3. A card number heard is removed from the words before they leave the computer.
+4. The phone fetches a spoken answer with the bearer header (expo-audio `headers`), never with the
+   token in the address. It is read only for a request made by voice, when the owner turned "Read
+   answers aloud" on.
+5. `PHONE_VOICE=voicebox` reads WAV only: an Android recording gets `422 not_heard`.

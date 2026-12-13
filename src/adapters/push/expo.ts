@@ -38,6 +38,7 @@ export function expoMessage(message: PushMessage): Record<string, unknown> {
 		body: message.body,
 		data: {
 			v: 1,
+			urgent: message.urgent,
 			...(message.link === undefined ? {} : { link: message.link }),
 		},
 		sound: "default",
