@@ -54,7 +54,7 @@ export const USAGE = `usage:
   pnpm connect google                       (Gmail, then Google Calendar)
   pnpm connect on | off <name>
   pnpm connect uses <name> <use,use>        (narrow or widen within what was granted; "none" turns it off)
-  pnpm connect label <gmail label name>     (the one label whose mail is read; default INBOX)
+  pnpm connect label <gmail label name>     (the one label whose mail is read; default: a label named "Gandalf"; none means nothing is read)
   pnpm connect calendars [<id,id>] [--visits <id>]   (list, or pick busy-time calendars and the visits calendar)
   pnpm connect sync [<name>]
   pnpm connect disconnect <name>            (revokes at the provider and deletes what was read)

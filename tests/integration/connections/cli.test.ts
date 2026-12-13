@@ -139,6 +139,11 @@ describe("pnpm connect", () => {
 	test("usage", async () => {
 		expect(await run(["frobnicate"])).toBe(2);
 		expect(err).toContain("pnpm connect status");
+		// Re-review N-5 (D-163): since F-6 the default is the "Gandalf" label, or nothing is read.
+		expect(err).not.toContain("default INBOX");
+		expect(err).toContain(
+			'default: a label named "Gandalf"; none means nothing is read',
+		);
 	});
 });
 

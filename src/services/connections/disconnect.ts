@@ -50,6 +50,27 @@ const LABEL: Record<ConnectionName, string> = {
 	quickbooks: "QuickBooks",
 };
 
+/**
+ * The other Google connection that keeps the shared permission alive while this one goes (re-review
+ * N-1, D-163): only one that is `connected` and whose saved sign-in reads back. A sibling that needs
+ * reconnecting, or whose grant file is gone or unreadable, keeps nothing alive, so this one revokes.
+ * Read under the Google-wide lock (see disconnectConnection).
+ */
+async function liveGoogleSibling(
+	deps: ServiceDeps,
+	kit: ConnectionsKit,
+	name: ConnectionName,
+): Promise<ConnectionName | undefined> {
+	if (vendorOf(name) !== "google") return undefined;
+	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
+	const row = await connectionRow(deps.db, other);
+	if (row === undefined || row.state !== "connected") return undefined;
+	return (await kit.vault.read(other)).ok ? other : undefined;
+}
+
+/** The vault lock that serializes both Google disconnects (re-review N-1); not a connection name. */
+const GOOGLE_LOCK = "google";
+
 export async function disconnectConnection(
 	deps: ServiceDeps,
 	kit: ConnectionsKit | undefined,
@@ -61,12 +82,16 @@ export async function disconnectConnection(
 	if (kit === undefined) return { ok: false, code: "no_kit" };
 	const auth = authOf(kit, name);
 	const client = auth.client();
-	const sibling = await googleSibling(deps, name);
+	let sibling: ConnectionName | undefined;
 	// Under the connection's lock (review F-5, D-161): a refresh under way finishes first, and one
 	// that starts after finds no grant and writes none.
-	const revoked = await kit.vault.exclusive(
-		name,
-		async (): Promise<Revoked> => {
+	const run = () =>
+		kit.vault.exclusive(name, async (): Promise<Revoked | "not_connected"> => {
+			// Looked at again inside the locks: another program may have disconnected it meanwhile.
+			const now = await connectionRow(deps.db, name);
+			if (now === undefined || now.state === "disconnected")
+				return "not_connected";
+			sibling = await liveGoogleSibling(deps, kit, name);
 			const read = await kit.vault.read(name);
 			let outcome: Revoked;
 			if (!read.ok) outcome = "no_grant";
@@ -89,8 +114,16 @@ export async function disconnectConnection(
 			}
 			await recordDisconnected(deps, name, outcome);
 			return outcome;
-		},
-	);
+		});
+	// Re-review N-1 (D-163): Gmail and Calendar share one Google permission, so their disconnects
+	// take one Google-wide lock around the sibling check, the revoke, the remove and the record.
+	// The second to go then sees the first one disconnected and revokes. Always taken before the
+	// connection's own lock, and nothing takes them the other way round, so they cannot deadlock.
+	const revoked =
+		vendorOf(name) === "google"
+			? await kit.vault.exclusive(GOOGLE_LOCK, run)
+			: await run();
+	if (revoked === "not_connected") return { ok: false, code: "not_connected" };
 	const where = WHERE[vendorOf(name)];
 	const note =
 		revoked === "revoked" || revoked === "already_gone"

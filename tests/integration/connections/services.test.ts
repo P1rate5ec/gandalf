@@ -553,6 +553,58 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 		);
 	});
 
+	// Re-review N-1 (2026-12-13, D-163): both Google disconnects at the same moment (the admin page
+	// and the phone) must still end Google's permission once, with the last one to go.
+	test("Gmail and Calendar disconnected at the same moment: exactly one of them revokes the Google permission", async () => {
+		await connectNow(deps, w, "calendar", ["busy_times"]);
+		await switchConnection(deps, "calendar", true);
+		const gmailGrant = await w.vault.read("gmail");
+		const calGrant = await w.vault.read("calendar");
+		if (!gmailGrant.ok || !calGrant.ok) throw new Error("no grants");
+		const [a, b] = await Promise.all([
+			disconnectConnection(deps, w.kit, "gmail"),
+			disconnectConnection(deps, w.kit, "calendar"),
+		]);
+		const outcomes = [a, b].map((o) => (o.ok ? o.revoked : o.code)).sort();
+		expect(outcomes).toEqual(["revoked", "shared_grant_kept"]);
+		expect(w.google.revoked).toHaveLength(1);
+		expect([
+			gmailGrant.grant.refresh_token,
+			calGrant.grant.refresh_token,
+		]).toContain(w.google.revoked[0]);
+		expect((await w.vault.read("gmail")).ok).toBe(false);
+		expect((await w.vault.read("calendar")).ok).toBe(false);
+		expect(await connectionRow(deps.db, "gmail")).toMatchObject({
+			state: "disconnected",
+		});
+		expect(await connectionRow(deps.db, "calendar")).toMatchObject({
+			state: "disconnected",
+		});
+	});
+
+	test("a sibling that needs reconnecting does not keep the Google permission: this one revokes", async () => {
+		await connectNow(deps, w, "calendar", ["busy_times"]);
+		await deps.db
+			.update(connectionsTable)
+			.set({ state: "needs_reconnect", switchedOn: false })
+			.where(eq(connectionsTable.name, "calendar"));
+		const gmailGrant = await w.vault.read("gmail");
+		if (!gmailGrant.ok) throw new Error("no grant");
+		const out = await disconnectConnection(deps, w.kit, "gmail");
+		expect(out).toMatchObject({ ok: true, revoked: "revoked" });
+		expect(w.google.revoked).toEqual([gmailGrant.grant.refresh_token]);
+	});
+
+	test("a connected sibling whose saved sign-in is gone does not keep the Google permission either", async () => {
+		await connectNow(deps, w, "calendar", ["busy_times"]);
+		await w.vault.remove("calendar");
+		const gmailGrant = await w.vault.read("gmail");
+		if (!gmailGrant.ok) throw new Error("no grant");
+		const out = await disconnectConnection(deps, w.kit, "gmail");
+		expect(out).toMatchObject({ ok: true, revoked: "revoked" });
+		expect(w.google.revoked).toEqual([gmailGrant.grant.refresh_token]);
+	});
+
 	test("two programs that find the token expired at once refresh it once", async () => {
 		const before = await w.vault.read("gmail");
 		if (!before.ok) throw new Error("no grant");
