@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNotNull } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { contacts, followUpQueue, inboundMessages } from "../../db/schema.js";
 import {
 	STARTER_TEMPLATES,
@@ -212,7 +212,6 @@ export async function replyByText(
 			and(
 				eq(inboundMessages.contactId, person.id),
 				eq(inboundMessages.channel, "sms"),
-				isNotNull(inboundMessages.fromNormal),
 			),
 		)
 		.orderBy(desc(inboundMessages.receivedAt))

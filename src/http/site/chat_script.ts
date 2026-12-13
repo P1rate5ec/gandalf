@@ -138,6 +138,23 @@ export const CHAT_JS = `"use strict";
       field.focus();
     }
   };
+  // D-165: while a chat is open, ask every 5 s whether someone from the team wrote in it.
+  let polling = false;
+  const poll = async () => {
+    if (polling || busy || !state.token || state.ended || state.lines.every(([who]) => who !== "you")) return;
+    polling = true;
+    try {
+      const { ok, data } = await call("/chat/updates", { token: state.token });
+      if (!ok || busy) return;
+      for (const line of data.replies || []) say("them", line);
+      if (data.turn_id) state.reply = data.turn_id;
+      if (data.ended) say("note", "The chat has ended. Write again to start a new one.");
+      keep();
+    } catch { /* asked again in 5 s */ } finally {
+      polling = false;
+    }
+  };
+  setInterval(poll, 5000);
   const hide = () => {
     box.hidden = true;
     opener.hidden = false;
