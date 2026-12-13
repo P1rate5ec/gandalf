@@ -416,11 +416,19 @@ export async function recordDisconnected(
 	});
 }
 
-/** Retention (D-157): decided drafts after 30 days, invoices not seen for 30 days. */
+/** How long a decided draft or an invoice no longer seen is kept (D-157). */
+export const CONNECTION_RECORD_DAYS = 30;
+
+/**
+ * Retention (D-157): decided drafts after 30 days, invoices not seen for 30 days. Run after every
+ * read, and by `pnpm retention:purge` (review F-7, D-161) so they go even when nothing is reading.
+ */
 export async function purgeOldConnectionRecords(
-	deps: ServiceDeps,
+	deps: Pick<ServiceDeps, "db" | "clock">,
 ): Promise<{ drafts: number; invoices: number }> {
-	const cutoff = new Date(deps.clock.now().getTime() - 30 * 86_400_000);
+	const cutoff = new Date(
+		deps.clock.now().getTime() - CONNECTION_RECORD_DAYS * 86_400_000,
+	);
 	const drafts = await deps.db
 		.delete(connectionDrafts)
 		.where(

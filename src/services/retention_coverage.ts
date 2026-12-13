@@ -107,7 +107,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"supplier_records.said",
 	"deliveries.items",
 	"job_photos.caption",
-	// The owner's connections (D-157): deleted on disconnect, and by age (services/connections/records.ts).
+	// The owner's connections (D-157): deleted on disconnect, on erasure (retention_connections.ts) and by
+	// age, after every read and by `pnpm retention:purge` (review F-7, D-161).
 	"connection_invoices.customer_name",
 	"connection_invoices.customer_email",
 	"connection_drafts.title",

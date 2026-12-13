@@ -33,6 +33,8 @@ import {
 	connectionViews,
 	quickBooksInvoices,
 } from "../../../src/services/connections/views.js";
+import { deleteContactData } from "../../../src/services/retention.js";
+import { purgeExpiredPersonalData } from "../../../src/services/retention_age.js";
 import {
 	createTestDeps,
 	SCHEDULING_CONFIG,
@@ -945,5 +947,125 @@ describe("QuickBooks: open invoices beside Money; overdue reminders for a yes", 
 		// Intuit rotates refresh tokens: the newest is kept.
 		const grant = await w.vault.read("quickbooks");
 		expect(grant.ok && w.intuit.live.has(grant.grant.refresh_token)).toBe(true);
+	});
+});
+
+// Review F-7 (2026-12-13, D-161): an erased contact's address and words leave the connection
+// tables too, and the age purge clears them even when no connection is reading.
+describe("retention of what the connections read", () => {
+	beforeEach(() => {
+		w.quickbooks.invoices = [
+			{
+				id: "140",
+				number: "2001",
+				customer_name: "Jane Doe",
+				customer_email: "jane@example.test",
+				txn_on: "2029-11-01",
+				due_on: "2029-12-01",
+				total: 500,
+				balance: 500,
+				currency: "CAD",
+			},
+			{
+				id: "141",
+				number: "2002",
+				customer_name: "Kim Other",
+				customer_email: "kim@example.test",
+				txn_on: "2029-11-01",
+				due_on: "2029-12-01",
+				total: 700,
+				balance: 700,
+				currency: "CAD",
+			},
+		];
+	});
+
+	test("erasing a contact deletes their waiting replies, reminders, visits and invoices, and nobody else's", async () => {
+		await connectNow(deps, w, "gmail", ["read_inquiries", "draft_replies"]);
+		await switchConnection(deps, "gmail", true);
+		await connectNow(deps, w, "quickbooks", [
+			"read_invoices",
+			"draft_reminders",
+		]);
+		await switchConnection(deps, "quickbooks", true);
+		w.gmail.add(GANDALF, inquiry("r1", "Jane Doe <jane@example.test>", "deck"));
+		w.gmail.add(
+			GANDALF,
+			inquiry("r2", "Kim Other <kim@example.test>", "fence"),
+		);
+		await syncConnection(deps, w.kit, "gmail");
+		await syncConnection(deps, w.kit, "quickbooks");
+		const [jane] = await deps.db
+			.select({ id: contacts.id })
+			.from(contacts)
+			.where(eq(contacts.email, "jane@example.test"));
+		if (jane === undefined) throw new Error("no contact");
+		// A visit for her, waiting for the calendar.
+		const starts = new Date(START.getTime() + 2 * 86_400_000);
+		await deps.db.insert(appointments).values({
+			id: "00000000-0000-4000-8000-0000000000e1",
+			contactId: jane.id,
+			resourceId: "estimator",
+			startsAt: starts,
+			endsAt: new Date(starts.getTime() + 3_600_000),
+			purpose: "Deck",
+		});
+		await connectNow(deps, w, "calendar", ["write_visits"]);
+		await switchConnection(deps, "calendar", true);
+		await syncConnection(deps, w.kit, "calendar");
+		const all = await deps.db.select().from(connectionDrafts);
+		expect(all.map((d) => d.kind).sort()).toEqual([
+			"calendar_visit",
+			"gmail_reply",
+			"gmail_reply",
+			"invoice_reminder",
+			"invoice_reminder",
+		]);
+		expect(await deps.db.select().from(connectionInvoices)).toHaveLength(2);
+		const done = await deleteContactData(deps, jane.id, "owner");
+		expect(done.ok).toBe(true);
+		const left = await deps.db.select().from(connectionDrafts);
+		expect(left.map((d) => d.kind).sort()).toEqual([
+			"gmail_reply",
+			"invoice_reminder",
+		]);
+		expect(JSON.stringify(left)).not.toContain("jane@example.test");
+		expect(JSON.stringify(left)).not.toContain("Jane");
+		const invoices = await deps.db.select().from(connectionInvoices);
+		expect(invoices.map((i) => i.customerEmail)).toEqual(["kim@example.test"]);
+	});
+
+	test("the retention purge deletes decided drafts and unseen invoices after 30 days, with no connection reading", async () => {
+		await connectNow(deps, w, "quickbooks", [
+			"read_invoices",
+			"draft_reminders",
+		]);
+		await switchConnection(deps, "quickbooks", true);
+		await syncConnection(deps, w.kit, "quickbooks");
+		const [one] = await waitingDrafts(deps);
+		if (one === undefined) throw new Error("no draft");
+		await decideDraft(deps, w.kit, {
+			id: one.id,
+			answer: "decline",
+			shown_sha256: one.payload_sha256,
+		});
+		await switchConnection(deps, "quickbooks", false);
+		// Switched off, the invoices were forgotten already; put one back as if read long ago.
+		await deps.db.insert(connectionInvoices).values({
+			id: "00000000-0000-4000-8000-0000000000e2",
+			externalId: "old-1",
+			customerName: "Old Person",
+			customerEmail: "old@example.test",
+			totalMinor: 100,
+			balanceMinor: 100,
+			currency: "CAD",
+			seenAt: START,
+		});
+		const later = new Date(START.getTime() + 31 * 86_400_000);
+		deps.clock.set(later);
+		await purgeExpiredPersonalData(deps, later);
+		expect(await deps.db.select().from(connectionInvoices)).toEqual([]);
+		const drafts = await deps.db.select().from(connectionDrafts);
+		expect(drafts.filter((d) => d.state !== "waiting")).toEqual([]);
 	});
 });

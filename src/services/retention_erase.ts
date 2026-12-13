@@ -16,6 +16,7 @@ import {
 import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import type { Tx } from "./deps.js";
+import { eraseConnections } from "./retention_connections.js";
 import { eraseDeliveries } from "./retention_deliveries.js";
 import { eraseFollowUps } from "./retention_follow_ups.js";
 import {
@@ -115,6 +116,8 @@ export async function eraseLocked(
 	await eraseResale(tx, contact, now, before);
 	await eraseOwnerDay(tx, contact, callIds, before);
 	await eraseOffice(tx, contact, now, before);
+	// Review F-7 (D-161): what the connections read and drafted about them, before the address goes.
+	await eraseConnections(tx, contact, before);
 	await tx
 		.update(contacts)
 		.set({
