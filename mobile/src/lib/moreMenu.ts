@@ -13,6 +13,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 	{
 		title: "People",
 		places: [
+			{ key: "live", title: "Live now", detail: "Calls and chats in progress: read along, step in", icon: "radio-outline", href: "/live", needs: 2 },
 			{ key: "calls", title: "Calls", detail: "Every call, with what was said and the call note", icon: "call-outline", href: "/calls", needs: 2 },
 			{ key: "contacts", title: "Contacts", detail: "Find anyone, edit names and notes, message them", icon: "people-outline", href: "/contacts", needs: 2 },
 			{ key: "leads", title: "Leads", detail: "People who asked for work or a product", icon: "person-add-outline", href: "/leads", needs: 2 },
@@ -51,6 +52,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 			{ key: "style", title: "Your writing style", detail: "Drafts to customers that sound like you", icon: "create-outline", href: "/style", needs: 2 },
 			{ key: "routines", title: "Routines", detail: "Say it once, like every Monday at 8; it's done on schedule", icon: "alarm-outline", href: "/routines", needs: 2 },
 			{ key: "connections", title: "Connections", detail: "Gmail, Calendar, QuickBooks: on, off, what each may see", icon: "link-outline", href: "/connections", needs: 2 },
+			{ key: "text-back", title: "Missed-call text-back", detail: "A text when a call is missed: words, on, off, ask first", icon: "chatbubble-ellipses-outline", href: "/text-back", needs: 2 },
 			{ key: "automations", title: "Automations", detail: "Follow-ups Gandalf runs for you: on, off, try", icon: "repeat-outline", href: "/automations", needs: 1 },
 			{ key: "settings", title: "Settings", detail: "Your computer, simulation, unpair", icon: "settings-outline", href: "/settings", needs: 1 },
 		],

@@ -62,6 +62,7 @@ export const PLACES: readonly Place[] = [
 		label: "Inbox",
 		icon: "inbox",
 		tabs: [
+			tab("/live", "Live now", "Calls and chats in progress"),
 			tab("/calls", "Calls", "Every call, newest first"),
 			tab("/contacts", "Contacts", "The people on file"),
 			tab(

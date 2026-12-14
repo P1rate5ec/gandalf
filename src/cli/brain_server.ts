@@ -14,6 +14,7 @@ import {
 	CaptureWork,
 	releaseAfterLastWrite,
 } from "../http/brain/spool_lock_release.js";
+import { liveRequestsOf } from "../services/live_requests.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { takeBrainSpoolLock } from "./brain_spool_lock.js";
 import { loadEmergencyLexicon } from "./emergency_lexicon.js";
@@ -94,13 +95,16 @@ async function serve(
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildBrainApp> | undefined;
 	try {
+		const services = {
+			db: handle.db,
+			clock: new SystemClock(),
+			ids: new RandomIdGenerator(),
+			config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+		};
 		const started = buildBrainApp({
-			services: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-			},
+			services,
+			// D-165: the owner's requests into live calls, read from the database at each turn.
+			live_requests: liveRequestsOf(services),
 			llm: live.client,
 			registry: createPublicToolRegistry(),
 			lexicon: loadEmergencyLexicon(),

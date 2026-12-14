@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
 	followUpQueue,
 	invoices,
+	messageTemplates,
 	offerPolicies,
 	sendApprovals,
 } from "../../db/schema.js";
@@ -120,6 +121,26 @@ function issuedInvoice(tx: Tx, id: string): Promise<{ id: string }[]> {
 		);
 }
 
+/** D-165: a missed-call text-back the owner approves each of stands on its approved wording. */
+const MISSED_CALL_TRIGGER = "missed_call";
+
+function approvedTemplateOf(
+	tx: Tx,
+	trigger_id: string,
+	channel: string,
+): Promise<{ id: string }[]> {
+	return tx
+		.select({ id: messageTemplates.id })
+		.from(messageTemplates)
+		.where(
+			and(
+				eq(messageTemplates.triggerId, trigger_id),
+				eq(messageTemplates.channel, channel),
+				eq(messageTemplates.status, "approved"),
+			),
+		);
+}
+
 async function answer(
 	deps: ServiceDeps,
 	input: { queue_id: string; payload_sha256?: string },
@@ -152,23 +173,27 @@ async function answer(
 		const [policy] =
 			row.triggerId === INVOICE_TRIGGER
 				? await issuedInvoice(tx, row.subjectId)
-				: kind === undefined
-					? []
-					: await tx
-							.select({ id: offerPolicies.id })
-							.from(offerPolicies)
-							.where(
-								and(
-									eq(offerPolicies.kind, kind),
-									eq(offerPolicies.status, "active"),
-								),
-							);
+				: row.triggerId === MISSED_CALL_TRIGGER
+					? await approvedTemplateOf(tx, row.triggerId, row.channel)
+					: kind === undefined
+						? []
+						: await tx
+								.select({ id: offerPolicies.id })
+								.from(offerPolicies)
+								.where(
+									and(
+										eq(offerPolicies.kind, kind),
+										eq(offerPolicies.status, "active"),
+									),
+								);
 		if (policy === undefined && state === "approved")
 			return refuse(
 				"not_allowed",
 				row.triggerId === INVOICE_TRIGGER
 					? "The invoice is no longer owed."
-					: "No offer policy is active.",
+					: row.triggerId === MISSED_CALL_TRIGGER
+						? "No text-back wording is approved."
+						: "No offer policy is active.",
 			);
 		if (policy !== undefined)
 			await tx.insert(sendApprovals).values({

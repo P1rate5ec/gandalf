@@ -1467,3 +1467,29 @@ still his to check.
   `src/domain/onboarding/practice_questions.ts` unchanged. Phone contract section "onboard"; mobile More >
   Setup, Import from website, Practice call; desktop Home > Setup and a Home line until complete.
   Limits FL-250 to FL-259.
+- **D-165 Live calls: the owner's word into a call through a queue the brain reads; missed-call text-back by
+  approval; reply by text (lane livecalls, 2026-12-13).** Competitor parity (live call feed and take-over,
+  missed-call text-back, two-way texting). The owner watches calls and chats in progress on the phone
+  (`GET /live`, `GET /live/:id?after=`) and on the computer's page Live now (`/live`, Inbox), with the words so
+  far (card numbers masked) and what the caller seems to want, read by code from what the call stored, never
+  by a model. His word is a typed row in `live_call_requests` (migration 0026: `say` with at most 300
+  characters, `wrap_up`, `take_over`, `hand_back`; one `wrap_up` per call), written by
+  `src/services/office/live_feed.ts` (an owner folder; the phone API and the inspection pages import it, no
+  public code does) after the spoken-claims guard with an empty ledger. The brain reads pending rows through
+  `src/services/live_requests.ts` (shared, imports nothing of the owner's) at the call's next turn
+  (`src/receptionist/owner_requests.ts`, after the emergency check), checks a line again with the call's own
+  ledger (`src/domain/safety/owner_line.ts`), speaks it as "a message from the team", and records the outcome
+  in `live_call_request_outcomes`, the one new table the public role may write; `live_call_requests` is
+  read-only to it. "I'll call them back now" makes a callback task for the owner and the receptionist wraps up
+  politely and ends the call; a web chat can be taken over (the model stays quiet; the visitor's page polls
+  `/chat/updates`, which asks the brain's new `POST /v1/text/updates`) and handed back. Missed-call
+  text-back is function 1 of the follow-up engine with a new setting `missed_call_text_back_sending`
+  (`owner_approves_each`, the default, or `automatic`): waiting means a per-send approval standing on the
+  approved template's id, so changed words void a waiting yes; a caller who never spoke is texted even when a
+  recovered-call callback task exists, a caller who spoke and left a lead or task is not. The phone sets the
+  switch, the mode and the words (`/text-back`; saving the words approves them). A reply by text from a
+  thread (`POST /inbox/:contact_id/reply`) drafts into the outbox in reply to the contact's last text, refused
+  after STOP and when STOP can't be read (fail closed), and waits in Approve like any message. Rejected: the
+  owner world calling the brain over HTTP (a second credential and a path from owner code into the public
+  process), and server-sent events (polling is enough at this scale and needs no long-lived connections).
+  Limits FL-260 to FL-269.

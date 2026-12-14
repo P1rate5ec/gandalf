@@ -99,6 +99,8 @@ export const PUBLIC_WRITE_TABLES = [
 	"job_sites",
 	"lead_photos",
 	"leads",
+	// What became of the owner's word into a live call (D-165); the requests stay read-only here.
+	"live_call_request_outcomes",
 	"message_opt_outs",
 	"negotiation_events",
 	"outbound_messages",

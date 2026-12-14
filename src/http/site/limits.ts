@@ -20,6 +20,8 @@ export const SITE_LIMITS = {
 	visit_number: { max: 6, window_ms: 24 * HOUR, total: 60 },
 	chat_message: { max: 40, window_ms: 10 * MINUTE, total: 600 },
 	chat_open: { max: 12, window_ms: HOUR, total: 300 },
+	/** D-165: the page asks every 5 s whether someone from the team wrote; 10 minutes of it. */
+	chat_update: { max: 150, window_ms: 10 * MINUTE, total: 6000 },
 } as const;
 export type SiteLimit = keyof typeof SITE_LIMITS;
 export type SiteLimits = Readonly<

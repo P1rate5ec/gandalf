@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { isApiError } from "../api/client";
 import type { Approval, ThreadItem } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
@@ -100,6 +101,8 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 	const [asking, setAsking] = useState<{ item: ThreadItem; approval: Approval; answer: "approve" | "decline" } | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
+	const [reply, setReply] = useState("");
+	const [replying, setReplying] = useState(false);
 	const approvalOf = (item: ThreadItem) => r.data?.waiting.find((a) => a.id === `message:${item.id}`);
 
 	const answer = async (item: ThreadItem, a: Approval, ans: "approve" | "decline") => {
@@ -142,6 +145,25 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 			void r.refresh();
 		}
 	};
+	/** A text reply to their last text: a draft that waits for the owner's yes, like any message. */
+	const sendReply = async () => {
+		const body = reply.trim();
+		if (!body) return;
+		setReplying(true);
+		setNotice(null);
+		try {
+			await api.replyInThread(id, body);
+			setReply("");
+			setNotice({ text: "Reply drafted. Send it from here or from Approve; nothing goes out until you do.", tone: "good" });
+			void r.refresh();
+			void live.refreshApprovals();
+		} catch (e) {
+			setNotice({ text: isApiError(e) && e.kind === "server" && e.message && e.status !== 404 ? e.message : refusalWords(e), tone: "danger" });
+		} finally {
+			setReplying(false);
+		}
+	};
+	const theyTexted = !!r.data?.items.some((it) => it.direction === "in" && it.channel === "sms");
 	const title = r.data ? displayName(r.data.contact.name, r.data.contact.phone) : "Conversation";
 	const phone = r.data?.contact.phone ?? null;
 	const tel = phone ? telUrl(phone) : null;
@@ -241,6 +263,12 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 							})
 						)}
 					</View>
+					{theyTexted && r.data.contact.phone ? (
+						<View style={{ paddingHorizontal: space.l, paddingTop: space.l, gap: space.s }} testID="thread-reply">
+							<Field label="Reply by text" value={reply} onChangeText={setReply} multiline maxLength={1000} testID="thread-reply-words" />
+							<Button label="Draft the reply" icon="chatbubble-outline" onPress={() => void sendReply()} disabled={!reply.trim()} busy={replying} testID="thread-reply-send" />
+						</View>
+					) : null}
 					<View style={{ padding: space.l }}>
 						<Button label="Write a message" kind="secondary" icon="create-outline" onPress={() => setComposing(true)} testID="thread-compose" />
 					</View>

@@ -144,9 +144,13 @@ export function candidateOf(
 		latest_at: d.latest_at === null ? null : iso(d.latest_at),
 		message: messageOf(ctx, d, to),
 		offer_policy:
-			d.offer === null
-				? null
-				: { version_id: d.offer.version_id, active: true },
+			d.offer !== null
+				? { version_id: d.offer.version_id, active: true }
+				: d.approval !== null
+					? { version_id: d.approval.version_id, active: true }
+					: null,
+		// D-165: the owner approves each send of this draft himself.
+		owner_approval: d.approval === null ? null : "each_send",
 		run_approval:
 			d.run === null || !d.run.approved
 				? null

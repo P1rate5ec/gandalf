@@ -107,6 +107,43 @@ export class TextConversations {
 		return run;
 	}
 
+	/**
+	 * D-165: the owner's open requests for a live conversation, carried out now (a web chat polls
+	 * for them). A conversation that is not live, or whose turn is running, answers nothing; a
+	 * conversation is never started by this.
+	 */
+	updates(
+		channel: "web_chat",
+		conversation_id: string,
+	): Promise<{ turn_id: string | null; replies: string[]; ended: boolean }> {
+		const nothing = { turn_id: null, replies: [], ended: false };
+		const conversation = this.byKey.get(`${channel}\u0000${conversation_id}`);
+		if (conversation === undefined) return Promise.resolve(nothing);
+		const run = conversation.tail.then(async () => {
+			const session = conversation.session;
+			if (session === undefined || !this.isLive(conversation)) return nothing;
+			const calls = this.deps.calls();
+			const events = calls.ownerTurn(session.call_id);
+			if (events === undefined) return nothing;
+			const actions: CallAction[] = [];
+			const replies = await this.collect(session, events, actions);
+			const ended = actions.some(
+				(a) => a.kind === "hangup" || a.kind === "voicemail",
+			);
+			if (ended) {
+				conversation.session = undefined;
+				await calls.end(session.call_id, "assistant_hangup");
+			}
+			return {
+				turn_id: replies.length > 0 ? session.last_turn : null,
+				replies,
+				ended,
+			};
+		});
+		conversation.tail = run.catch(() => undefined);
+		return run;
+	}
+
 	private conversationOf(message: TextMessage): Conversation {
 		const key = `${message.channel}\u0000${message.conversation_id}`;
 		const known = this.byKey.get(key);

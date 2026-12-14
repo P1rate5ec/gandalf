@@ -727,6 +727,51 @@ type PracticeCall = {
   lines: { who: "caller" | "receptionist"; text: string }[];   // in order; the app shows them one by one
   wrong: number; note: string;                                  // note: "Practice only: ... Nothing reached a phone line or a customer ..."
 };
+## livecalls (2026-12-13, lane livecalls, D-165)
+
+The live call feed and the owner's word into a call or chat, missed-call text-back, and a reply by text from a
+thread. Served on the same base as v2 (`/healthz` still answers `versions: [1, 2]`); a computer from before this
+section answers `404 not_found` on every route below, and the app says so. Code:
+`src/owner/phone_api/routes_livecalls.ts` (the feed is `src/services/office/live_feed.ts`, text-back
+`src/services/owner/text_back.ts`).
+
+The owner's word never reaches a call directly. Each act is a row in `live_call_requests`; the receptionist reads
+it at the call's next turn (a voice call: when the caller next stops talking, or after the silence prompt; a web
+chat: at the visitor's next message, or the chat page's poll every 5 seconds), checks a line again with its own
+spoken-claims guard, and records the outcome. So every act answers `state: "waiting"`, and the call's view says
+later whether it was `said`, `refused` (with `reason`) or `not_reached` (the call ended first). Nothing here is
+a real call or text while the computer is in simulation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /live` | | `{ "calls": LiveCall[] }`: calls and chats in progress, newest first (a call with no new turn for 15 minutes, or older than 2 hours, is not listed) |
+| `GET /live/:id?after=<seq>` | | `LiveCallView` with only the turns after `after` (default 0); `400 bad_request`, `404 not_found` |
+| `POST /live/:id/callback` | | `{ "request_id", "task_id", "state": "waiting" }`: a callback task "You said you'd call them back now", and the receptionist tells them someone will call shortly, says goodbye and ends the call; `409 not_live`, `409 no_number`, `409 already_asked` |
+| `POST /live/:id/say` | `{ "text": string }` | `{ "request_id", "state": "waiting" }`; `400 bad_request`; `422 bad_words` with `reason` (`empty`, `too_long` (over 300), `bad_characters`, `holds_card`, `unconfirmed_figure`); `409 not_live` |
+| `POST /live/:id/take-over` | | web chat only: the receptionist says someone from the team has joined and stops answering; the owner's lines (`/say`) go to the chat; `409 not_chat`, `409 already_asked`, `409 not_live` |
+| `POST /live/:id/hand-back` | | web chat only: the receptionist answers again; `409 not_held`, `409 not_chat`, `409 not_live` |
+| `GET /text-back` | | `TextBack` |
+| `POST /text-back` | `{ "on"?: boolean, "sending"?: "owner_approves_each" \| "automatic" }` (at least one) | `TextBack`; `400 bad_request` |
+| `POST /text-back/words` | `{ "body": string }` (1 to 1000) | `TextBack` (saving is the owner's approval of these words); `422 bad_words` with `problems` and `message` (must name `{{business_name}}` and `STOP`, no card number); `409 not_saved` |
+| `POST /inbox/:contact_id/reply` | `{ "body": string }` (1 to 1000) | `{ "approval_id": "message:<id>", "state": "awaiting_approval", "body", "in_reply_to" }`: a text draft to the contact's number in reply to their last text, waiting in Approve like any message; `404 not_found`, `409 nothing_to_reply_to` (they never texted), `409 opted_out` (they replied STOP), `422 no_address`, `422 bad_words`, `503 opt_out_unknown` (nothing drafted) |
+
+Every refusal carries `error` and a plain `message` to show as it is.
+
+```ts
+type LiveCall = { id: string; channel: "call" | "web_chat" | "sms"; started_at: string; last_at: string;
+  from: string | null; contact_id: string | null; contact: string | null; urgent: boolean; simulated: boolean;
+  intent: string /* one line read by code from what the call stored: never a model's guess */;
+  taken_over: boolean /* the receptionist has put the owner in this web chat */ };
+type LiveCallView = LiveCall & { live: boolean; ended_at: string | null; intent_lines: string[];
+  turns: { seq: number; role: "caller" | "assistant"; text: string; at: string }[]; // card numbers masked
+  last_seq: number /* poll again with ?after=last_seq */;
+  requests: { id: string; kind: "say" | "wrap_up" | "take_over" | "hand_back"; text: string | null; at: string;
+    state: "waiting" | "said" | "refused" | "not_reached"; reason: string | null; reason_words: string | null }[];
+  can: { callback: boolean; say: boolean; take_over: boolean; hand_back: boolean } };
+type TextBack = { on: boolean; sending: "owner_approves_each" | "automatic";
+  words: { body: string; version: number } | null; starter: string /* suggested words, never sent unsaved */;
+  wait_minutes: number | null; quiet_hours: { start: "HH:MM"; end: "HH:MM" } | null;
+  waiting: number /* text-backs waiting for the owner's yes */; blockers: { code: string; words: string }[] };
 ```
 
 Rules:
@@ -749,3 +794,11 @@ Rules:
   assistant or the unanswered page); a newer import's fact replaces the older import's open fact at the same path.
 - A practice call is a scripted simulation in a child process with no database and no secrets, reading the
   business file as it is on disk now (so a fact just accepted is heard at once); no real model, no carrier.
+- The phone polls: `GET /live` every few seconds while that screen is open, `GET /live/:id?after=` every 2
+  seconds while a live call is open, and stops when `live` is false. There is no server push for a live call.
+- The phone asks Face ID before the owner's first act into a call (the computer does not enforce it).
+- A line is text only, at most 300 characters, and never a price or figure the call has not confirmed: send
+  that in a quote. The computer checks it, and the receptionist checks it again before saying it.
+- Text-back is off until the owner turns it on, and each text waits for his yes unless `sending` is
+  `automatic`. Either way the follow-up engine keeps quiet hours, STOP and consent, sends at most one text per
+  missed call, never for an urgent call, and does not text a caller who spoke and left a lead or callback. A text is `sent` only when the carrier says so.

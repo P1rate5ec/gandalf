@@ -17,6 +17,7 @@ import { loadEnv } from "../config/env.js";
 import { buildBrainApp } from "../http/brain/app.js";
 import { buildSystemPrompt } from "../receptionist/prompt.js";
 import { listProductRows } from "../services/inspection.js";
+import { liveRequestsOf } from "../services/live_requests.js";
 import { fixtureSchema } from "../simulator/fixture_schema.js";
 import { seedFixture } from "../simulator/seed.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
@@ -154,6 +155,8 @@ async function main(): Promise<void> {
 			);
 		const started = buildBrainApp({
 			services,
+			// D-165: the owner can watch and take over the test phone's call from his phone.
+			live_requests: liveRequestsOf(services),
 			llm: live.client,
 			registry,
 			lexicon: loadEmergencyLexicon(),

@@ -39,6 +39,7 @@ import {
 	handOffOtherLanguage,
 	takeOtherLanguageNumber,
 } from "./other_language.js";
+import { ownerRequestsTurn } from "./owner_requests.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
@@ -80,6 +81,13 @@ async function* speech(
 		await recordEmergency(core, matched);
 		yield* core.speakCode(turn, [emergencyFollowUp(core)]);
 		core.history.addEvent(EVENTS.emergency_delivered);
+		return;
+	}
+	// D-165: the owner's word comes after the emergency screen and before anything else.
+	if ((yield* ownerRequestsTurn(core, turn)) === "ended") return;
+	if (core.ownerHolds) {
+		// A person from the team answers this chat: the words are kept, the model says nothing.
+		core.history.addCaller(text);
 		return;
 	}
 	if (yield* handleBackchannel(core, turn, text)) return;
@@ -197,6 +205,10 @@ async function* silence(
 		yield* handleFallbackInput(core, turn, { kind: "silence" });
 		return;
 	}
+	// D-165: a quiet line is a moment to pass on the owner's word; it answers the silence.
+	const said = turn.texts.length;
+	if ((yield* ownerRequestsTurn(core, turn)) === "ended") return;
+	if (core.ownerHolds || turn.texts.length > said) return;
 	core.silenceCount++;
 	const allowed = core.services.config.limits.silence_reprompts;
 	if (core.silenceCount <= allowed) {

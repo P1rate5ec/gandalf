@@ -35,6 +35,7 @@ import { buildGreeting } from "./greeting.js";
 import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
 import { callbackIfCaptured } from "./model_turn.js";
+import { ownerRequestsTurn } from "./owner_requests.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
 import { startSpendCapAlerts } from "./spend_cap_alert.js";
@@ -134,6 +135,13 @@ class ReceptionistSession implements CallSession {
 		return quietAfterEnd(
 			this.core,
 			this.runTurn((turn) => this.transferResult(turn, result), signal),
+		);
+	}
+
+	ownerTurn(signal?: AbortSignal): AsyncIterable<OutputEvent> {
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.owner(turn), signal),
 		);
 	}
 
@@ -400,6 +408,12 @@ class ReceptionistSession implements CallSession {
 			if (!turn.interrupted) await this.disclosed();
 		}
 		yield* handleCallerInput(core, turn, input);
+	}
+
+	/** D-165: only the owner's requests; nothing before the greeting or after the end. */
+	private async *owner(turn: TurnState): AsyncGenerator<OutputEvent> {
+		if (!this.core.greeted || this.ending !== undefined) return;
+		yield* ownerRequestsTurn(this.core, turn);
 	}
 
 	private async disclosed(): Promise<void> {

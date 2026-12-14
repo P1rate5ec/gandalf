@@ -6,6 +6,7 @@ import type { IoTimer } from "../../receptionist/io_bound.js";
 import type { OwnerAlerts } from "../../receptionist/owner_alerts.js";
 import type { OutputEvent } from "../../receptionist/types.js";
 import type { ServiceDeps } from "../../services/deps.js";
+import type { LiveRequestsPort } from "../../services/live_requests.js";
 import type { ToolRegistry } from "../../tools/registry.js";
 import type { CaptureWork } from "./capture_work.js";
 import type { DroppedReportCode } from "./embedded_report.js";
@@ -47,6 +48,8 @@ export interface LiveCallsDeps {
 	owner_alerts?: OwnerAlerts;
 	/** SB-1 r2 C1: the capture work the app's lock release waits for; default one of its own. */
 	capture_work?: CaptureWork | undefined;
+	/** D-165: the owner's requests into live calls (src/services/live_requests.ts); absent: none. */
+	live_requests?: LiveRequestsPort | undefined;
 }
 
 export interface StartParams {

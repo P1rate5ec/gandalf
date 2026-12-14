@@ -48,6 +48,8 @@ const OLD = [
 	"/connections",
 	// D-164 (2026-12-13): setup, under Home.
 	"/setup",
+	// D-165 (2026-12-13): calls and chats in progress, under Inbox.
+	"/live",
 ];
 
 describe("places (UI-02)", () => {

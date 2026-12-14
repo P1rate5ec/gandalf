@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm";
 import {
 	calls,
+	callTurns,
 	contacts,
 	followUpQueue,
 	inboundMessages,
@@ -21,7 +22,7 @@ import {
 } from "../../db/schema.js";
 import { wordsForInstant } from "../../domain/automations/run/local_days.js";
 import type { LinkKind } from "../website/booking_links.js";
-import type { FollowUpContext } from "./context.js";
+import { type FollowUpContext, templateFor } from "./context.js";
 import {
 	type Builder,
 	DAY_MS,
@@ -88,11 +89,36 @@ export const missedCall: Builder = {
 				.from(leads)
 				.where(inArray(leads.callId, ids));
 			const withTask = await db
-				.select({ id: tasks.callId })
+				.select({ id: tasks.callId, kind: tasks.kind, title: tasks.title })
 				.from(tasks)
 				.where(inArray(tasks.callId, ids));
-			for (const row of [...withLead, ...withTask]) handled.add(row.id);
+			const spoke = new Set(
+				(
+					await db
+						.select({ id: callTurns.callId })
+						.from(callTurns)
+						.where(
+							and(
+								inArray(callTurns.callId, ids),
+								eq(callTurns.role, "caller"),
+								eq(callTurns.kind, "speech"),
+							),
+						)
+				).map((row) => row.id),
+			);
+			for (const row of withLead) handled.add(row.id);
+			/*
+			 * D-165: a call that never heard the caller speak (they hung up first, or the line
+			 * missed it) is texted even though code made it a "recovered call" callback task from
+			 * nothing; any other task, or a call where the caller spoke, counts as handled.
+			 */
+			for (const row of withTask)
+				if (spoke.has(row.id ?? "") || !isRecoveredCallback(row))
+					handled.add(row.id);
 		}
+		// D-165: the owner approves each text-back himself unless he chose "automatic".
+		const eachSend = ctx.settings.missed_call_text_back_sending !== "automatic";
+		const approvedTemplate = templateFor(ctx, "missed_call", "sms");
 		const people = await recipientsOf(
 			ctx,
 			rows.map((row) => row.contactId),
@@ -132,11 +158,20 @@ export const missedCall: Builder = {
 						[!unanswered, "call_was_answered"],
 						[handled.has(row.id), "call_has_a_lead_or_task"],
 					),
+					approval: eachSend
+						? { version_id: approvedTemplate?.id ?? "no_template" }
+						: null,
 				}),
 			];
 		});
 	},
 };
+
+/** The callback task code makes for a recovered call (spool_import.ts), not a person's work. */
+const isRecoveredCallback = (task: { kind: string; title: string }): boolean =>
+	task.kind === "callback" &&
+	(task.title === "Callback (recovered call)" ||
+		task.title === "Callback (recovered from outage)");
 
 /** The one contact whose own line the number is; a shared number names nobody. */
 async function contactsByNumber(
