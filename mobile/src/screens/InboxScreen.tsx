@@ -1,10 +1,12 @@
 import { useRouter } from "expo-router";
-import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { memo, useCallback } from "react";
+import { FlatList, type ListRenderItem, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { Channel, ThreadSummary } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { CHANNEL_LABEL, displayName, formatShort, initials, redactCards } from "../lib/format";
 import { EmptyView, ErrorView, Icon, type IconName, LoadingView, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
+import { LIST_TUNING } from "../ui/listPerf";
 import { space, TAP, useTheme } from "../ui/theme";
 import { OfflineNote } from "../offline/ui";
 
@@ -16,13 +18,13 @@ export const CHANNEL_ICON: Record<Channel, IconName> = {
 	web_chat: "globe",
 };
 
-function ThreadRow({ th, onPress }: { th: ThreadSummary; onPress: () => void }) {
+/** One person's thread; renders again only when its own words change (D-172). */
+const ThreadRow = memo(function ThreadRow({ th, tz, onOpen }: { th: ThreadSummary; tz: string; onOpen: (contactId: string) => void }) {
 	const t = useTheme();
-	const tz = useBusinessTz();
 	const name = displayName(th.name, th.phone);
 	return (
 		<Pressable
-			onPress={onPress}
+			onPress={() => onOpen(th.contact_id)}
 			accessibilityRole="button"
 			accessibilityLabel={`${name}${th.unread ? ", unread" : ""}${th.needs_reply ? ", needs a reply" : ""}. ${CHANNEL_LABEL[th.last_channel]}: ${th.last_text}`}
 			testID={`thread-${th.contact_id}`}
@@ -53,12 +55,17 @@ function ThreadRow({ th, onPress }: { th: ThreadSummary; onPress: () => void }) 
 			</View>
 		</Pressable>
 	);
-}
+});
+
+const threadKey = (x: ThreadSummary) => x.contact_id;
 
 export default function InboxScreen() {
 	const router = useRouter();
 	const t = useTheme();
+	const tz = useBusinessTz();
 	const r = useResource((api) => api.inbox());
+	const open = useCallback((id: string) => router.push(`/thread/${encodeURIComponent(id)}` as never), [router]);
+	const renderItem = useCallback<ListRenderItem<ThreadSummary>>(({ item }) => <ThreadRow th={item} tz={tz} onOpen={open} />, [tz, open]);
 	return (
 		<Screen>
 			<ScreenHeader title="Inbox" back subtitle="Calls, texts and email, by person" />
@@ -93,8 +100,9 @@ export default function InboxScreen() {
 			) : (
 				<FlatList
 					data={r.data.threads}
-					keyExtractor={(x) => x.contact_id}
-					renderItem={({ item }) => <ThreadRow th={item} onPress={() => router.push(`/thread/${encodeURIComponent(item.contact_id)}` as never)} />}
+					keyExtractor={threadKey}
+					renderItem={renderItem}
+					{...LIST_TUNING}
 					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 					ListEmptyComponent={<EmptyView icon="chatbubbles-outline" title="No conversations yet" detail="Calls and messages show up here as they come in." />}
 				/>

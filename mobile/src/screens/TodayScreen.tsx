@@ -1,12 +1,13 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { memo, useCallback, useState } from "react";
+import { FlatList, type ListRenderItem, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { NeedsYou, Today } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { formatShort, formatTime, redactCards } from "../lib/format";
 import { hrefFor, needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { LIST_TUNING } from "../ui/listPerf";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
 import { OfflineNote, QueueBar } from "../offline/ui";
@@ -137,6 +138,133 @@ function CountTile({ label, value, onPress }: { label: string; value: number; on
 	);
 }
 
+/**
+ * One "needs you" row. The rows sit on one rounded surface; each row draws its own part of it, so the
+ * list can be virtualised (D-172: a busy day used to render every row at once on every refetch).
+ */
+const NeedRow = memo(function NeedRow({ n, first, last, tz, onOpen }: { n: Need; first: boolean; last: boolean; tz: string; onOpen: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<View style={[styles.needWrap, { backgroundColor: t.card }, first && styles.groupTop, last && styles.groupBottom]}>
+			<Pressable
+				onPress={() => onOpen(n.href)}
+				accessibilityRole="button"
+				accessibilityLabel={`${n.title}. ${n.detail}`}
+				testID={`needs-${n.id}`}
+				style={({ pressed }) => [
+					styles.need,
+					first && styles.groupTop,
+					last && styles.groupBottom,
+					{ backgroundColor: pressed ? t.cardAlt : "transparent" },
+					!first && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth },
+				]}
+			>
+				<View style={[styles.needIcon, { backgroundColor: n.urgent ? t.dangerSoft : t.primarySoft }]}>
+					<Icon name={n.icon} size={18} color={n.urgent ? t.danger : t.accentInk} />
+				</View>
+				<View style={styles.needText}>
+					<Txt variant="heading">{n.title}</Txt>
+					<Txt variant="small" muted numberOfLines={2}>
+						{redactCards(n.detail)}
+					</Txt>
+				</View>
+				<View style={styles.needSide}>
+					<Txt variant="tiny" muted>
+						{n.at ? formatShort(n.at, tz) : ""}
+					</Txt>
+					<Icon name="chevron-forward" size={18} color={t.muted} />
+				</View>
+			</Pressable>
+		</View>
+	);
+});
+
+const needKey = (n: Need) => n.id;
+
+/** Above the list: the ask bar and the brief. */
+const TodayTop = memo(function TodayTop({ brief, count, go }: { brief: string; count: number; go: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<>
+			<View style={{ paddingHorizontal: space.l, gap: space.l }}>
+				<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
+				<Card>
+					<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
+						<Icon name="newspaper-outline" size={18} color={t.accentInk} />
+						<Txt variant="tiny" muted style={{ textTransform: "uppercase" }}>
+							Your brief
+						</Txt>
+					</View>
+					<Txt testID="brief">{redactCards(brief)}</Txt>
+				</Card>
+			</View>
+			<SectionTitle>{count > 0 ? `Needs you (${count})` : "Needs you"}</SectionTitle>
+			{count === 0 ? (
+				<View style={{ paddingHorizontal: space.l }}>
+					<Card style={{ padding: 0, gap: 0, overflow: "hidden" }}>
+						<Txt muted style={{ padding: space.l }}>
+							Nothing needs you right now.
+						</Txt>
+					</Card>
+				</View>
+			) : null}
+		</>
+	);
+});
+
+/** Below the list: today's visits (a day's worth) and the counts. */
+const TodayBottom = memo(function TodayBottom({ appointments, counts, tz, go }: { appointments: Today["appointments"]; counts: Today["counts"]; tz: string; go: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<>
+			<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" style={{ fontWeight: "600" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
+			<View style={{ paddingHorizontal: space.l }}>
+				<Card style={{ padding: 0, gap: 0 }}>
+					{appointments.length === 0 ? (
+						<Txt muted style={{ padding: space.l }}>
+							No visits booked today.
+						</Txt>
+					) : (
+						appointments.map((a, i) => (
+							<View
+								key={a.id}
+								style={[styles.appt, i > 0 && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth }]}
+								accessible
+								accessibilityLabel={`${formatTime(a.starts_at, tz)}, ${a.contact}, ${a.what}${a.address ? `, ${a.address}` : ""}`}
+							>
+								<View style={[styles.apptTime, { backgroundColor: t.primarySoft }]}>
+									<Txt variant="heading">
+										{formatTime(a.starts_at, tz)}
+									</Txt>
+								</View>
+								<View style={{ flex: 1 }}>
+									<Txt variant="heading">{a.contact}</Txt>
+									<Txt variant="small" muted>
+										{a.what}
+									</Txt>
+									<Txt variant="small" muted>
+										{a.address ?? "Address not set yet"}
+									</Txt>
+								</View>
+							</View>
+						))
+					)}
+				</Card>
+			</View>
+
+			<SectionTitle>At a glance</SectionTitle>
+			<View style={styles.tiles}>
+				<CountTile label="Calls today" value={counts.calls_today} onPress={() => go("/calls")} />
+				<CountTile label="New leads" value={counts.new_leads} onPress={() => go("/leads")} />
+				<CountTile label="Waiting for OK" value={counts.approvals} onPress={() => go("/approve")} />
+				<CountTile label="Unpaid invoices" value={counts.unpaid_invoices} onPress={() => go("/invoices")} />
+				{typeof counts.alerts === "number" ? <CountTile label="Alerts not seen" value={counts.alerts} onPress={() => go("/alerts")} /> : null}
+				{typeof counts.unanswered === "number" ? <CountTile label="Unanswered questions" value={counts.unanswered} onPress={() => go("/unanswered")} /> : null}
+			</View>
+		</>
+	);
+});
+
 export default function TodayScreen() {
 	const router = useRouter();
 	const t = useTheme();
@@ -145,7 +273,9 @@ export default function TodayScreen() {
 		const today = await api.today();
 		return { today, needs: needsOf(today) };
 	});
-	const go = (href: string) => router.push(href as never);
+	const go = useCallback((href: string) => router.push(href as never), [router]);
+	const count = r.data?.needs.length ?? 0;
+	const renderItem = useCallback<ListRenderItem<Need>>(({ item, index }) => <NeedRow n={item} first={index === 0} last={index === count - 1} tz={tz} onOpen={go} />, [count, tz, go]);
 
 	if (r.loading) {
 		return (
@@ -164,116 +294,22 @@ export default function TodayScreen() {
 		);
 	}
 	const d = r.data.today;
-	const needs = r.data.needs;
 	return (
 		<Screen>
 			<ScreenHeader title="Today" back subtitle={d.greeting} />
 			<OfflineNote data={r.data.today} />
 			<QueueBar />
-			<ScrollView
+			<FlatList
+				data={r.data.needs}
+				keyExtractor={needKey}
+				renderItem={renderItem}
+				{...LIST_TUNING}
+				ListHeaderComponent={<TodayTop brief={d.brief} count={count} go={go} />}
+				ListFooterComponent={<TodayBottom appointments={d.appointments} counts={d.counts} tz={tz} go={go} />}
 				contentContainerStyle={{ paddingBottom: space.xxl }}
 				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
-			>
-				<View style={{ paddingHorizontal: space.l, gap: space.l }}>
-					<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
-					<Card>
-						<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
-							<Icon name="newspaper-outline" size={18} color={t.accentInk} />
-							<Txt variant="tiny" muted style={{ textTransform: "uppercase" }}>
-								Your brief
-							</Txt>
-						</View>
-						<Txt testID="brief">{redactCards(d.brief)}</Txt>
-					</Card>
-				</View>
-
-				<SectionTitle>{needs.length > 0 ? `Needs you (${needs.length})` : "Needs you"}</SectionTitle>
-				<View style={{ paddingHorizontal: space.l }}>
-					<Card style={{ padding: 0, gap: 0, overflow: "hidden" }}>
-						{needs.length === 0 ? (
-							<Txt muted style={{ padding: space.l }}>
-								Nothing needs you right now.
-							</Txt>
-						) : (
-							needs.map((n, i) => (
-								<Pressable
-									key={n.id}
-									onPress={() => go(n.href)}
-									accessibilityRole="button"
-									accessibilityLabel={`${n.title}. ${n.detail}`}
-									testID={`needs-${n.id}`}
-									style={({ pressed }) => [
-										styles.need,
-										{ backgroundColor: pressed ? t.cardAlt : "transparent" },
-										i > 0 && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth },
-									]}
-								>
-									<View style={[styles.needIcon, { backgroundColor: n.urgent ? t.dangerSoft : t.primarySoft }]}>
-										<Icon name={n.icon} size={18} color={n.urgent ? t.danger : t.accentInk} />
-									</View>
-									<View style={{ flex: 1, gap: 2 }}>
-										<Txt variant="heading">{n.title}</Txt>
-										<Txt variant="small" muted numberOfLines={2}>
-											{redactCards(n.detail)}
-										</Txt>
-									</View>
-									<View style={{ alignItems: "flex-end", gap: 4 }}>
-										<Txt variant="tiny" muted>
-											{n.at ? formatShort(n.at, tz) : ""}
-										</Txt>
-										<Icon name="chevron-forward" size={18} color={t.muted} />
-									</View>
-								</Pressable>
-							))
-						)}
-					</Card>
-				</View>
-
-				<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" style={{ fontWeight: "600" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
-				<View style={{ paddingHorizontal: space.l }}>
-					<Card style={{ padding: 0, gap: 0 }}>
-						{d.appointments.length === 0 ? (
-							<Txt muted style={{ padding: space.l }}>
-								No visits booked today.
-							</Txt>
-						) : (
-							d.appointments.map((a, i) => (
-								<View
-									key={a.id}
-									style={[styles.appt, i > 0 && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth }]}
-									accessible
-									accessibilityLabel={`${formatTime(a.starts_at, tz)}, ${a.contact}, ${a.what}${a.address ? `, ${a.address}` : ""}`}
-								>
-									<View style={[styles.apptTime, { backgroundColor: t.primarySoft }]}>
-										<Txt variant="heading">
-											{formatTime(a.starts_at, tz)}
-										</Txt>
-									</View>
-									<View style={{ flex: 1 }}>
-										<Txt variant="heading">{a.contact}</Txt>
-										<Txt variant="small" muted>
-											{a.what}
-										</Txt>
-										<Txt variant="small" muted>
-											{a.address ?? "Address not set yet"}
-										</Txt>
-									</View>
-								</View>
-							))
-						)}
-					</Card>
-				</View>
-
-				<SectionTitle>At a glance</SectionTitle>
-				<View style={styles.tiles}>
-					<CountTile label="Calls today" value={d.counts.calls_today} onPress={() => go("/calls")} />
-					<CountTile label="New leads" value={d.counts.new_leads} onPress={() => go("/leads")} />
-					<CountTile label="Waiting for OK" value={d.counts.approvals} onPress={() => go("/approve")} />
-					<CountTile label="Unpaid invoices" value={d.counts.unpaid_invoices} onPress={() => go("/invoices")} />
-					{typeof d.counts.alerts === "number" ? <CountTile label="Alerts not seen" value={d.counts.alerts} onPress={() => go("/alerts")} /> : null}
-					{typeof d.counts.unanswered === "number" ? <CountTile label="Unanswered questions" value={d.counts.unanswered} onPress={() => go("/unanswered")} /> : null}
-				</View>
-			</ScrollView>
+				testID="today-list"
+			/>
 		</Screen>
 	);
 }
@@ -283,6 +319,11 @@ const styles = StyleSheet.create({
 	askInput: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s, minHeight: TAP },
 	talkNote: { borderRadius: radius.s, padding: space.m },
 	need: { flexDirection: "row", alignItems: "center", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m, minHeight: TAP + 12 },
+	needWrap: { marginHorizontal: space.l, overflow: "hidden" },
+	needText: { flex: 1, gap: 2 },
+	needSide: { alignItems: "flex-end", gap: 4 },
+	groupTop: { borderTopLeftRadius: radius.m, borderTopRightRadius: radius.m },
+	groupBottom: { borderBottomLeftRadius: radius.m, borderBottomRightRadius: radius.m },
 	needIcon: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
 	appt: { flexDirection: "row", gap: space.m, padding: space.l, alignItems: "center" },
 	apptTime: { borderRadius: radius.s, paddingHorizontal: space.s, paddingVertical: space.s, minWidth: 92, alignItems: "center" },
