@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { GandalfClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { MockGandalf } from "../api/mock";
+import { withManyRows } from "../api/mockBulk";
 import { behindSwitch } from "../api/mockNetwork";
 import { memoryKit, type OfflineKit } from "../offline/kit";
 import { platformKit } from "../offline/native";
@@ -76,7 +77,8 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	const [unpairNote, setUnpairNote] = useState<string | null>(null);
 	const [versions, setVersions] = useState<number[] | null>(null);
 	const mockApi = useRef<MockGandalf | null>(null);
-	if (mock && !mockApi.current) mockApi.current = behindSwitch(new MockGandalf());
+	// D-172: the web preview can ask the practice computer for long lists (`__gandalfMockRows`), to measure scrolling.
+	if (mock && !mockApi.current) mockApi.current = behindSwitch(withManyRows(new MockGandalf()));
 	const kitRef = useRef<OfflineKit | null>(null);
 	kitRef.current ??= givenKit ?? (injected || mock ? memoryKit() : platformKit());
 	const kit = kitRef.current;
