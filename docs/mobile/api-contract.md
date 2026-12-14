@@ -939,3 +939,50 @@ Rules:
    event (so it shows in the app's events and is pushed as "Your brief is ready." when push is on), with
    last week's figures and counts of what waits; no names, no customer's words. Weeks missed while the
    computer was off send one brief, not one each.
+
+## field (2026-12-13, lane field, D-168; written at integration 2026-12-14)
+
+The owner's job notes, and a replay key on the safe actions the phone may queue while the computer
+can't be reached. Server: `src/owner/phone_api/routes_field.ts`, `src/services/owner/job_notes.ts`,
+`src/services/owner/phone_idempotency.ts`; migration 0029 (`owner_job_notes`,
+`owner_agent_phone_idempotency`). Phone: `mobile/src/api/field.ts`, `mobile/src/offline/`.
+
+```ts
+type JobNote = { id: string; job_id: string; text: string; source: "typed" | "voice"; at: string };
+type JobNoteAdded = { note_id: string; job_id: string; at: string };   // ids and the time, never the words
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /jobs/:id/notes` | | `{ notes: JobNote[] }` (newest first, at most 200) |
+| `POST /jobs/:id/notes` | `{ "text": string, "source"?: "typed" \| "voice" }` (`typed` by default) | `201 JobNoteAdded`; `400 bad_request`, `404 not_found` (no such job), `422 bad_words` (a card number, a control character, or not 1 to 2000 characters after trimming) |
+
+The header `Idempotency-Key: <16 to 64 of A-Z a-z 0-9 - _>` is accepted on these six safe actions only:
+`POST /jobs/:id/notes`, `POST /jobs/:id/photos`, `POST /tasks/:id/close`, `POST /stock/intake`,
+`POST /inbox/:contact_id/draft` (the draft still waits in Approve) and `POST /alerts/:id/ack`.
+
+Rules:
+
+1. The first request with a key claims it for this phone. A 2xx answer is kept for seven days and given
+   back to a later request with the same key, route, parameters and body, with the header
+   `idempotent-replay: true`; nothing is done again. A multipart body is compared without its random
+   boundary.
+2. A 4xx or 5xx answer is not kept: nothing was done, so the key is free and a retry is judged afresh.
+3. The same key with anything else different: `422 key_reused`. While the first request is still running:
+   `409 in_progress` with `retry-after: 5`. A claim whose request never finished (the computer stopped in
+   the middle, over two minutes ago): `409 unsure`, and the action is not done again; the owner looks.
+4. A key on any other route: `400 not_replayable` ("Do it while connected"). Money, approvals and
+   anything behind Face ID are never queued. A malformed key: `400 bad_request`.
+5. The kept answer leaves out word fields (`body`, `text`, `caption`, `words`, `owner_words`), so the
+   replay record holds ids and fixed words only; a replayed answer is the first one without them.
+6. A voice note is heard by `POST /voice/hear` first and sent here only after the owner read and
+   confirmed the words (`source: "voice"`). Notes are never shown to a customer and are erased with the
+   job's contact.
+7. On the phone: the read cache keeps the last answers for Today, Inbox and threads, Jobs and each job
+   with its notes, Contacts, Tasks and Alerts (and photos already seen), sealed with AES-256-GCM under a
+   key in the Keychain / Keystore, shown only while the computer can't be reached, always with "Offline,
+   last updated ...", and cleared on unpair. The queue sends in order and stops at the first refusal for
+   the owner to retry or remove it.
+8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
+   `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
+   removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).

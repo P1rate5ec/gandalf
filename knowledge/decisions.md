@@ -1546,3 +1546,39 @@ still his to check.
   owner event of kind `briefing` (pushed as "Your brief is ready." when push is on), guarded by the schedule
   fires table so two ticks never send twice. Contract section `reviews` in `docs/mobile/api-contract.md`.
   Limits FL-280 to FL-289.
+
+- **D-168 The phone in the field: a sealed read cache, a queue of safe actions with replay keys, voice job
+  notes, and the connection fixes V-1 to V-3 (lane field, 2026-12-13; recorded at integration 2026-12-14).**
+  Offline, the phone shows the last answers it kept for Today, Inbox and threads, Jobs and each job with its
+  notes, Contacts, Tasks and Alerts, always marked "Offline, last updated ...", sealed at rest with
+  AES-256-GCM under a key in the Keychain / Keystore bound to each entry's name, and cleared on unpair
+  (`mobile/src/offline/`; new dependency `expo-file-system`). Six safe actions may be queued while offline
+  (a job note, a job photo, a task closed that is not urgent, stock taken in, a draft message, an alert
+  acknowledged); each carries an `Idempotency-Key`, and the computer does each at most once per key and
+  phone (`src/services/owner/phone_idempotency.ts`, migration 0029 `owner_agent_phone_idempotency`): a 2xx
+  answer is kept seven days without its word fields and replayed, a refusal frees the key, a reused key is
+  refused, a claim that never finished is answered `unsure` and never done twice. Money, approvals and
+  anything behind Face ID take no key and are never queued: they need a live check of the exact bytes and
+  Face ID at that moment. The queue sends in order and stops at the first refusal for the owner to decide,
+  so his order is kept. Job notes are the owner's own (`owner_job_notes`, not shown to customers, card
+  numbers refused, erased with the job's contact); a voice note is heard by `/voice/hear` and saved only
+  after he confirms the words. Rejected: a general offline write-ahead of every action (money and approvals
+  must not be done from a stale view) and keeping the answer's words for replays (personal words would sit
+  in a cache table for a week). Connections: a chain of crashed lock breakers is swept (V-1, closes FL-240),
+  a Google connect saves under the Google-wide lock (V-2, closes FL-241), and a disconnect that waits out
+  the lock answers `409 busy` with plain retry words (V-3, closes FL-242). Contract section "field".
+  Limits FL-290 to FL-295.
+
+- **D-169 Round 2 combined on one branch (integration, 2026-12-14).** The five round 2 lanes (D-164 to
+  D-168) are merged into `claude/round2-integration` off `main` in migration order. Migration journal:
+  main's entries untouched, 0025 to 0029 appended with strictly increasing `when`; snapshots chained (each
+  `prevId` is the previous snapshot, each holds the previous tables plus its own migration's), proved by
+  `pnpm db:generate` printing "No schema changes". Shared code combines both sides (the phone API's route
+  wiring, the push signals: estimate answers and low reviews, the phone's API interface and mock, the
+  runtime role's no-access lists, the Google-wide lock now covering Google reviews). Tests that pinned a
+  count or a list from one lane's view (admin writes, places, said fields, brain routes, role tables,
+  retention coverage, the package allow-list) now name all five. Fixed at the root while combining: the
+  reviews lane had not classified its columns for retention (now five personal, eight not); a low-review
+  push opened Today (tab `reviews` was not a push link); the reviews page put `pnpm` commands in the
+  page's own words (now in Details); the weekly brief's preview was marked as a person's words; the quote
+  templates had an archive route but no control on the phone. Limits FL-310 to FL-313.

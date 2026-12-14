@@ -2228,3 +2228,37 @@ Nothing ran against Google, a real database, a real phone or a real push service
 | FL-287 | Weeks start on Monday and months on the 1st in the business time zone; labels are English only ("Week of Mon 7 Jan", "January 2030"). The current period is partial (counted to now). Tested across a DST change and a year end in simulation only; no real month of data has been reported | open, named 2026-12-13 |
 | FL-288 | The weekly brief is sent only while the owner's server (`pnpm owner`, its day tick) or the phone API (`pnpm phone:api`, a 60-second tick) is running; weeks missed while both were off send one brief at the next tick, not one per week. It is an owner event of kind `briefing` and pushed as "Your brief is ready." only when push is on (D-158; push itself is simulation-proven only, FL-200 onward). The brief holds counts and money totals, no names and no customer words | open, named 2026-12-13 |
 | FL-289 | Migration 0028 was generated after 0024 on this branch; lanes 0025 to 0027 are elsewhere. When merging, the journal must list 0025 to 0028 with strictly increasing `when` (0028's is 1797133261038) and 0028's snapshot `prevId` must be re-chained to 0027's (`drizzle-kit generate` should then say "No schema changes"). 0028 also re-creates the connection name checks with `google_business`; a lane that changed those checks must be merged by hand. `tests/postgres/runtime_role.pgtest.ts` (10 public-no-access tables) and the office-role pgtest were not run on a real PostgreSQL in this lane; its "five tables" wording now means seven | open until merged and `pnpm test:pg` is run, named 2026-12-13 |
+
+## 2026-12-13: the phone in the field (lane field, D-168), tested in simulation only; recorded at integration 2026-12-14
+
+Proof (this machine, 2026-12-14, on the integration branch): `tests/integration/phone_api/field.test.ts`,
+`tests/integration/connections/final_check.test.ts`, `tests/unit/connections/vault_sweep.test.ts` on PGlite
+(6 files with the role and retention tests, 77 tests passed), and the phone app's
+`src/__tests__/field.test.tsx` against the mock computer with an in-memory store. No phone, simulator, real
+network loss or real Keychain / Keystore was used. Commands and counts:
+`docs/sessions/2026-12-14-round2-integration.md`. FL-240, FL-241 and FL-242 are closed by V-1 to V-3 here
+(tests named above).
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-290 | The sealed store (`mobile/src/offline/native.ts`: expo-file-system files, AES-256-GCM through expo-crypto, the key in secure storage "this device only") ran only as the in-memory store of the tests and the web preview. Not on an iPhone or an Android phone; a phone restore or a lost key means the cache is lost and reads wait for the computer | open, named 2026-12-14 |
+| FL-291 | Only six actions can be queued (job note, job photo, task closed that is not urgent, stock taken in, a draft message, an alert acknowledged). Reply by text (D-165), estimate changes (D-166), review replies (D-167) and setup (D-164) need the computer at that moment | open (by design), named 2026-12-14 |
+| FL-292 | A queued action whose claim never finished on the computer (it stopped mid-request) comes back `unsure`: the owner has to look and do it again by hand if it is missing; nothing decides for him | open (by design), named 2026-12-14 |
+| FL-293 | The queue stops at the first refusal (for example `409 changed`) and sends nothing after it until the owner retries or removes it; a forgotten stopped queue holds every later queued action on that phone | open, named 2026-12-14 |
+| FL-294 | Replay keys are kept seven days and deleted only as new ones are claimed; a phone silent for longer than seven days that then sends an old queued action has it judged afresh (done once more if it had been done) | open, named 2026-12-14 |
+| FL-295 | Offline is detected from the app's own calls failing (no OS reachability API): the first screen opened after the network drops waits for its call to fail before the cached answer is shown | open, named 2026-12-14 |
+
+## 2026-12-14: round 2 combined (integration, D-169), tested in simulation and on a throwaway PostgreSQL 16
+
+Proof (this machine, 2026-12-14): the full gate on `claude/round2-integration` (lint, typecheck, boundaries, full
+vitest, mobile tsc and jest, the Expo config check, `pnpm test:pg` on a throwaway PostgreSQL 16, gitleaks on the
+branch's new commits). Commands, exit codes and counts: `docs/sessions/2026-12-14-round2-integration.md`.
+FL-268 and FL-289 (journal order and snapshot chain on merge) are closed: `pnpm db:generate` prints
+"No schema changes", the runtime role's no-access lists name all five lanes' tables, and `pnpm test:pg` passed.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-310 | Google reviews kept here (reviewer, review words, replies) are deleted when "Read reviews" is off, on disconnect, and when a full read no longer finds them, but are not purged by age and are not tied to a contact, so `pnpm contact:delete` does not erase a reviewer | open, named 2026-12-14 |
+| FL-311 | Migrations 0026 to 0029 carry other journal times (`when`) than on their lane branches. A database that ran a lane branch's migrations must be made again from `main` plus this branch; none outside tests exists | open (note), named 2026-12-14 |
+| FL-312 | The combined branch has had no independent review and no CI run; the round 2 lanes were checkpointed "unfinished; not reviewed" and this integration finished what it found missing (see the session log), not a review | open, named 2026-12-14 |
+| FL-313 | Round 2's phone screens were checked with jest against the mock computer and typecheck only, on the lanes' own screens; the redesign running beside this branch (`claude/redesign`, D-170) changes the look and navigation of the same app and has not been combined with it | open, named 2026-12-14 |
