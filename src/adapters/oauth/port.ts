@@ -31,6 +31,23 @@ export type VaultRead =
 	| { readonly ok: true; readonly grant: OAuthGrant }
 	| { readonly ok: false; readonly reason: VaultFailure };
 
+/**
+ * Thrown by `exclusive` when another program kept the lock longer than the wait (final check V-3,
+ * D-168): nothing was done, and trying again later is safe. Callers answer "busy", never a 500.
+ */
+export class VaultBusyError extends Error {
+	readonly code = "vault_busy";
+	constructor() {
+		super(
+			"vault: busy (another Gandalf program is using this connection's sign-in)",
+		);
+		this.name = "VaultBusyError";
+	}
+}
+
+export const isVaultBusy = (error: unknown): error is VaultBusyError =>
+	error instanceof VaultBusyError;
+
 /** Where grants are kept. `name` is a connection name (gmail, calendar, quickbooks). */
 export interface GrantVault {
 	read(name: string): Promise<VaultRead>;
@@ -40,7 +57,7 @@ export interface GrantVault {
 	/**
 	 * Runs `work` alone for this name, across every process that shares the vault (review F-5,
 	 * D-161): a refresh's read, refresh and write, a connect's write, and a disconnect's revoke and
-	 * remove never interleave. Throws when the wait is too long.
+	 * remove never interleave. Throws VaultBusyError when the wait is too long.
 	 */
 	exclusive<T>(name: string, work: () => Promise<T>): Promise<T>;
 }

@@ -1,6 +1,10 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { GandalfClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { MockGandalf } from "../api/mock";
+import { behindSwitch } from "../api/mockNetwork";
+import { memoryKit, type OfflineKit } from "../offline/kit";
+import { platformKit } from "../offline/native";
+import { withOffline } from "../offline/offlineApi";
 import type { GandalfApi, Me } from "../api/types";
 import { servedVersions } from "../lib/moreMenu";
 import { forgetPhotos } from "../lib/photoCache";
@@ -30,6 +34,8 @@ export type Session = {
 	unpairNote: string | null;
 	/** The contract versions the computer serves (`/healthz`), or null when it couldn't be asked. */
 	versions: number[] | null;
+	/** What the app keeps to work in the field: read cache, queue of safe actions (lane field). */
+	offline: OfflineKit;
 };
 
 /** The longest phone name the computer keeps (review m5). */
@@ -58,9 +64,11 @@ type Props = {
 	api?: GandalfApi;
 	initialPairing?: StoredPairing | null;
 	mock?: boolean;
+	/** Tests pass their own; otherwise memory for an injected API, the platform's store for the app. */
+	offline?: OfflineKit;
 };
 
-export function SessionProvider({ children, api: injected, initialPairing, mock = MOCK_MODE }: Props) {
+export function SessionProvider({ children, api: injected, initialPairing, mock = MOCK_MODE, offline: givenKit }: Props) {
 	const [status, setStatus] = useState<SessionStatus>(initialPairing === undefined ? "loading" : initialPairing ? "paired" : "unpaired");
 	const [pairing, setPairing] = useState<StoredPairing | null>(initialPairing ?? null);
 	const [me, setMe] = useState<Me | null>(null);
@@ -68,16 +76,21 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	const [unpairNote, setUnpairNote] = useState<string | null>(null);
 	const [versions, setVersions] = useState<number[] | null>(null);
 	const mockApi = useRef<MockGandalf | null>(null);
-	if (mock && !mockApi.current) mockApi.current = new MockGandalf();
+	if (mock && !mockApi.current) mockApi.current = behindSwitch(new MockGandalf());
+	const kitRef = useRef<OfflineKit | null>(null);
+	kitRef.current ??= givenKit ?? (injected || mock ? memoryKit() : platformKit());
+	const kit = kitRef.current;
 
 	const unpair = useCallback(async () => {
 		await clearPairing();
 		forgetPhotos();
+		// Lane field (D-168): the read cache, the queue and their key go with the pairing.
+		await kit.clear();
 		setPairing(null);
 		setMe(null);
 		setVersions(null);
 		setStatus("unpaired");
-	}, []);
+	}, [kit]);
 
 	useEffect(() => {
 		if (initialPairing !== undefined) return;
@@ -94,16 +107,20 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	}, [initialPairing, mock]);
 
 	const api: GandalfApi = useMemo(() => {
-		if (injected) return injected;
-		if (mock && mockApi.current) return mockApi.current;
-		return new GandalfClient({
-			baseUrl: pairing?.baseUrl ?? "https://unpaired.invalid",
-			token: pairing?.token ?? null,
-			onUnpaired: () => {
-				void unpair();
-			},
-		});
-	}, [injected, mock, pairing, unpair]);
+		const base: GandalfApi =
+			injected ??
+			(mock && mockApi.current
+				? mockApi.current
+				: new GandalfClient({
+						baseUrl: pairing?.baseUrl ?? "https://unpaired.invalid",
+						token: pairing?.token ?? null,
+						onUnpaired: () => {
+							void unpair();
+						},
+					}));
+		// Lane field (D-168): reads the field needs come from the cache while the computer can't be reached.
+		return withOffline(base, kit.cache, kit.net);
+	}, [injected, mock, pairing, unpair, kit]);
 
 	const reloadMe = useCallback(async () => {
 		try {
@@ -159,8 +176,8 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	);
 
 	const value = useMemo<Session>(
-		() => ({ status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions }),
-		[status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions],
+		() => ({ status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions, offline: kit }),
+		[status, mock, pairing, api, me, meError, reloadMe, pair, unpair, forget, unpairNote, versions, kit],
 	);
 	return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

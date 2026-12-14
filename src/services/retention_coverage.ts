@@ -116,6 +116,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"supplier_records.said",
 	"deliveries.items",
 	"job_photos.caption",
+	// The owner's job notes from the phone (lane field, D-168): erased with the job's contact.
+	"owner_job_notes.body",
 	// The owner's connections (D-157): deleted on disconnect, on erasure (retention_connections.ts) and by
 	// age, after every read and by `pnpm retention:purge` (review F-7, D-161).
 	"connection_invoices.customer_name",
@@ -344,6 +346,14 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_phone_devices.token_sha256",
 	"owner_agent_phone_pairing_codes.code_sha256",
 	// Push alerts to those phones (D-158): the owner's own push token, codes, and keyed digests.
+	// Lane field (D-168): a job note's source; replay keys, routes, hashes, states and answers
+	// that hold ids and fixed words only (deleted after seven days).
+	"owner_job_notes.source",
+	"owner_agent_phone_idempotency.key",
+	"owner_agent_phone_idempotency.route",
+	"owner_agent_phone_idempotency.request_sha256",
+	"owner_agent_phone_idempotency.state",
+	"owner_agent_phone_idempotency.response",
 	"owner_agent_phone_push_items.item_key",
 	"owner_agent_phone_push_messages.error",
 	"owner_agent_phone_push_messages.state",

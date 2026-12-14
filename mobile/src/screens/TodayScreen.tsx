@@ -9,6 +9,7 @@ import { hrefFor, needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
+import { OfflineNote, QueueBar } from "../offline/ui";
 
 /** One "needs you" card as the screen shows it. */
 export type Need = { id: string; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
@@ -166,6 +167,8 @@ export default function TodayScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title={d.greeting} />
+			<OfflineNote data={r.data.today} />
+			<QueueBar />
 			<ScrollView
 				contentContainerStyle={{ paddingBottom: space.xxl }}
 				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}

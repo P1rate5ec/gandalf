@@ -177,6 +177,7 @@ async function connectOne(
 				"the provider gave no lasting sign-in. Nothing was connected",
 			nothing_granted:
 				"none of the permissions asked for were granted. Nothing was connected",
+			busy: "another Gandalf program was using the Google sign-in (a disconnect or a refresh). Nothing was saved; run this again in a minute",
 		};
 		ctx.stderr(`connect: ${words[done.code] ?? "nothing was connected"}.\n`);
 		return 1;
@@ -393,6 +394,10 @@ export async function runConnect(
 		const name = nameArg(args[0]);
 		if (name === undefined || args.length !== 1) return usage(ctx);
 		const done = await disconnectConnection(ctx.deps, ctx.kit, name);
+		if (!done.ok && done.code === "busy") {
+			ctx.stderr(`connect: ${done.message}\n`);
+			return 1;
+		}
 		if (!done.ok) {
 			ctx.stderr("connect: it is not connected.\n");
 			return 1;

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WrittenChannel } from "../../api/types";
 import { containsCardNumber } from "../../lib/format";
 import { refusalWords } from "../../lib/refusals";
-import { useSession } from "../../session/SessionContext";
+import { QUEUED_WORDS, useField } from "../../offline/FieldContext";
 import { Button, Chips, Field, Sheet, Txt } from "../../ui/components";
 import { useTheme } from "../../ui/theme";
 
@@ -28,7 +28,7 @@ export function ComposeSheet({
 	onDrafted: (approvalId: string) => void;
 }) {
 	const t = useTheme();
-	const { api } = useSession();
+	const field = useField();
 	const [channel, setChannel] = useState<WrittenChannel>(hasPhone || !hasEmail ? "sms" : "email");
 	const [body, setBody] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -39,9 +39,11 @@ export function ComposeSheet({
 		setBusy(true);
 		setProblem(null);
 		try {
-			const r = await api.draftMessage(contactId, channel, body.trim());
+			// Lane field (D-168): a draft is safe to keep for later; it still waits for approval.
+			const out = await field.run({ kind: "draft", contact_id: contactId, name, channel, body: body.trim() });
 			setBody("");
-			onDrafted(r.approval_id);
+			if (out.sent) onDrafted((out.result as { approval_id: string }).approval_id);
+			else setProblem(`${QUEUED_WORDS} It will then wait in Approve.`);
 		} catch (e) {
 			setProblem(refusalWords(e));
 		} finally {

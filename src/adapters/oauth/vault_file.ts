@@ -14,7 +14,12 @@ import {
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import type { RandomBytes } from "./pkce.js";
-import type { GrantVault, OAuthGrant, VaultRead } from "./port.js";
+import {
+	type GrantVault,
+	type OAuthGrant,
+	VaultBusyError,
+	type VaultRead,
+} from "./port.js";
 
 /*
  * OWNER ONLY. The connections' grants, encrypted at rest (D-157): AES-256-GCM under a 32-byte key in
@@ -282,7 +287,8 @@ function unlinkQuietly(path: string): void {
  * A breaker file that exists means another waiter is at work: `contended`, try again later. One
  * whose own holder is gone (crashed between its two steps) is passed over by one more level,
  * `<that file>.<hash of its text>`, at most BREAKER_LEVELS in all. The passed-over files are
- * removed only when the lock is gone (`broken`); they then guard nothing. Otherwise only this
+ * removed when the lock is gone (`broken`); they then guard nothing. When every level is a crashed
+ * breaker, the chain is swept and the answer is `swept`: try again (final check V-1, D-168). Otherwise only this
  * waiter's own breaker file is removed, so none of them can be made again beside a fresh one.
  * Also used by a holder to release its own lock, so a release and a break of one lock never
  * overlap. All steps are synchronous: within one process nothing runs in between.
@@ -292,8 +298,8 @@ export function breakStaleLock(
 	judged: string,
 	staleMs: number,
 	mine: string,
-): "broken" | "changed" | "contended" {
-	const passed: string[] = [];
+): "broken" | "changed" | "contended" | "swept" {
+	const passed: { path: string; text: string }[] = [];
 	let name = breakerName(lock, judged);
 	for (let level = 0; level < BREAKER_LEVELS; level++) {
 		let fd: number | undefined;
@@ -323,7 +329,9 @@ export function breakStaleLock(
 				}
 				return outcome;
 			} finally {
-				for (const file of outcome === "broken" ? [...passed, name] : [name])
+				for (const file of outcome === "broken"
+					? [...passed.map((p) => p.path), name]
+					: [name])
 					unlinkQuietly(file);
 			}
 		}
@@ -337,10 +345,25 @@ export function breakStaleLock(
 			return "changed";
 		}
 		if (!staleHolder(other, since, staleMs)) return "contended";
-		passed.push(name);
+		passed.push({ path: name, text: other });
 		name = `${name}.${createHash("sha256").update(other).digest("hex").slice(0, 16)}`;
 	}
-	return "contended";
+	// Final check V-1 (D-168): every level was a breaker whose holder is gone (each judged by the
+	// same rule as a lock: a dead pid here, or the stale age). Nothing will ever remove them, so the
+	// whole chain is swept, deepest first, each file only while it still holds the text that was
+	// judged (its random token means a file made again since has other text), and the caller tries
+	// again from the top. A live breaker is never judged gone, so none is removed.
+	sweepCrashedBreakers(passed);
+	return "swept";
+}
+
+/** Removes crashed breaker files, deepest first, each only while it still holds the judged text. */
+function sweepCrashedBreakers(
+	chain: readonly { readonly path: string; readonly text: string }[],
+): void {
+	for (const file of [...chain].reverse()) {
+		if (readOrMissing(file.path) === file.text) unlinkQuietly(file.path);
+	}
 }
 
 export class FileGrantVault implements GrantVault {
@@ -415,10 +438,7 @@ export class FileGrantVault implements GrantVault {
 					throw new Error("vault: the lock file could not be made");
 			}
 			this.clearStale(lock, stale);
-			if (Date.now() >= deadline)
-				throw new Error(
-					"vault: busy (another Gandalf program is using this connection's sign-in)",
-				);
+			if (Date.now() >= deadline) throw new VaultBusyError();
 			await sleep(LOCK_POLL_MS);
 		}
 		try {
@@ -427,7 +447,13 @@ export class FileGrantVault implements GrantVault {
 			// Under the same breaker file a waiter would use for this lock, so a release never removes
 			// a lock that a waiter has just broken and another holder has just made. A lock already
 			// taken over as stale is not ours any more and is left alone.
-			breakStaleLock(lock, mine, stale, holderText(this.options.random));
+			// A sweep of crashed breakers (V-1) left the lock in place: release it once more.
+			for (let tries = 0; tries < 2; tries++)
+				if (
+					breakStaleLock(lock, mine, stale, holderText(this.options.random)) !==
+					"swept"
+				)
+					break;
 		}
 	}
 
@@ -442,7 +468,11 @@ export class FileGrantVault implements GrantVault {
 			return;
 		}
 		if (!staleHolder(text, since, staleMs)) return;
-		breakStaleLock(lock, text, staleMs, holderText(this.options.random));
+		if (
+			breakStaleLock(lock, text, staleMs, holderText(this.options.random)) ===
+			"swept"
+		)
+			breakStaleLock(lock, text, staleMs, holderText(this.options.random));
 	}
 
 	async remove(name: string): Promise<boolean> {

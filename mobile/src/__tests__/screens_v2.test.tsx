@@ -18,6 +18,7 @@ import StockRequestsScreen from "../screens/StockRequestsScreen";
 import TasksScreen, { TASK_CHANGED } from "../screens/TasksScreen";
 import ThreadScreen from "../screens/ThreadScreen";
 import { renderScreen, router, setParams } from "./helpers";
+import { REPLAY_KEY } from "../api/field";
 
 jest.mock("expo-router", () => {
 	const h = jest.requireActual("./helpers");
@@ -70,7 +71,7 @@ describe("Contact", () => {
 		await fireEvent.press(screen.getByTestId("contact-message"));
 		await fireEvent.changeText(screen.getByTestId("compose-body"), "Running 10 minutes late.");
 		await fireEvent.press(screen.getByTestId("compose-save"));
-		await waitFor(() => expect(draft).toHaveBeenCalledWith("c_okafor", "sms", "Running 10 minutes late."));
+		await waitFor(() => expect(draft).toHaveBeenCalledWith("c_okafor", "sms", "Running 10 minutes late.", { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(await screen.findByTestId("contact-notice")).toHaveTextContent(/waits in Approve/);
 		expect((await api.approvals()).approvals.some((a) => a.payload.endsWith("Running 10 minutes late."))).toBe(true);
 	});
@@ -140,7 +141,7 @@ describe("Tasks and alerts", () => {
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent("Not approved.");
 		expect(close).not.toHaveBeenCalled();
 		await fireEvent.press(screen.getByTestId(`close-${U(602)}`));
-		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602), { updated_at: expect.any(String) }));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602), { updated_at: expect.any(String) }, { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(/Closed/);
 	});
@@ -153,7 +154,7 @@ describe("Tasks and alerts", () => {
 		const close = jest.spyOn(api, "closeTask").mockRejectedValueOnce(new ApiError("server", "changed", "This task changed since you saw it.", 409));
 		await renderScreen(<TasksScreen confirm={yes()} />, api);
 		await fireEvent.press(await screen.findByTestId(`close-${U(603)}`));
-		await waitFor(() => expect(close).toHaveBeenCalledWith(U(603), { updated_at: shown }));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(603), { updated_at: shown }, { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(TASK_CHANGED);
 		await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(2));
 	});
@@ -163,7 +164,7 @@ describe("Tasks and alerts", () => {
 		const ack = jest.spyOn(api, "ackAlert");
 		await renderScreen(<AlertsScreen />, api);
 		await fireEvent.press(await screen.findByTestId(`ack-${U(651)}`));
-		await waitFor(() => expect(ack).toHaveBeenCalledWith(U(651)));
+		await waitFor(() => expect(ack).toHaveBeenCalledWith(U(651), { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(await screen.findByTestId("alerts-notice")).toHaveTextContent("Marked as seen.");
 	});
 });
@@ -281,7 +282,7 @@ describe("Stock", () => {
 		expect(await screen.findByTestId("photo-preview")).toBeTruthy();
 		await fireEvent.changeText(screen.getByTestId("intake-words"), "Oak flooring, 14 boxes");
 		await fireEvent.press(screen.getByTestId("intake-send"));
-		await waitFor(() => expect(intake).toHaveBeenCalledWith(photo, "Oak flooring, 14 boxes"));
+		await waitFor(() => expect(intake).toHaveBeenCalledWith(photo, "Oak flooring, 14 boxes", { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(await screen.findByTestId("intake-notice")).toHaveTextContent(/proposal/);
 	});
 

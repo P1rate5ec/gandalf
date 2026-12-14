@@ -63,6 +63,22 @@ async function shot(page, name, scrolled = false) {
 	console.log(path);
 }
 
+/** Moves inside the app without reloading it (a reload forgets what the web preview kept in memory). */
+async function go(page, path, ms = 1200) {
+	await page.evaluate((to) => {
+		history.pushState({}, "", to);
+		dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+	}, path);
+	await page.waitForTimeout(ms);
+}
+
+/** The mock computer stops (or starts) answering, as when the phone loses the connection. */
+async function offline(page, on) {
+	await page.evaluate((v) => {
+		globalThis.__gandalfMockOffline = v;
+	}, on);
+}
+
 async function open(page, path, ms) {
 	await page.goto(`${base}${path}`);
 	await settle(page, ms);
@@ -233,6 +249,37 @@ for (const scheme of ["light", "dark"]) {
 		await settle(page, 900);
 		await shot(page, `${p}32-automation-tried`);
 	}
+
+	// --- lane field (D-168): offline in the field --------------------------------------------
+	// Seen once while connected, then the computer stops answering: the phone shows what it kept.
+	await open(page, "/", 1500);
+	await go(page, "/tasks");
+	await go(page, "/jobs/j_okafor");
+	if (scheme === "light") {
+		await page.getByTestId("job-note-input").fill("Hinges for the pantry door: 6 pairs, satin nickel.");
+		await page.getByTestId("job-note-save").click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}40-field-job-notes`);
+	}
+	await offline(page, true);
+	await go(page, "/");
+	await shot(page, `${p}41-field-offline-today`);
+	await go(page, "/jobs/j_okafor");
+	if (scheme === "light") {
+		await page.getByTestId("job-note-input").fill("Back door sticks, plane it before the painters come.");
+		await page.getByTestId("job-note-save").click();
+		await page.waitForTimeout(800);
+	}
+	await shot(page, `${p}42-field-job-offline`);
+	if (scheme === "light") {
+		await go(page, "/tasks");
+		await page.getByTestId(`close-${U(602)}`).click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}43-field-task-queued`);
+		await go(page, "/queue");
+		await shot(page, `${p}44-field-waiting-list`);
+	}
+	await offline(page, false);
 
 	// Unpair (practice computer only) to reach the pairing screen.
 	await open(page, "/settings", 1300);

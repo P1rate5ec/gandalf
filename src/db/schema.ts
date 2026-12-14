@@ -478,6 +478,8 @@ export const auditEvents = pgTable("audit_events", {
 export * from "./schema_carrier.js";
 /** The owner's connections: Gmail, Google Calendar, QuickBooks (migration 0023, D-157). */
 export * from "./schema_connections.js";
+/** The owner's phone in the field: replay keys and job notes (migration 0029, D-168). */
+export * from "./schema_field.js";
 /* The follow-up engine and the job record (migration 0008). */
 export * from "./schema_follow_ups.js";
 /* When the clock last ran and the delivery worker's word (migration 0018). */

@@ -6,6 +6,7 @@ import { useResource } from "../hooks/useResource";
 import { CHANNEL_LABEL, displayName, formatShort, initials, redactCards } from "../lib/format";
 import { EmptyView, ErrorView, Icon, type IconName, LoadingView, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, TAP, useTheme } from "../ui/theme";
+import { OfflineNote } from "../offline/ui";
 
 export const CHANNEL_ICON: Record<Channel, IconName> = {
 	call: "call",
@@ -61,6 +62,7 @@ export default function InboxScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title="Inbox" subtitle="Calls, texts and email, by person" />
+			<OfflineNote data={r.data} />
 			<View style={styles.chips}>
 				{(
 					[

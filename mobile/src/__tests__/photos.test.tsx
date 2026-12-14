@@ -10,6 +10,7 @@ import { REFUSAL_WORDS } from "../lib/refusals";
 import JobScreen from "../screens/JobScreen";
 import StockItemScreen from "../screens/StockItemScreen";
 import { renderScreen, setParams } from "./helpers";
+import { REPLAY_KEY } from "../api/field";
 
 jest.mock("expo-router", () => {
 	const h = jest.requireActual("./helpers");
@@ -114,7 +115,7 @@ describe("job photo upload", () => {
 		await fireEvent.press(await screen.findByTestId("job-photo-stage-after"));
 		await fireEvent.changeText(screen.getByTestId("job-photo-caption"), "Cabinets in");
 		await fireEvent.press(screen.getByTestId("job-photo-send"));
-		await waitFor(() => expect(add).toHaveBeenCalledWith("j_okafor", photo, "after", "Cabinets in"));
+		await waitFor(() => expect(add).toHaveBeenCalledWith("j_okafor", photo, "after", "Cabinets in", { key: expect.stringMatching(REPLAY_KEY) }));
 		expect(await screen.findByTestId("job-notice")).toHaveTextContent("Photo added to the job.");
 		expect(await screen.findByText("Cabinets in")).toBeTruthy();
 	});

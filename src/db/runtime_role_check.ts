@@ -33,6 +33,8 @@ export const PUBLIC_NO_ACCESS_NAMES = [
 	"connection_drafts",
 	"connection_invoices",
 	"connection_seen",
+	// The owner's job notes (lane field, D-168): his words about a customer's job.
+	"owner_job_notes",
 	"owner_routine_runs",
 	"owner_routines",
 	// D-167: the weekly brief's day and time.

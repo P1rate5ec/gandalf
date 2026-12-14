@@ -194,6 +194,11 @@ export function registerConnections(
 			const name = named(reply, req.params.name);
 			if (name === undefined) return reply;
 			const done = await disconnectConnection(services, ctx.connections, name);
+			// V-3 (D-168): another program holds the sign-in; nothing changed. 409 with retry words.
+			if (!done.ok && done.code === "busy") {
+				reply.header("retry-after", "60");
+				return send(reply, 409, "busy", done.message);
+			}
 			if (!done.ok)
 				return done.code === "not_connected"
 					? send(

@@ -16,6 +16,7 @@ import { Button, Card, ConfirmSheet, ErrorView, Field, Icon, LoadingView, Notice
 import { ComposeSheet } from "./parts/ComposeSheet";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CHANNEL_ICON } from "./InboxScreen";
+import { OfflineNote } from "../offline/ui";
 
 const STATE_TONE = { draft: "plain", awaiting_approval: "accent", sent: "good", simulated: "sim", failed: "danger" } as const;
 
@@ -186,6 +187,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 					) : null
 				}
 			/>
+			<OfflineNote data={r.data} />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="thread-notice" /> : null}
 			{r.loading ? (
 				<LoadingView />
