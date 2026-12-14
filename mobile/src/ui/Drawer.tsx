@@ -70,6 +70,10 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 
 	// Opens with a soft spring (a little overshoot is clamped by the panel's edge), closes with a quick
 	// ease; the scrim fades with the panel's position. Transform and opacity only, on the native driver.
+	// If the close animation is interrupted while the drawer stays closed, still unmount the invisible
+	// Modal, or it would sit over the app and swallow every touch (review 2026-12-14, deferred item 1).
+	const visibleRef = useRef(visible);
+	visibleRef.current = visible;
 	useEffect(() => {
 		if (visible) {
 			setShown(true);
@@ -81,7 +85,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 				setShown(false);
 			} else
 				Animated.timing(x, { toValue: -panelWidth, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(({ finished }) => {
-					if (finished) setShown(false);
+					if (finished || !visibleRef.current) setShown(false);
 				});
 		}
 	}, [visible, shown, x, panelWidth, reduceMotion]);
