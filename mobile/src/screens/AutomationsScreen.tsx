@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
 import type { Automation } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
@@ -7,10 +7,9 @@ import { formatWhen } from "../lib/format";
 import { useSession } from "../session/SessionContext";
 import { refusalWords } from "../lib/refusals";
 import { Button, Card, ErrorView, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
-import { space, TAP, useTheme } from "../ui/theme";
+import { space, TAP, useTheme, webThumb } from "../ui/theme";
 
 // react-native-web colours the "on" thumb itself; keep it white like the phones.
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 export function groupAutomations(list: Automation[]): [string, Automation[]][] {
 	const groups = new Map<string, Automation[]>();
@@ -130,8 +129,8 @@ export default function AutomationsScreen() {
 												onValueChange={(v) => void flip(a, v)}
 												disabled={busy === a.number}
 												trackColor={{ true: t.good, false: t.border }}
-												thumbColor="#FFFFFF"
-												{...WEB_THUMB}
+												thumbColor={t.thumb}
+												{...webThumb(t)}
 												accessibilityLabel={`${a.name}, ${a.on ? "on" : "off"}`}
 												testID={`switch-${a.number}`}
 											/>

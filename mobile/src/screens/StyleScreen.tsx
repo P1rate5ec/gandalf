@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
-import { Platform, RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { type EmojiUse, type Formality, listFromText, partWords, STYLE_PARTS, type StyleLength, type StyleOverrides, type StylePreview, type StyleView } from "../api/style";
 import { useResource } from "../hooks/useResource";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, ConfirmSheet, ErrorView, Field, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
-import { space, TAP, useTheme } from "../ui/theme";
+import { space, TAP, useTheme, webThumb } from "../ui/theme";
 
 // react-native-web colours the "on" thumb itself; keep it white like the phones.
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 type Learned = "learned";
 const LEARNED_CHIP = { value: "learned" as const, label: "Learned" };
@@ -130,8 +129,8 @@ export default function StyleScreen() {
 									onValueChange={(on) => void act("switch", () => api.switchStyle(on), on ? "Your style is on." : "Your style is off.")}
 									disabled={busy !== null}
 									trackColor={{ true: t.good, false: t.border }}
-									thumbColor="#FFFFFF"
-									{...WEB_THUMB}
+									thumbColor={t.thumb}
+									{...webThumb(t)}
 									accessibilityLabel={`Use my style, ${v.enabled ? "on" : "off"}`}
 									testID="style-switch"
 								/>
