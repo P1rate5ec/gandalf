@@ -4,6 +4,7 @@ import Fastify, {
 	type FastifyReply,
 	type FastifyRequest,
 } from "fastify";
+import type { EstimateDrafter } from "../../adapters/estimate_drafter/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
@@ -34,6 +35,7 @@ import { registerConnections } from "./routes_connections.js";
 import { registerOnboard } from "./routes_onboard.js";
 import { registerLiveCalls } from "./routes_livecalls.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
+import { registerQuotes } from "./routes_quotes.js";
 import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
@@ -101,6 +103,8 @@ export interface PhoneApiDeps {
 	readonly fact_pointer?: FactPointer | undefined;
 	/** Practice calls in a child process (D-164); absent: practice answers practice_off. */
 	readonly practice?: PracticeRunner | undefined;
+	/** "Draft it for me" (OWNER_ESTIMATE_DRAFTER, lane quotes, D-166); absent: drafting is off. */
+	readonly drafter?: EstimateDrafter | undefined;
 }
 
 /**
@@ -363,6 +367,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerPushVoice(scoped, ctx);
 			registerOnboard(scoped, ctx);
 			registerLiveCalls(scoped, ctx);
+			registerQuotes(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

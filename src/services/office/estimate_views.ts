@@ -21,6 +21,8 @@ export interface EstimateRow {
 	readonly job_id: string | null;
 	readonly title: string;
 	readonly notes: string | null;
+	/** D-166. */
+	readonly terms: string | null;
 	readonly currency: string;
 	readonly subtotal_minor: number;
 	readonly tax_status: TaxStatus;
@@ -71,6 +73,7 @@ async function rows(
 		job_id: row.jobId,
 		title: row.title,
 		notes: row.notes,
+		terms: row.terms,
 		currency: row.currency,
 		subtotal_minor: row.subtotalMinor,
 		tax_status: row.taxStatus as TaxStatus,

@@ -49,6 +49,7 @@ import {
 	withdrawMessage,
 } from "./messages.js";
 import type { Origin } from "./owner_words.js";
+import { estimateLinkFor } from "./quote_links.js";
 import { undoable, wouldRefuse } from "./undo.js";
 
 /*
@@ -79,18 +80,24 @@ export async function lockEstimate(
 const textInput = z.strictObject({
 	title: z.string().max(400),
 	notes: z.string().max(2000),
+	/** D-166: what the customer agrees to; absent keeps what a revised estimate had. */
+	terms: z.string().max(4000).optional(),
 	valid_until: z.union([z.literal(""), z.iso.date()]),
 });
 
 interface Content {
 	readonly title: string;
 	readonly notes: string | null;
+	/** Undefined: not given (a revision keeps the terms it had). */
+	readonly terms?: string | null;
 	readonly validUntil: Date | null;
 }
 
+const orNull = (text: string) => (text.trim() === "" ? null : text.trim());
+
 function content(
 	deps: ServiceDeps,
-	input: { title: string; notes: string; valid_until: string },
+	input: { title: string; notes: string; terms?: string; valid_until: string },
 ): OwnerResult<Content> {
 	const parsed = textInput.safeParse(input);
 	if (!parsed.success)
@@ -108,9 +115,11 @@ function content(
 		return refuse("not_allowed", "No business timezone is configured.");
 	if (validUntil !== null && validUntil <= deps.clock.now())
 		return refuse("invalid_input", "That last day is already over.");
+	const terms = parsed.data.terms;
 	return done({
 		title: parsed.data.title.trim(),
-		notes: parsed.data.notes.trim() === "" ? null : parsed.data.notes.trim(),
+		notes: orNull(parsed.data.notes),
+		...(terms === undefined ? {} : { terms: orNull(terms) }),
 		validUntil,
 	});
 }
@@ -129,6 +138,7 @@ async function storeVersion(
 		version,
 		title: what.title,
 		notes: what.notes,
+		terms: what.terms ?? null,
 		...totalColumns(priced),
 		createdAt: deps.clock.now(),
 	});
@@ -142,6 +152,8 @@ export interface EstimateInput {
 	readonly product_request_id: string;
 	readonly title: string;
 	readonly notes: string;
+	/** D-166: what the customer agrees to; absent or "" for none. */
+	readonly terms?: string | undefined;
 	readonly valid_until: string;
 	readonly lines: readonly LineInput[];
 }
@@ -205,6 +217,7 @@ export async function draftEstimate(
 	const what = content(deps, {
 		title: input.title,
 		notes: input.notes,
+		...(input.terms === undefined ? {} : { terms: input.terms }),
 		valid_until: input.valid_until,
 	});
 	if (!what.ok) return what;
@@ -232,6 +245,7 @@ export async function draftEstimate(
 				productRequestId:
 					input.product_request_id === "" ? null : input.product_request_id,
 				...what.value,
+				terms: what.value.terms ?? null,
 				...totalColumns(priced.value),
 				createdAt: at,
 				updatedAt: at,
@@ -254,6 +268,8 @@ export async function reviseEstimate(
 		estimate_id: string;
 		title: string;
 		notes: string;
+		/** D-166: absent keeps the terms the estimate had. */
+		terms?: string | undefined;
 		valid_until: string;
 		lines: readonly LineInput[];
 		/** Takes back an approval or a sending; without it only a draft is changed. */
@@ -264,6 +280,7 @@ export async function reviseEstimate(
 	const what = content(deps, {
 		title: input.title,
 		notes: input.notes,
+		...(input.terms === undefined ? {} : { terms: input.terms }),
 		valid_until: input.valid_until,
 	});
 	if (!what.ok) return what;
@@ -284,10 +301,11 @@ export async function reviseEstimate(
 			);
 		await withdrawMessage(tx, row.messageId);
 		const version = row.version + 1;
+		const kept = { ...what.value, terms: what.value.terms ?? row.terms };
 		await tx
 			.update(estimates)
 			.set({
-				...what.value,
+				...kept,
 				...totalColumns(priced.value),
 				version,
 				state: "draft",
@@ -299,7 +317,7 @@ export async function reviseEstimate(
 				updatedAt: deps.clock.now(),
 			})
 			.where(eq(estimates.id, row.id));
-		await storeVersion(tx, txDeps, row.id, version, what.value, priced.value);
+		await storeVersion(tx, txDeps, row.id, version, kept, priced.value);
 		await auditOwner(tx, deps, "estimate_revised", "estimate", row.id, {
 			version,
 			total_minor: priced.value.total_minor,
@@ -386,7 +404,21 @@ async function wordsFor(tx: Tx, deps: ServiceDeps, row: Row, channel: Channel) {
 		estimate_id: row.id,
 		version: row.version,
 	});
+	const [made] = await tx
+		.select({ at: estimateVersions.createdAt })
+		.from(estimateVersions)
+		.where(
+			and(
+				eq(estimateVersions.estimateId, row.id),
+				eq(estimateVersions.version, row.version),
+			),
+		);
+	const link =
+		made === undefined
+			? undefined
+			: estimateLinkFor(deps, { ...row, versionMadeAt: made.at });
 	return estimateMessage({
+		link,
 		business: deps.config.business.name,
 		number: row.number,
 		title: row.title,

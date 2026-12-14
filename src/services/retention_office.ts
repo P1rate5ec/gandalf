@@ -13,6 +13,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
 	changeOrders,
 	deliveries,
+	estimateAnswers,
 	estimates,
 	estimateVersions,
 	invoices,
@@ -34,6 +35,9 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
  * next sweep, services/office/photos.ts) and keeps the numbers: amounts, dates and payments
  * are the business's books. Reads the schema only; retention*.ts alone import this.
  */
+
+/** A hash of nothing in particular, for an erased address hash (the column must stay 64 hex). */
+const ERASED_HASH = "0".repeat(64);
 
 const OPEN_ESTIMATES = [
 	"draft",
@@ -81,7 +85,7 @@ export async function eraseOffice(
 	const own = {
 		estimates: await tx
 			.update(estimates)
-			.set({ title: DELETED, notes: null, updatedAt: now })
+			.set({ title: DELETED, notes: null, terms: null, updatedAt: now })
 			.where(
 				and(eq(estimates.contactId, contact.id), older(estimates.updatedAt)),
 			)
@@ -115,8 +119,17 @@ export async function eraseOffice(
 			);
 		await tx
 			.update(estimateVersions)
-			.set({ title: DELETED, notes: null })
+			.set({ title: DELETED, notes: null, terms: null })
 			.where(inArray(estimateVersions.estimateId, ids(own.estimates)));
+		/* What they typed on the estimate's link (D-166); the version and its hash stay. */
+		await tx
+			.update(estimateAnswers)
+			.set({
+				signerName: sql`case when ${estimateAnswers.signerName} is null then null else ${DELETED} end`,
+				question: sql`case when ${estimateAnswers.question} is null then null else ${DELETED} end`,
+				addressHash: ERASED_HASH,
+			})
+			.where(inArray(estimateAnswers.estimateId, ids(own.estimates)));
 	}
 	/* Its waiting message is cancelled below, so it was never asked for. */
 	if (own.invoices.length > 0)

@@ -802,3 +802,55 @@ Rules:
 - Text-back is off until the owner turns it on, and each text waits for his yes unless `sending` is
   `automatic`. Either way the follow-up engine keeps quiet hours, STOP and consent, sends at most one text per
   missed call, never for an urgent call, and does not text a caller who spoke and left a lead or callback. A text is `sent` only when the carrier says so.
+## quotes (2026-12-13, lane quotes, D-166)
+
+The estimate builder, templates, draft-for-me and the customers' answers on the estimate link. Every
+total comes from the computer's pricing (`src/domain/pricing/`); the phone adds nothing up. Money is
+`{ minor, currency }`; a markup is basis points (`1250` is 12.5 percent).
+
+A `BuilderLine` is `{ item_code: string | null, description, quantity, unit, unit_price_minor: number |
+null, markup_bps: 0..100000, tax_class: "standard" | "exempt" }`. A price book line names its code and
+sends `unit_price_minor: null` (its price is the price book's; a price sent with a code is refused). An
+own line (`item_code: null`) needs a description and a price. A `DraftLine` is a `BuilderLine` plus
+`book_price: Money | null`, `status: "priced" | "needs_price"` and `note: string | null`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /quotes/price-book?q=` | | `{ currency, items: [{ code, description, unit, price: Money, tax_class }] }` (active items; never the cost) |
+| `GET /quotes/subjects/:contact_id` | | `{ leads: [{ id, job_type, status }], jobs: [{ id, lead_id, job_type, status }] }` (open leads, jobs not cancelled); `404 not_found` |
+| `POST /quotes/price` | `{ lines: BuilderLine[1..60] }` | `{ lines: [{ description, unit, quantity, unit_price, markup_bps, amount }], subtotal, tax_status, tax, total }`; `400 bad_request`, `404 not_found` (a code not in the price book), `422 invalid_input` (a line that needs a price, a markup past `pricing.max_markup_percent`, a bad quantity) |
+| `POST /quotes` | `{ contact_id, lead_id?, job_id?, product_request_id?, title, notes?, terms?, valid_until?: "YYYY-MM-DD" \| "", lines }` (one subject at most) | `{ estimate_id, number, version: 1, total, tax_status }` (a draft); the refusals of `/quotes/price`, and `404`/`409` for a subject that is not the contact's |
+| `POST /quotes/:id/revise` | `{ version, title, notes?, terms?, valid_until?, lines, reopen?: boolean }` | as `POST /quotes`, the new version; `409 changed` when `version` is not the newest. `reopen` makes a new draft version of an approved or sent estimate; terms left out are kept |
+| `GET /quotes/:id/edit` | | `{ estimate_id, number, version, state, contact_id, currency, title, notes, terms, valid_until, lines: DraftLine[] }` (price book lines at today's price) |
+| `GET /quotes/:id/preview` | | the customer's view: `{ business, number, version, title, notes, terms, lines: [{ description, unit, quantity, unit_price: Money \| null, amount }], subtotal, tax_status, tax, total, valid_until, version_hash, link: string \| null, link_state: "links_off" \| "ready" \| "not_sent" }`. A marked-up line has `unit_price: null` |
+| `GET /quotes/templates` | | `{ templates: [{ id, name, title, lines: number, updated_at }] }` |
+| `POST /quotes/templates` | `{ estimate_id, name: 1..80 }` | `{ template_id }`; `409 not_allowed` (the name is taken, case ignored) |
+| `GET /quotes/templates/:id` | | `{ id, name, title, terms, lines: DraftLine[] }` |
+| `POST /quotes/templates/:id/archive` | | `{ template_id }` |
+| `POST /quotes/draft` | `{ words: 3..2000 }` | `{ title, lines: DraftLine[], questions: string[], source, note }`; `400 bad_request`, `409 no_price_book`, `422 bad_words`, `502`/`504 draft_failed`, `503 drafter_off` |
+| `GET /quotes/answers?unseen=1` or `?estimate_id=` | | `{ answers: [{ id, estimate_id, estimate_number, estimate_title, version, kind: "accepted" \| "question", signer_name, question, answered_at, outcome: "applied" \| "stale" \| "question" \| null, detail, seen }] }` |
+| `POST /quotes/answers/seen` | `{ ids: uuid[1..100] }` | `{ seen: number }` |
+
+Rules:
+
+1. Nothing is saved by `/quotes/price`, `/quotes/draft` or a template read. Sending stays
+   `POST /estimates/:id/send` (approval, Face ID, Approve for text and email).
+2. Draft-for-me sends the model only the price book's codes, descriptions and units and the owner's
+   words (card numbers removed): never a price, a cost or a customer. A proposed code that is in the
+   price book becomes a priced line at the price book's price with no markup; anything else comes back
+   `needs_price` with no price. A proposal is never saved until the owner creates the estimate.
+   `OWNER_ESTIMATE_DRAFTER=anthropic` with `ANTHROPIC_API_KEY` turns it on; off by default.
+3. The estimate link: once an estimate is sent, its message carries
+   `<website.address>/e/<token>`. The token names one version of one estimate and an end time
+   (`website.estimate_link_days`, default 30, and never past the estimate's last day), signed with
+   `SITE_LINK_SECRET`. The customer types their name and ticks that they agree, or asks a question.
+   The record keeps the name, the time, a keyed hash of the address and the SHA-256 of the exact
+   version shown. A changed, expired, closed or altered link is refused.
+4. The site writes the answer only. The computer applies it the next time the owner's lists or the
+   estimate are read (`GET /estimates`, `GET /estimates/:id`, `GET /quotes/answers`, the admin pages):
+   `applied` when the version is still the newest, still sent and in date, with the same hash;
+   otherwise `stale` with the reason. The lead is not marked won by this (that step is the owner's).
+5. `GET /estimates/:id` gains `terms: string | null`. Push links gain the tab `quotes`
+   (`id`: the estimate) for a new answer; body "A customer answered an estimate."
+6. D5: a typed name, a tick and the recorded time are enough for now. Ask counsel before the first real
+   customer accepts this way.

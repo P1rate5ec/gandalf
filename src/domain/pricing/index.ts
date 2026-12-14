@@ -14,8 +14,10 @@ export {
 } from "./currency_units.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
+	checkMarkup,
 	type DocumentTotals,
 	MAX_MARKUP_BPS,
+	markupPercentText,
 	type PricingProblem,
 	parseDecimalMoney,
 	parseQuantity,

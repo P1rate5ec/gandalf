@@ -495,6 +495,8 @@ export * from "./schema_ownerside.js";
 export * from "./schema_phone.js";
 /** Push alerts to the paired phones (migration 0024, lane pushvoice). */
 export * from "./schema_phone_push.js";
+/** Estimate templates and customers' answers on estimate links (migration 0027, D-166). */
+export * from "./schema_quotes.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
 /** Routines: said once, run on a schedule (migration 0022, D-156). */

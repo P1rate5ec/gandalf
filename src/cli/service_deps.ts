@@ -2,6 +2,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import type { BusinessConfig } from "../config/business.js";
 import type { ServiceDeps } from "../services/deps.js";
+import { createEstimateLinks } from "../services/quotes/links.js";
 import { createBookingLinks } from "../services/website/booking_links.js";
 
 /**
@@ -21,6 +22,7 @@ export function serviceDeps(
 		ids: new RandomIdGenerator(),
 		config,
 		booking_links: createBookingLinks(config, link_secret || undefined),
+		estimate_links: createEstimateLinks(config, link_secret || undefined),
 	} satisfies ServiceDeps;
 }
 

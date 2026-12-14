@@ -106,6 +106,10 @@ textarea{min-height:8rem;resize:vertical}
 .notice.bad{border-color:var(--warn);background:var(--warn-bg);color:var(--ink)}
 .notice p{margin:.25rem 0}
 .notice ul{margin:.25rem 0;padding-left:1.2rem}
+.notice.good{border-color:var(--accent)}
+.terms{white-space:pre-wrap;overflow-wrap:anywhere}
+label.check{display:flex;gap:.6rem;align-items:flex-start;font-weight:400}
+label.check input{width:1.4rem;height:1.4rem;margin-top:.1rem;flex:none}
 .decoy{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .slots{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr))}
 .slot{position:relative}

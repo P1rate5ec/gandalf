@@ -331,6 +331,8 @@ export const OWNER_FOLDERS = [
 	"services/resale",
 	"adapters/photo_store",
 	"adapters/stock_describer",
+	// Lane quotes (D-166): the estimate drafter is the owner's alone.
+	"adapters/estimate_drafter",
 	// The owner's briefing, proposals and harvest: inspection pages may read them, public code not.
 	"services/owner_day",
 	// The owner agent's drivers: files, commands, browser, skills.

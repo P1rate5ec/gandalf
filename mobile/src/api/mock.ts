@@ -12,9 +12,11 @@ import { MockOnboard } from "./mockOnboard";
 import { MockStyle } from "./mockStyle";
 import type { WebsiteFact } from "./onboard";
 import type { StyleOverrides } from "./style";
+import { MockQuotes } from "./mockQuotes";
 import { MockRoutines } from "./mockRoutines";
 import { MockLiveCalls } from "./mockLiveCalls";
 import type { TextBackSending } from "./livecalls";
+import type { BuilderLine, NewQuote, QuoteRevision } from "./quotes";
 import type { RoutineProposal } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import type {
@@ -146,6 +148,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly state: MockState;
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
+	private readonly quotes: MockQuotes;
 	private readonly links: MockConnections;
 	private readonly onboard: MockOnboard;
 	private readonly liveDesk: MockLiveCalls;
@@ -159,6 +162,15 @@ export class MockGandalf implements GandalfApi {
 		this.desk = new MockRoutines(this.now);
 		this.onboard = new MockOnboard(this.now);
 		this.liveDesk = new MockLiveCalls(this.now);
+		this.quotes = new MockQuotes(
+			this.now,
+			this.state.estimates,
+			(id) => {
+				const c = this.state.contacts.find((x) => x.id === id);
+				return c === undefined ? undefined : c.name;
+			},
+			() => this.event(),
+		);
 	}
 
 	// onboard (D-164): src/api/mockOnboard.ts
@@ -228,6 +240,50 @@ export class MockGandalf implements GandalfApi {
 		const drafted = await this.draftMessage(contactId, "sms", body.trim());
 		const m = this.state.messages.find((x) => `message:${x.id}` === drafted.approval_id);
 		return { ...drafted, body: m?.body ?? body.trim(), in_reply_to: lastIn.id };
+	}
+
+	// quotes (D-166)
+	async quotePriceBook(q: string) {
+		return this.wait(this.quotes.priceBook(q));
+	}
+	async quoteSubjects(contactId: string) {
+		return this.wait(this.quotes.subjects(contactId));
+	}
+	async priceQuote(lines: BuilderLine[]) {
+		return this.wait(this.quotes.price(lines));
+	}
+	async createQuote(q: NewQuote) {
+		return this.wait(this.quotes.create(q));
+	}
+	async reviseQuote(id: string, r: QuoteRevision) {
+		return this.wait(this.quotes.revise(id, r));
+	}
+	async quoteForEdit(id: string) {
+		return this.wait(this.quotes.forEdit(id));
+	}
+	async quotePreview(id: string) {
+		return this.wait(this.quotes.preview(id));
+	}
+	async quoteTemplates() {
+		return this.wait(this.quotes.listTemplates());
+	}
+	async quoteTemplate(id: string) {
+		return this.wait(this.quotes.template(id));
+	}
+	async saveQuoteTemplate(estimateId: string, name: string) {
+		return this.wait(this.quotes.saveTemplate(estimateId, name));
+	}
+	async archiveQuoteTemplate(id: string) {
+		return this.wait(this.quotes.archiveTemplate(id));
+	}
+	async draftQuote(words: string) {
+		return this.wait(this.quotes.draft(words));
+	}
+	async quoteAnswers(which: { unseen: true } | { estimate_id: string }) {
+		return this.wait(this.quotes.listAnswers(which));
+	}
+	async markQuoteAnswersSeen(ids: string[]) {
+		return this.wait(this.quotes.markSeen(ids));
 	}
 
 	// recurring (D-156)

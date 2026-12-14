@@ -92,6 +92,8 @@ export const PUBLIC_WRITE_TABLES = [
 	"carrier_deliveries",
 	"consent_records",
 	"contacts",
+	// A customer's answer on an estimate's link (migration 0027, D-166): the website inserts it.
+	"estimate_answers",
 	"follow_up_outbox",
 	"follow_up_queue",
 	"follow_up_task_keys",

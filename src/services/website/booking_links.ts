@@ -35,7 +35,8 @@ const DAY_MS = 86_400_000;
 /** 36 bytes in base32: 58 characters, the last of them holding 2 unused bits. */
 const TOKEN = /^(c1|i1)([a-z2-7]{58})$/;
 
-function encode(bytes: Buffer): string {
+/** Lower-case base32 without padding; also the estimate links' spelling (D-166). */
+export function encode(bytes: Buffer): string {
 	let out = "";
 	let held = 0;
 	let bits = 0;
@@ -51,7 +52,7 @@ function encode(bytes: Buffer): string {
 	return bits === 0 ? out : out + ALPHABET[(held << (5 - bits)) & 31];
 }
 
-function decode(text: string): Buffer {
+export function decode(text: string): Buffer {
 	const out: number[] = [];
 	let held = 0;
 	let bits = 0;
@@ -67,8 +68,9 @@ function decode(text: string): Buffer {
 	return Buffer.from(out);
 }
 
-const uuidBytes = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
-function uuidText(bytes: Buffer): string {
+export const uuidBytes = (id: string) =>
+	Buffer.from(id.replaceAll("-", ""), "hex");
+export function uuidText(bytes: Buffer): string {
 	const hex = bytes.toString("hex");
 	return [
 		hex.slice(0, 8),

@@ -1493,3 +1493,23 @@ still his to check.
   owner world calling the brain over HTTP (a second credential and a path from owner code into the public
   process), and server-sent events (polling is enough at this scale and needs no long-lived connections).
   Limits FL-260 to FL-269.
+- **D-166 Estimates from the phone, drafted from the price book, accepted by a signed link (lane quotes,
+  2026-12-13).** The phone builds estimates through new owner routes (`/m/v1/quotes/...`,
+  `src/owner/phone_api/routes_quotes.ts`) over new office services (`quote_builder.ts`, `quote_templates.ts`,
+  `quote_draft.ts`, `quote_answers.ts`) that end in the existing `draftEstimate`/`reviseEstimate`, so every
+  total is `src/domain/pricing/`'s. A price book line carries its code and no price; an own line carries a
+  price; a line with neither is refused ("needs a price"). A markup ceiling `pricing.max_markup_percent` is
+  checked by `checkMarkup` in the pricing domain. Templates keep title, terms and lines (codes for price book
+  lines), not the customer or notes (migration 0027: `estimate_templates`). Draft-for-me
+  (`adapters/estimate_drafter`, an owner folder; scripted fake and an Anthropic adapter, off by default) sees
+  only codes, descriptions and units and the owner's words; a proposed code found in the price book becomes a
+  priced line at the price book's price, anything else a `needs_price` line, and nothing is saved until the
+  owner creates the estimate. Acceptance: a sent estimate's message carries `/e/<token>`, an HMAC-signed
+  token (`SITE_LINK_SECRET`) naming one estimate version and an end time (`website.estimate_link_days`,
+  never past the estimate's last day). The public site (`routes_estimate_link.ts` over neutral
+  `src/services/quotes/`) shows only that version and writes only a row in the new public table
+  `estimate_answers` (typed name, tick, time, keyed address hash, SHA-256 of the version shown); the owner's
+  side settles answers when it next reads estimates (`applied` only if the version, state, date and hash
+  still hold, else `stale`), marks the estimate accepted, leaves the lead to the owner, and raises the push
+  "A customer answered an estimate." (tab `quotes`). Plan D5 stands: a typed name and tick are enough for
+  now; ask counsel before the first real customer. Contract section "quotes". Limits FL-270 to FL-279.

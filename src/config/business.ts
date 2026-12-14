@@ -202,6 +202,11 @@ export const businessConfigSchema = z
 					.min(1)
 					.max(200)
 					.default("Prices are confirmed in writing."),
+				/**
+				 * Lane quotes (D-166): the highest markup a line of an estimate may carry, in whole
+				 * percent. Unset: the pricing domain's own ceiling (1000 percent).
+				 */
+				max_markup_percent: z.number().int().min(0).max(1000).optional(),
 			})
 			.prefault({}),
 		limits: z
@@ -319,6 +324,8 @@ export const businessConfigSchema = z
 					})
 					.prefault({}),
 				booking_link_days: positiveInt.max(60).default(7),
+				/** Lane quotes (D-166): how long an estimate's link works after its version was made. */
+				estimate_link_days: positiveInt.max(90).default(30),
 				/**
 				 * Spam limits: how often one visitor's address, and everybody together, may do a thing
 				 * before the site says to wait. A wrong visit number is limited again by its service.

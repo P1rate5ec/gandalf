@@ -57,6 +57,21 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type {
+	BuilderLine,
+	NewQuote,
+	PriceBookItem,
+	Priced,
+	QuoteAnswer,
+	QuoteDraft,
+	QuoteForEdit,
+	QuoteMade,
+	QuotePreview,
+	QuoteRevision,
+	QuoteSubjects,
+	QuoteTemplate,
+	QuoteTemplateDetail,
+} from "./quotes";
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
@@ -536,6 +551,52 @@ export class GandalfClient implements GandalfApi {
 	}
 	deleteRoutine(id: string) {
 		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
+	}
+
+	// quotes (D-166): the estimate builder; every total is the computer's.
+	quotePriceBook(q: string) {
+		return this.request<{ currency: string; items: PriceBookItem[] }>("GET", `/quotes/price-book?q=${enc(q.slice(0, 60))}`);
+	}
+	quoteSubjects(contactId: string) {
+		return this.request<QuoteSubjects>("GET", `/quotes/subjects/${enc(contactId)}`);
+	}
+	priceQuote(lines: BuilderLine[]) {
+		return this.request<Priced>("POST", "/quotes/price", { lines });
+	}
+	createQuote(q: NewQuote) {
+		return this.request<QuoteMade>("POST", "/quotes", q);
+	}
+	reviseQuote(id: string, r: QuoteRevision) {
+		return this.request<QuoteMade>("POST", `/quotes/${enc(id)}/revise`, r);
+	}
+	quoteForEdit(id: string) {
+		return this.request<QuoteForEdit>("GET", `/quotes/${enc(id)}/edit`);
+	}
+	quotePreview(id: string) {
+		return this.request<QuotePreview>("GET", `/quotes/${enc(id)}/preview`);
+	}
+	quoteTemplates() {
+		return this.request<{ templates: QuoteTemplate[] }>("GET", "/quotes/templates");
+	}
+	quoteTemplate(id: string) {
+		return this.request<QuoteTemplateDetail>("GET", `/quotes/templates/${enc(id)}`);
+	}
+	saveQuoteTemplate(estimateId: string, name: string) {
+		return this.request<{ template_id: string }>("POST", "/quotes/templates", { estimate_id: estimateId, name });
+	}
+	archiveQuoteTemplate(id: string) {
+		return this.request<{ template_id: string }>("POST", `/quotes/templates/${enc(id)}/archive`);
+	}
+	draftQuote(words: string) {
+		// The drafting help can take a while; the computer stops it at 60 seconds.
+		return this.request<QuoteDraft>("POST", "/quotes/draft", { words }, 70_000);
+	}
+	quoteAnswers(which: { unseen: true } | { estimate_id: string }) {
+		const query = "unseen" in which ? "unseen=1" : `estimate_id=${enc(which.estimate_id)}`;
+		return this.request<{ answers: QuoteAnswer[] }>("GET", `/quotes/answers?${query}`);
+	}
+	markQuoteAnswersSeen(ids: string[]) {
+		return this.request<{ seen: number }>("POST", "/quotes/answers/seen", { ids });
 	}
 
 	// connections (D-157)
