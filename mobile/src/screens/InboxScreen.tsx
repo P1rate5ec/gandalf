@@ -60,7 +60,7 @@ export default function InboxScreen() {
 	const r = useResource((api) => api.inbox());
 	return (
 		<Screen>
-			<ScreenHeader title="Inbox" subtitle="Calls, texts and email, by person" />
+			<ScreenHeader title="Inbox" back subtitle="Calls, texts and email, by person" />
 			<View style={styles.chips}>
 				{(
 					[
@@ -93,7 +93,7 @@ export default function InboxScreen() {
 					data={r.data.threads}
 					keyExtractor={(x) => x.contact_id}
 					renderItem={({ item }) => <ThreadRow th={item} onPress={() => router.push(`/thread/${encodeURIComponent(item.contact_id)}` as never)} />}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 					ListEmptyComponent={<EmptyView icon="chatbubbles-outline" title="No conversations yet" detail="Calls and messages show up here as they come in." />}
 				/>
 			)}

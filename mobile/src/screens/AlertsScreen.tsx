@@ -44,7 +44,7 @@ export default function AlertsScreen() {
 						data={[...d.alerts].sort((a, b) => Number(a.acknowledged_at !== null) - Number(b.acknowledged_at !== null))}
 						keyExtractor={(a) => a.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView title="No alerts" />}
 						renderItem={({ item: a }) => {
 							const seen = a.acknowledged_at !== null;

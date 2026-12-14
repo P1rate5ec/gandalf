@@ -105,7 +105,7 @@ export default function RoutinesScreen() {
 					<ErrorView error={r.error} onRetry={r.reload} />
 				)
 			) : (
-				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 					<Button label="Add a routine" icon="add-outline" onPress={() => setAdding(true)} testID="routines-add" />
 					<Txt variant="small" muted>
 						Each run is a task for your assistant on the computer. Anything it would send to a customer, or any payment, waits for you in Approve.

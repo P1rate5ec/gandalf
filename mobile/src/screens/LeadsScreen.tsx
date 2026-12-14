@@ -28,7 +28,7 @@ export default function LeadsScreen() {
 					<FlatList
 						data={d.leads}
 						keyExtractor={(l) => l.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="person-add-outline" title="No leads yet" />}
 						renderItem={({ item: l, index }) => (
 							<Row

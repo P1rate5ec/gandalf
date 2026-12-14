@@ -41,7 +41,7 @@ export default function MoneyScreen() {
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						<View style={[styles.hero, { backgroundColor: t.primary }]} accessible accessibilityLabel={`Owed to you: ${money(m.owed_to_you)}`}>
@@ -91,5 +91,5 @@ export default function MoneyScreen() {
 
 const styles = StyleSheet.create({
 	hero: { borderRadius: radius.l, padding: space.xl, gap: 2 },
-	tile: { flex: 1, borderRadius: radius.m, borderWidth: StyleSheet.hairlineWidth, padding: space.l, gap: 2 },
+	tile: { flex: 1, borderRadius: radius.m, padding: space.l, gap: 2 },
 });

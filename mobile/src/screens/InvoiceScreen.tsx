@@ -137,7 +137,7 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 			{act.notice ? <Notice text={act.notice.text} tone={act.notice.tone} testID="invoice-notice" /> : null}
 			<Loaded r={r}>
 				{(i) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<Card tone={i.overdue ? "danger" : "plain"}>
 								<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>

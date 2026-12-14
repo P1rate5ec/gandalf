@@ -90,7 +90,7 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 						data={d.requests}
 						keyExtractor={(q) => q.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={
 							view === "approved" ? (
 								<EmptyView title="No holds" detail="Items you agreed to hold for a buyer show here until the hold ends." />

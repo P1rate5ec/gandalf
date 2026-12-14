@@ -19,7 +19,7 @@ export default function UnansweredScreen() {
 					<FlatList
 						data={d.questions}
 						keyExtractor={(q) => q.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView title="Nothing unanswered" detail="When a caller asks something the business file doesn't say, it shows up here." />}
 						ListFooterComponent={
 							d.questions.length > 0 ? (

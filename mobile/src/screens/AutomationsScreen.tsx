@@ -88,7 +88,7 @@ export default function AutomationsScreen() {
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						<Button label="Run what's due now" kind="secondary" icon="play-outline" onPress={() => void runAll()} busy={trying === "all"} testID="automations-run" />
@@ -102,7 +102,7 @@ export default function AutomationsScreen() {
 							<View style={{ paddingHorizontal: space.l }}>
 								<Card style={{ padding: 0, gap: 0 }}>
 									{items.map((a, i) => (
-										<View key={a.number} style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
+										<View key={a.number} style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator }]}>
 											<View style={{ flex: 1, gap: 2 }}>
 												<Txt variant="heading">{a.name}</Txt>
 												<Txt variant="small" muted>
@@ -129,7 +129,7 @@ export default function AutomationsScreen() {
 												value={a.on}
 												onValueChange={(v) => void flip(a, v)}
 												disabled={busy === a.number}
-												trackColor={{ true: t.primary, false: t.border }}
+												trackColor={{ true: t.good, false: t.border }}
 												thumbColor="#FFFFFF"
 												{...WEB_THUMB}
 												accessibilityLabel={`${a.name}, ${a.on ? "on" : "off"}`}

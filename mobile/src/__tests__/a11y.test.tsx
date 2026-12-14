@@ -32,6 +32,8 @@ import ThreadScreen from "../screens/ThreadScreen";
 import TodayScreen from "../screens/TodayScreen";
 import UnansweredScreen from "../screens/UnansweredScreen";
 import VisitsScreen from "../screens/VisitsScreen";
+import HomeScreen from "../screens/HomeScreen";
+import { DrawerPanel } from "../ui/Drawer";
 import { RecoveryScreen } from "../ui/Recovery";
 import { renderScreen, setParams } from "./helpers";
 
@@ -47,6 +49,9 @@ jest.mock("expo-router", () => {
 const U = (n: number) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
 
 const SCREENS: [string, () => ReactElement, Record<string, string>][] = [
+	["Home", () => <HomeScreen pollMs={60_000} />, {}],
+	["Home as /ask", () => <HomeScreen pollMs={60_000} standalone />, {}],
+	["Drawer", () => <DrawerPanel visible onClose={() => {}} onNavigate={() => {}} />, {}],
 	["Today", () => <TodayScreen />, {}],
 	["Inbox", () => <InboxScreen />, {}],
 	["Thread", () => <ThreadScreen />, { contactId: "c_raman" }],
@@ -173,6 +178,17 @@ const TEXT_PAIRS: [keyof Palette, keyof Palette][] = [
 	["danger", "card"],
 	["danger", "dangerSoft"],
 	["good", "card"],
+	// The redesign (D-170): the accent as ink, semantic colours on the canvas, quiet text on surfaces.
+	["accentInk", "bg"],
+	["accentInk", "card"],
+	["accentInk", "primarySoft"],
+	["muted", "cardAlt"],
+	["onBubbleOut", "bubbleOut"],
+	["onGood", "good"],
+	["danger", "bg"],
+	["good", "bg"],
+	["text", "sim"],
+	["accentInk", "accentSoft"],
 ];
 
 describe("contrast (WCAG AA)", () => {

@@ -20,7 +20,7 @@ export default function InvoicesScreen() {
 					<FlatList
 						data={d.invoices}
 						keyExtractor={(i) => i.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="receipt-outline" title="No invoices yet" />}
 						renderItem={({ item: i, index }) => (
 							<Row

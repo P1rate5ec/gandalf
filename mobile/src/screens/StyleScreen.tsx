@@ -115,7 +115,7 @@ export default function StyleScreen() {
 			) : !v || !form ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						<Card>
 							<View style={styles.row}>
@@ -129,7 +129,7 @@ export default function StyleScreen() {
 									value={v.enabled}
 									onValueChange={(on) => void act("switch", () => api.switchStyle(on), on ? "Your style is on." : "Your style is off.")}
 									disabled={busy !== null}
-									trackColor={{ true: t.primary, false: t.border }}
+									trackColor={{ true: t.good, false: t.border }}
 									thumbColor="#FFFFFF"
 									{...WEB_THUMB}
 									accessibilityLabel={`Use my style, ${v.enabled ? "on" : "off"}`}
@@ -149,7 +149,7 @@ export default function StyleScreen() {
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card style={{ padding: 0, gap: 0 }}>
 							{STYLE_PARTS.map((p, i) => (
-								<View key={p.key} style={[styles.part, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]} testID={`style-part-${p.key}`} accessible accessibilityLabel={`${p.title}: ${partWords(v.effective[p.key])}, ${v.overrides[p.key] !== undefined ? "set by you" : v.learned[p.key] !== undefined ? "learned" : "not learned yet"}`}>
+								<View key={p.key} style={[styles.part, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator }]} testID={`style-part-${p.key}`} accessible accessibilityLabel={`${p.title}: ${partWords(v.effective[p.key])}, ${v.overrides[p.key] !== undefined ? "set by you" : v.learned[p.key] !== undefined ? "learned" : "not learned yet"}`}>
 									<Txt variant="small" muted>
 										{p.title}
 									</Txt>

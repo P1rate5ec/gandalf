@@ -64,7 +64,7 @@ export default function ContactScreen() {
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="contact-notice" /> : null}
 			<Loaded r={r}>
 				{(c) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 						<View style={{ paddingHorizontal: space.l, flexDirection: "row", gap: space.s }}>
 							{tel ? <Button label="Call" icon="call" onPress={() => void Linking.openURL(tel)} style={{ flex: 1 }} /> : null}
 							<Button label="Message" kind={tel ? "secondary" : "primary"} icon="chatbubble-outline" onPress={() => setComposing(true)} style={{ flex: 1 }} testID="contact-message" />

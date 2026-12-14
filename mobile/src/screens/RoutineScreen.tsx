@@ -72,7 +72,7 @@ export default function RoutineScreen() {
 			) : !r.data ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 					<View style={{ padding: space.l, gap: space.m }}>
 						<Card>
 							<Pill label={r.data.routine.state === "active" ? "On" : "Paused"} tone={r.data.routine.state === "active" ? "good" : "plain"} />
