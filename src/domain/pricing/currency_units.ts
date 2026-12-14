@@ -67,3 +67,15 @@ export function officeLedgerDecimal(
 		? minorToDecimal(minor, currency)
 		: undefined;
 }
+
+/**
+ * An amount for a report or a brief (D-167): "CAD 2,500.01", "JPY 500", exactly, with thousands
+ * grouped; "CAD 250001 (minor units)" when the currency is not one the platform knows, never a guess.
+ */
+export function reportMoneyText(minor: number, currency: string): string {
+	const decimal = minorToDecimal(minor, currency);
+	if (decimal === undefined) return `${currency} ${minor} (minor units)`;
+	const [whole = "", fraction] = decimal.replace("-", "").split(".");
+	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	return `${minor < 0 ? "-" : ""}${currency} ${grouped}${fraction === undefined ? "" : `.${fraction}`}`;
+}

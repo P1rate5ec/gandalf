@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
+import { HttpBusinessProfile } from "../adapters/google_business/http.js";
 import { HttpCalendar } from "../adapters/google_calendar/http.js";
 import { HttpGmail } from "../adapters/google_gmail/http.js";
 import type { OAuthClient } from "../adapters/oauth/port.js";
@@ -166,5 +167,6 @@ export function connectionsKit(
 		calendar: (token) => new HttpCalendar(token, fetchImpl),
 		quickbooks: (token, where) =>
 			new HttpQuickBooks(token, where.realm_id, where.environment, fetchImpl),
+		business_profile: (token) => new HttpBusinessProfile(token, fetchImpl),
 	};
 }

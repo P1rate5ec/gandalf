@@ -5,7 +5,12 @@
  * no use asks for gmail.send, and the Gmail port has no send at all.
  */
 
-export const CONNECTIONS = ["gmail", "calendar", "quickbooks"] as const;
+export const CONNECTIONS = [
+	"gmail",
+	"calendar",
+	"quickbooks",
+	"google_business",
+] as const;
 export type ConnectionName = (typeof CONNECTIONS)[number];
 
 export const GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly";
@@ -17,6 +22,9 @@ export const CALENDAR_FREEBUSY =
 export const CALENDAR_EVENTS_OWNED =
 	"https://www.googleapis.com/auth/calendar.events.owned";
 export const QUICKBOOKS_ACCOUNTING = "com.intuit.quickbooks.accounting";
+/** Google Business Profile: the one scope its APIs take (reviews included); D-167. */
+export const BUSINESS_MANAGE =
+	"https://www.googleapis.com/auth/business.manage";
 
 export interface UseSpec {
 	readonly key: string;
@@ -109,6 +117,32 @@ export const CATALOG: Readonly<Record<ConnectionName, ConnectionSpec>> = {
 					"Writes a reminder for each overdue invoice for your yes; an approved one goes to your Gmail drafts.",
 				scopes: [QUICKBOOKS_ACCOUNTING],
 				needs: { connection: "gmail", use: "draft_replies" },
+			},
+		],
+	},
+	// D-167: its own connection, not a use of Gmail or Calendar: the Business Profile may be managed
+	// by another Google account, and its one scope (business.manage) is wide, so it is asked for only
+	// when the owner connects this. Gandalf never replies by itself: each reply waits for his yes.
+	google_business: {
+		name: "google_business",
+		title: "Google reviews",
+		vendor: "google",
+		about: "Your Google Business Profile",
+		command: "pnpm connect google_business",
+		uses: [
+			{
+				key: "read_reviews",
+				title: "Read reviews",
+				plain:
+					"Reads your Google reviews so you see them here, writes a reply for each for you to check, and tells you about a low rating. Nothing is changed on Google.",
+				scopes: [BUSINESS_MANAGE],
+			},
+			{
+				key: "reply_reviews",
+				title: "Post replies you approve",
+				plain:
+					"Posts a reply on Google only after you approve its exact words. Gandalf never replies by itself.",
+				scopes: [BUSINESS_MANAGE],
 			},
 		],
 	},

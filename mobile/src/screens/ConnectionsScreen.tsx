@@ -25,7 +25,7 @@ export const STATE_WORDS: Record<ConnectionState, { label: string; tone: "plain"
 type Data = { list: ConnectionsList; invoices: QuickBooksInvoice[] };
 
 /**
- * More > Connections (D-157): Gmail, Google Calendar and QuickBooks, each switchable, narrowed to the
+ * More > Connections (D-157): Gmail, Google Calendar, QuickBooks and Google reviews (D-167), each switchable, narrowed to the
  * uses the owner picks, and disconnectable. Connecting happens on the computer; the phone shows how.
  */
 export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
@@ -82,7 +82,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 			detail:
 				c.name === "quickbooks"
 					? `Gandalf's access is taken back at Intuit, and what was read through it is deleted from the computer. To use it again, connect it on the computer: ${c.connect_command}`
-					: `What was read through it is deleted from the computer. Gmail and Google Calendar share one Google permission: while the other one is connected, Google is not told, so the other keeps working; the last of the two to go ends Google's permission. To use it again, connect it on the computer: ${c.connect_command}`,
+					: `What was read through it is deleted from the computer. Gmail and Google Calendar share one Google permission with Google reviews: while another of them is connected, Google is not told, so the others keep working; the last of them to go ends Google's permission. To use it again, connect it on the computer: ${c.connect_command}`,
 			confirmLabel: "Disconnect",
 			faceId: true,
 			danger: true,

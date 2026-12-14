@@ -39,6 +39,8 @@ export interface ConnectionView {
 		readonly calendars: readonly string[];
 		readonly write_calendar: string | null;
 		readonly environment: "sandbox" | "production" | null;
+		/** Google reviews: the business picked (D-167). */
+		readonly business: string | null;
 	};
 	readonly connected_at: Date | null;
 	readonly last_sync_at: Date | null;
@@ -94,6 +96,11 @@ export async function connectionViews(
 						null)
 					: null,
 				environment: live ? (row.settings.environment ?? null) : null,
+				business: live
+					? (row.settings.business_location_name ??
+						row.settings.business_location ??
+						null)
+					: null,
 			},
 			connected_at: live ? row.connected_at : null,
 			last_sync_at: live ? row.last_sync_at : null,

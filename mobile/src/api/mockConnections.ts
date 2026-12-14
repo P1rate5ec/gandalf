@@ -18,12 +18,17 @@ const USES: Record<string, Omit<ConnectionUse, "on" | "granted">[]> = {
 		{ key: "read_invoices", title: "Read open invoices", plain: "Reads open invoices and balances so you can see them next to Money. Nothing is changed in QuickBooks." },
 		{ key: "draft_reminders", title: "Prepare overdue reminders", plain: "Writes a reminder for each overdue invoice for your yes; an approved one goes to your Gmail drafts." },
 	],
+	google_business: [
+		{ key: "read_reviews", title: "Read reviews", plain: "Reads your business's Google reviews, flags low ratings and writes replies for your yes. Nothing is posted by itself." },
+		{ key: "reply_reviews", title: "Post replies you approve", plain: "Posts on Google the exact reply you approve in Approve, one at a time." },
+	],
 };
 
 const TITLES: Record<string, [string, string]> = {
 	gmail: ["Gmail", "Your business email"],
 	calendar: ["Google Calendar", "Your calendar"],
 	quickbooks: ["QuickBooks Online", "Your accounting"],
+	google_business: ["Google reviews", "Your Google Business Profile"],
 };
 
 function refuse(status: number, code: string, message: string): never {
@@ -40,7 +45,7 @@ function blank(name: string): Connection {
 		account: null,
 		uses: (USES[name] ?? []).map((u) => ({ ...u, on: false, granted: false })),
 		scopes: [],
-		settings: { gmail_label: null, calendars: 0, write_calendar: null, environment: null },
+		settings: { gmail_label: null, calendars: 0, write_calendar: null, environment: null, business: null },
 		connected_at: null,
 		last_sync_at: null,
 		last_sync: "never",
@@ -77,7 +82,19 @@ export class MockConnections {
 			last_sync: "ok",
 			last_sync_note: "4 busy times read.",
 		};
-		this.list = [gmail, calendar, blank("quickbooks")];
+		const reviews: Connection = {
+			...blank("google_business"),
+			state: "on",
+			account: "Birchline Builders",
+			uses: (USES.google_business ?? []).map((u) => ({ ...u, on: true, granted: true })),
+			scopes: ["https://www.googleapis.com/auth/business.manage"],
+			settings: { gmail_label: null, calendars: 0, write_calendar: null, environment: null, business: "Birchline Builders" },
+			connected_at: at(70),
+			last_sync_at: at(1),
+			last_sync: "ok",
+			last_sync_note: "3 reviews read, 1 low.",
+		};
+		this.list = [gmail, calendar, blank("quickbooks"), reviews];
 		this.invoices = [];
 	}
 
@@ -121,7 +138,7 @@ export class MockConnections {
 		if (c.state !== "on") return { outcome: "skipped", note: "It is off, so nothing was read.", connection: c };
 		c.last_sync_at = this.now().toISOString();
 		c.last_sync = "ok";
-		c.last_sync_note = name === "gmail" ? "0 new messages read." : name === "calendar" ? "4 busy times read." : "0 open invoices read.";
+		c.last_sync_note = name === "gmail" ? "0 new messages read." : name === "calendar" ? "4 busy times read." : name === "google_business" ? "3 reviews read, 1 low." : "0 open invoices read.";
 		return { outcome: "ok", note: c.last_sync_note, connection: c };
 	}
 

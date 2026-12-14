@@ -17,6 +17,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 			{ key: "calls", title: "Calls", detail: "Every call, with what was said and the call note", icon: "call-outline", href: "/calls", needs: 2 },
 			{ key: "contacts", title: "Contacts", detail: "Find anyone, edit names and notes, message them", icon: "people-outline", href: "/contacts", needs: 2 },
 			{ key: "leads", title: "Leads", detail: "People who asked for work or a product", icon: "person-add-outline", href: "/leads", needs: 2 },
+			{ key: "reviews", title: "Google reviews", detail: "What customers wrote; replies wait for your yes", icon: "star-outline", href: "/reviews", needs: 2 },
 		],
 	},
 	{
@@ -33,6 +34,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 			{ key: "money", title: "Money", detail: "What you're owed, what's late", icon: "cash-outline", href: "/money", needs: 1 },
 			{ key: "invoices", title: "Invoices", detail: "Issue, record payments, void, dispute", icon: "receipt-outline", href: "/invoices", needs: 2 },
 			{ key: "estimates", title: "Estimates", detail: "Approve, send, mark accepted or declined", icon: "document-text-outline", href: "/estimates", needs: 2 },
+			{ key: "reports", title: "Reports", detail: "Calls, leads, estimates and money by week or month; your weekly brief", icon: "bar-chart-outline", href: "/reports", needs: 2 },
 		],
 	},
 	{
@@ -51,7 +53,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 			{ key: "alerts", title: "Alerts", detail: "Urgent calls flagged for you", icon: "notifications-outline", href: "/alerts", needs: 2 },
 			{ key: "style", title: "Your writing style", detail: "Drafts to customers that sound like you", icon: "create-outline", href: "/style", needs: 2 },
 			{ key: "routines", title: "Routines", detail: "Say it once, like every Monday at 8; it's done on schedule", icon: "alarm-outline", href: "/routines", needs: 2 },
-			{ key: "connections", title: "Connections", detail: "Gmail, Calendar, QuickBooks: on, off, what each may see", icon: "link-outline", href: "/connections", needs: 2 },
+			{ key: "connections", title: "Connections", detail: "Gmail, Calendar, QuickBooks, Google reviews: on, off, what each may see", icon: "link-outline", href: "/connections", needs: 2 },
 			{ key: "text-back", title: "Missed-call text-back", detail: "A text when a call is missed: words, on, off, ask first", icon: "chatbubble-ellipses-outline", href: "/text-back", needs: 2 },
 			{ key: "automations", title: "Automations", detail: "Follow-ups Gandalf runs for you: on, off, try", icon: "repeat-outline", href: "/automations", needs: 1 },
 			{ key: "settings", title: "Settings", detail: "Your computer, simulation, unpair", icon: "settings-outline", href: "/settings", needs: 1 },

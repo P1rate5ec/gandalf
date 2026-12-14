@@ -72,6 +72,7 @@ import type {
 	QuoteTemplate,
 	QuoteTemplateDetail,
 } from "./quotes";
+import type { Report, ReportPeriod, Review, ReviewsView, WeeklyBrief } from "./reviews";
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
@@ -617,6 +618,30 @@ export class GandalfClient implements GandalfApi {
 	}
 	quickBooksInvoices() {
 		return this.request<{ invoices: QuickBooksInvoice[]; as_of: string | null }>("GET", "/connections/quickbooks/invoices");
+	}
+
+	// reviews (D-167)
+	reviews() {
+		return this.request<ReviewsView>("GET", "/reviews");
+	}
+	reviewSeen(id: string) {
+		return this.request<{ seen: true; already: boolean }>("POST", `/reviews/${enc(id)}/seen`, {});
+	}
+	writeReview(id: string) {
+		return this.request<{ review: Review }>("POST", `/reviews/${enc(id)}/write`, {});
+	}
+	replyReview(id: string, text: string, replacing: { approval_id: string; shown_sha256: string } | null) {
+		return this.request<{ review: Review }>("POST", `/reviews/${enc(id)}/reply`, { text, replacing });
+	}
+	reports(period: ReportPeriod, count?: number) {
+		const q = count === undefined ? "" : `&count=${String(count)}`;
+		return this.request<Report>("GET", `/reports?period=${enc(period)}${q}`);
+	}
+	weeklyBrief() {
+		return this.request<{ settings: WeeklyBrief; preview: string | null }>("GET", "/reports/weekly-brief");
+	}
+	setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
+		return this.request<{ settings: WeeklyBrief }>("POST", "/reports/weekly-brief", { enabled: s.enabled, weekday: s.weekday, at: s.at });
 	}
 
 	// --- pushvoice (D-158) ------------------------------------------------------------------

@@ -36,6 +36,7 @@ import { registerOnboard } from "./routes_onboard.js";
 import { registerLiveCalls } from "./routes_livecalls.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerQuotes } from "./routes_quotes.js";
+import { registerReviews } from "./routes_reviews.js";
 import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
@@ -368,6 +369,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerOnboard(scoped, ctx);
 			registerLiveCalls(scoped, ctx);
 			registerQuotes(scoped, ctx);
+			registerReviews(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

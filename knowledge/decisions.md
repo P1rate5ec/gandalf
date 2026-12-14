@@ -1513,3 +1513,36 @@ still his to check.
   still hold, else `stale`), marks the estimate accepted, leaves the lead to the owner, and raises the push
   "A customer answered an estimate." (tab `quotes`). Plan D5 stands: a typed name and tick are enough for
   now; ask counsel before the first real customer. Contract section "quotes". Limits FL-270 to FL-279.
+- **D-167 Google reviews with approval, owner reports, and the weekly brief (lane reviews, 2026-12-13).**
+  (1) Google reviews are a fourth connection, `google_business` ("Google reviews"), not a use on the Gmail or
+  Calendar connection: the Business Profile may be managed by another Google account than the mailbox, its one
+  scope (`business.manage`) is wide and needs Google's separate API approval, and switching or disconnecting it
+  must not touch mail or calendar. It reuses the connections lane's PKCE loopback sign-in, sealed vault, lock,
+  `pnpm connect` (plus `pnpm connect locations` to pick the one business read) and the on/off and use rules;
+  its uses are `read_reviews` and `reply_reviews`, both off until he turns them on. Because Google's revoke ends
+  the whole permission, the shared-grant rule of D-161/D-163 now covers every Google connection (Gmail, Calendar,
+  Google reviews). The adapter (`src/adapters/google_business/`, port, HTTP, fake) uses the v4.9 reviews API
+  (GA) with Account Management v1 and Business Information v1; the v1alpha Reviews API is noted as the
+  successor (research `docs/research/2026-12-13-reviews.md`). Reviews and replies live in their own tables
+  (migration 0028: `business_reviews`, `business_review_replies`, `weekly_brief_settings`), out of the public
+  role's reach; card numbers in review text are redacted before storing. Code writes one reply per unanswered
+  review (fixed sentences by rating band, styled by his writing style when on); his own words replace it as a
+  new reply with a new hash. **No reply is posted without his yes**: a yes names the SHA-256 of the exact words
+  shown, is claimed once, and posts only while `reply_reviews` is on; on the phone it is an `/approvals` entry of
+  kind `review` with Face ID, on the desktop a same-origin form with the hash. A 1 or 2 star review without a
+  reply is a low-rating alert until seen or answered, pushed once as an open signal (tab `reviews`). Turning
+  "Read reviews" off or disconnecting deletes the reviews and replies kept here.
+  (2) Owner reports are counted by SQL in `src/services/reports/report.ts`, never by a model: calls answered and
+  missed, leads by source (email, website, phone, other), lead to estimate and to job, estimates sent and
+  accepted, money invoiced and paid per currency in integer minor units (words only through
+  `src/domain/pricing` `reportMoneyText`), overdue as of now, and the median first response for leads that did not
+  come by phone; by Monday weeks or months in the business zone (`src/domain/reports`), demo rows left out.
+  Phone (More > Reports: single-hue bar charts validated with the data-viz validator, each value as text, read
+  out as one sentence, and a numbers table) and desktop (Reports page, same rules).
+  (3) The weekly brief is its own setting (off by default; a day and a time in business time), not a routine:
+  routines run his instruction through the assistant, while the brief must be built by code. It is built from
+  last week's report and counts of what waits for him (approvals, messages, connection drafts, review replies,
+  low reviews, tasks, alerts, questions), with no names or customer words, and sent once per due time as an
+  owner event of kind `briefing` (pushed as "Your brief is ready." when push is on), guarded by the schedule
+  fires table so two ticks never send twice. Contract section `reviews` in `docs/mobile/api-contract.md`.
+  Limits FL-280 to FL-289.

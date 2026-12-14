@@ -1,4 +1,7 @@
-import type { ConnectionName } from "../../domain/connections/index.js";
+import {
+	CONNECTIONS,
+	type ConnectionName,
+} from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
 import { authOf, type ConnectionsKit, vendorOf } from "./kit.js";
 import { connectionRow, recordDisconnected } from "./records.js";
@@ -38,16 +41,24 @@ export async function googleSibling(
 	deps: ServiceDeps,
 	name: ConnectionName,
 ): Promise<ConnectionName | undefined> {
-	if (vendorOf(name) !== "google") return undefined;
-	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
-	const row = await connectionRow(deps.db, other);
-	return row !== undefined && row.state !== "disconnected" ? other : undefined;
+	for (const other of googleOthers(name)) {
+		const row = await connectionRow(deps.db, other);
+		if (row !== undefined && row.state !== "disconnected") return other;
+	}
+	return undefined;
+}
+
+/** The other Google connections (Gmail, Calendar and, since D-167, Google reviews). */
+function googleOthers(name: ConnectionName): ConnectionName[] {
+	if (vendorOf(name) !== "google") return [];
+	return CONNECTIONS.filter((c) => c !== name && vendorOf(c) === "google");
 }
 
 const LABEL: Record<ConnectionName, string> = {
 	gmail: "Gmail",
 	calendar: "Google Calendar",
 	quickbooks: "QuickBooks",
+	google_business: "Google reviews",
 };
 
 /**
@@ -61,11 +72,12 @@ async function liveGoogleSibling(
 	kit: ConnectionsKit,
 	name: ConnectionName,
 ): Promise<ConnectionName | undefined> {
-	if (vendorOf(name) !== "google") return undefined;
-	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
-	const row = await connectionRow(deps.db, other);
-	if (row === undefined || row.state !== "connected") return undefined;
-	return (await kit.vault.read(other)).ok ? other : undefined;
+	for (const other of googleOthers(name)) {
+		const row = await connectionRow(deps.db, other);
+		if (row === undefined || row.state !== "connected") continue;
+		if ((await kit.vault.read(other)).ok) return other;
+	}
+	return undefined;
 }
 
 /** The vault lock that serializes both Google disconnects (re-review N-1); not a connection name. */

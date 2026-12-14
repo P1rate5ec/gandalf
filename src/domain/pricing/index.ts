@@ -11,6 +11,7 @@ export {
 	minorToDecimal,
 	OFFICE_LEDGER_DIGITS,
 	officeLedgerDecimal,
+	reportMoneyText,
 } from "./currency_units.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {

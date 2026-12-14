@@ -854,3 +854,88 @@ Rules:
    (`id`: the estimate) for a new answer; body "A customer answered an estimate."
 6. D5: a typed name, a tick and the recorded time are enough for now. Ask counsel before the first real
    customer accepts this way.
+## reviews (2026-12-13, lane reviews, D-167)
+
+Same base, token, error shape, time and money rules as v1 (money is `Money`, integer minor units with
+a currency; times are UTC ISO strings; the business zone only decides where a week or month begins).
+Built and tested in simulation only (`tests/integration/phone_api/reviews.test.ts`, a fake Google
+Business Profile). A server older than this section answers `404` for these routes; the app then shows
+its error view on Reviews and Reports.
+
+**Google reviews** are a fourth connection, `google_business` ("Google reviews"), in `GET /connections`
+with uses `read_reviews` and `reply_reviews` (both need Google's one scope `business.manage`).
+`Connection.settings` gains `business: string | null` (the business whose reviews are read; set by
+`pnpm connect locations`). Connecting is done on the computer (`pnpm connect google_business`), never
+from the phone, and it starts off. **Gandalf never replies by itself**: every reply waits in
+`/approvals` as kind `review` (id `review:<uuid>`, `needs_face_id: true`, `payload` = exactly the words
+that are posted), and a yes posts only while `reply_reviews` is on.
+
+```ts
+type ReviewWaiting = {
+  approval_id: string;            // "review:<uuid>": answer it with POST /approvals/:id
+  payload: string; payload_sha256: string;   // identical to the /approvals entry
+  written_by: "code" | "owner"; styled: boolean;   // styled: his writing style changed code's words
+  expires_at: string;
+};
+type Review = {
+  id: string; reviewer: string | null; rating: 1 | 2 | 3 | 4 | 5 | null; comment: string | null;
+  written_at: string;
+  reply: { comment: string; at: string | null; state: "PENDING" | "APPROVED" | "REJECTED" | null } | null;
+  needs_you: boolean;             // 1 or 2 stars, not yet seen and not answered: also pushed
+  waiting: ReviewWaiting | null;
+};
+type ReviewsView = {
+  connection: { state: ConnectionState; reading: boolean; can_reply: boolean;
+                business: string | null; connect_command: string };
+  summary: { total: number; average_tenths: number | null;   // 43 = 4.3 stars
+             low_waiting: number; replies_waiting: number; unanswered: number; last_read_at: string | null };
+  reviews: Review[];              // newest first, at most 100
+  can_reach_providers: boolean;
+};
+type ReportRow = {
+  key: string;                    // the period's first local day, YYYY-MM-DD
+  label: string;                  // "Week of Mon 7 Jan", "January 2030"
+  starts_at: string; ends_at: string; partial: boolean;   // partial: the current one, counted to now
+  calls: { answered: number; missed: number; simulated: number };
+  leads: { total: number; phone: number; website: number; email: number; other: number;
+           estimate_sent: number; became_job: number;
+           to_estimate_pct: number | null; to_job_pct: number | null };
+  estimates: { sent: number; accepted: number };
+  money: { invoiced: Money[]; paid: Money[] };   // one per currency; empty when none
+  response: { median_minutes: number | null; answered: number; waiting: number; words: string | null };
+};
+type Report = { period: "week" | "month"; timezone: string; rows: ReportRow[];   // oldest first
+                overdue: { count: number; sums: Money[] }; as_of: string };
+type WeeklyBrief = { enabled: boolean; weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6;   // 0 is Sunday
+                     at: string;   // "HH:MM", business time
+                     timezone: string; when_words: string; next_at: string | null; last_sent_at: string | null };
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /reviews` | | `ReviewsView` |
+| `POST /reviews/:id/seen` | `{}` | `{ seen: true, already: boolean }`; `404 not_found` |
+| `POST /reviews/:id/write` | `{}` | `{ review: Review }` with code's reply waiting; `409 already_waiting`, `404 not_found` |
+| `POST /reviews/:id/reply` | `{ "text": string, "replacing": { "approval_id", "shown_sha256" } \| null }` | `{ review: Review }` with the owner's words waiting (the old reply is withdrawn); `409 changed` (the reply shown is not the one waiting), `422 bad_reply` (empty, over 4096 bytes, a card number, control characters) |
+| `GET /reports?period=week\|month&count=1..26` | | `Report` (8 weeks or 6 months by default); `400 bad_request`, `409 bad_timezone` |
+| `GET /reports/weekly-brief` | | `{ settings: WeeklyBrief, preview: string \| null }` (the words it would send now) |
+| `POST /reports/weekly-brief` | `{ "enabled": boolean, "weekday": 0..6, "at": "HH:MM" }` | `{ settings: WeeklyBrief }`; `422 bad_day \| bad_time \| bad_timezone` |
+
+Rules:
+
+1. A reply is answered only through `POST /approvals/:id` with the digest of the words shown; the phone asks
+   for Face ID first. `approved` means Google took it; Google moderates replies, so `reply.state` is
+   `PENDING` until Google says otherwise. `refused` with Google reviews off or "Post replies" off.
+2. Changing the words makes a new reply with a new `approval_id` and hash; the old one can no longer be
+   approved. Code writes one reply per review by itself (in his style when on); `write` asks for another.
+3. A low rating (1 or 2 stars) with no reply is `needs_you` until `seen` or a reply is posted; it is pushed
+   once as "A low Google review needs you." (link tab `reviews`, id the review's id).
+4. Report figures are counted on the computer by SQL, never by a model. Demo (seeded) records are left out.
+   `calls` are inbound phone calls (a website form is not a call); `answered` is ended by either side,
+   transferred or at the length limit, `missed` is voicemail or a failure; a call under way is in neither.
+   `response` is minutes from a lead that did not come by phone to the first message sent to that person
+   (the median; `waiting` have none yet). `overdue` is as of now.
+5. The weekly brief is off until set. It is sent once at the chosen business day and time as a `briefing`
+   event (so it shows in the app's events and is pushed as "Your brief is ready." when push is on), with
+   last week's figures and counts of what waits; no names, no customer's words. Weeks missed while the
+   computer was off send one brief, not one each.

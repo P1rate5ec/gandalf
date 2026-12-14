@@ -40,6 +40,7 @@ import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
+import { registerReviewRoutes } from "./routes_reviews.js";
 import { registerRoutineRoutes } from "./routes_routines.js";
 import { registerSetupRoutes } from "./routes_setup.js";
 import { registerStyleRoutes } from "./routes_style.js";
@@ -300,6 +301,11 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	registerOfficeRoutes(app as unknown as FastifyInstance, ctx);
 	registerRoutineRoutes(app as unknown as FastifyInstance, ctx);
 	registerLiveRoutes(app as unknown as FastifyInstance, ctx);
+	registerReviewRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		deps.connections,
+	);
 	registerPhotoRoutes(app as unknown as FastifyInstance, ctx, deps.job_photos);
 	registerSetupRoutes(app as unknown as FastifyInstance, ctx, deps.onboard);
 	const deskView = (): DeskView => desk.view();

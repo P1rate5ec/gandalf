@@ -254,7 +254,7 @@ test("the server refuses the runtime role any read of the phone tables", async (
 // Review F-2 (2026-12-13, D-161): the owner's drafts, invoices, routines and style are not the
 // public role's to read; booking's calendar tables are.
 test("the server refuses the runtime role any read of the owner's records, not of booking's calendar", async () => {
-	expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+	expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(10); // seven, then three of D-167
 	for (const table of PUBLIC_NO_ACCESS_TABLES)
 		expect(
 			await sqlState(runtime, `SELECT count(*) FROM "${table}"`),

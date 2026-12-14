@@ -43,6 +43,11 @@ export const PLACES: readonly Place[] = [
 		tabs: [
 			tab("/", "Home", "What is waiting for you, and the latest calls"),
 			tab("/approvals", "Approvals", "What waits for your yes"),
+			tab(
+				"/reviews",
+				"Reviews",
+				"Your Google reviews and the replies you approve",
+			),
 			tab("/tasks", "Tasks", "Work that was asked for, urgent first"),
 			tab(
 				"/unanswered",
@@ -106,6 +111,11 @@ export const PLACES: readonly Place[] = [
 			tab("/money", "Money", "Who owes what, and what came in"),
 			tab("/invoices", "Invoices", "What you billed, and what was paid"),
 			tab("/resale/sales", "Sales", "What you sold from the shop"),
+			tab(
+				"/reports",
+				"Reports",
+				"Calls, leads, estimates and money by week or month",
+			),
 		],
 	},
 	{
