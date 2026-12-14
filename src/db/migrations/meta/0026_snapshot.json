@@ -1,6 +1,6 @@
 {
 	"id": "9d6ee390-5ab4-4a84-a4d1-6ea34e9e3440",
-	"prevId": "7bee79b3-cca7-49e7-acfc-dfc278376683",
+	"prevId": "aca4c6bc-1d4e-4ea0-af3a-697a44285ae2",
 	"version": "7",
 	"dialect": "postgresql",
 	"tables": {
@@ -8356,6 +8356,18 @@
 					"type": "text",
 					"primaryKey": false,
 					"notNull": false
+				},
+				"source_url": {
+					"name": "source_url",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"import_id": {
+					"name": "import_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {
@@ -8390,6 +8402,15 @@
 					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
+				},
+				"fact_proposals_import_id_website_imports_id_fk": {
+					"name": "fact_proposals_import_id_website_imports_id_fk",
+					"tableFrom": "fact_proposals",
+					"tableTo": "website_imports",
+					"columnsFrom": ["import_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
 				}
 			},
 			"compositePrimaryKeys": {},
@@ -8402,11 +8423,15 @@
 				},
 				"fact_proposals_source_check": {
 					"name": "fact_proposals_source_check",
-					"value": "\"fact_proposals\".\"source\" in ('onboarding', 'assistant', 'inspection_ui')"
+					"value": "\"fact_proposals\".\"source\" in ('onboarding', 'assistant', 'inspection_ui', 'website')"
 				},
 				"fact_proposals_confirmed_check": {
 					"name": "fact_proposals_confirmed_check",
 					"value": "(\"fact_proposals\".\"state\" = 'confirmed') = (\"fact_proposals\".\"file_sha256\" is not null)"
+				},
+				"fact_proposals_website_check": {
+					"name": "fact_proposals_website_check",
+					"value": "(\"fact_proposals\".\"source\" = 'website') = (\"fact_proposals\".\"source_url\" is not null and \"fact_proposals\".\"import_id\" is not null)"
 				}
 			},
 			"isRLSEnabled": false
@@ -11652,6 +11677,106 @@
 				"web_inquiries_kind_check": {
 					"name": "web_inquiries_kind_check",
 					"value": "\"web_inquiries\".\"kind\" in ('estimate', 'booking', 'booking_request', 'change_request')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.website_imports": {
+			"name": "website_imports",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"address": {
+					"name": "address",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"state": {
+					"name": "state",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"outcome": {
+					"name": "outcome",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"pages_json": {
+					"name": "pages_json",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"facts": {
+					"name": "facts",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"used_model": {
+					"name": "used_model",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"finished_at": {
+					"name": "finished_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"website_imports_started_idx": {
+					"name": "website_imports_started_idx",
+					"columns": [
+						{
+							"expression": "started_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"website_imports_state_check": {
+					"name": "website_imports_state_check",
+					"value": "\"website_imports\".\"state\" in ('done', 'failed')"
+				},
+				"website_imports_outcome_check": {
+					"name": "website_imports_outcome_check",
+					"value": "\"website_imports\".\"outcome\" is null or \"website_imports\".\"outcome\" ~ '^[a-z_]{1,40}$'"
+				},
+				"website_imports_address_check": {
+					"name": "website_imports_address_check",
+					"value": "char_length(\"website_imports\".\"address\") between 9 and 300 and \"website_imports\".\"address\" like 'https://%'"
+				},
+				"website_imports_facts_check": {
+					"name": "website_imports_facts_check",
+					"value": "\"website_imports\".\"facts\" >= 0"
 				}
 			},
 			"isRLSEnabled": false
