@@ -1602,3 +1602,19 @@ still his to check.
   (6) Recent chats are kept in memory only (no API added). (7) `/routines`, `/connections` and `/style` are
   now registered inside the pairing guard, and a test keeps every route but pairing there. No server or API
   change. Limits FL-300 to FL-309.
+- **D-172 The phone app renders only what changed: shared answers, a subscribed poll beat, memoised rows
+  and tuned lists (lane `perf`, 2026-12-14).** Bobby asked for "high fps refresh and smooth scrolling".
+  Measured first (Jest render counts with React's `<Profiler>`; frame times on the Expo web export with the
+  CPU slowed 4x), then: (1) `useResource` keeps the objects of everything that did not change in an answer
+  read again (`lib/share.ts` `shareEqual`, list items matched by id), so a poll that finds nothing new
+  renders nothing and one changed row renders that row; its returned object and functions are stable.
+  (2) The live poll's tick and latest event are a subscription (`useLiveTick`, `useOnLiveTick`) instead of
+  part of `useLive()`'s value, which now holds the approvals count and `refreshApprovals` only. (3) Inbox,
+  Jobs, Contacts, Calls: memoised rows, stable `renderItem` and `keyExtractor`, `LIST_TUNING` (12 first,
+  batches of 6, a window of 7, `removeClippedSubviews` on Android only); no `getItemLayout` because no row
+  has a fixed height. (4) Today's needs list is a virtualised `FlatList` (it was a `ScrollView` over every
+  row). (5) Home's stream pieces and Thread's messages are memoised with stable callbacks, so typing renders
+  the composer only. (6) No dependency added: FlashList was not needed by the measurements. (7) A render-
+  count budget test guards (1), (3) and (5); `mobile/scripts/scroll-perf.mjs` (not in CI) measures frames;
+  practice-only long lists through `api/mockBulk.ts` (`__gandalfMockRows`, mock mode only). No server, API
+  or look change. Numbers in `docs/mobile/performance.md`. Limits FL-325 to FL-329.

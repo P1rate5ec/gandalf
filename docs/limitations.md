@@ -2282,3 +2282,18 @@ computer. Commands and counts: `docs/sessions/2026-12-14-redesign.md`.
 | FL-307 | "Job note" puts "Add a note to the job for " in the box for the owner to finish and send to the assistant; there is no phone route that adds a note to a job directly, so the note is written only if the assistant's tools do it | open, 2026-12-14 |
 | FL-308 | Dark first: with no light or dark setting reported (`useColorScheme()` null) the app is dark. Contrast is checked by numbers for the pairs listed in the accessibility test, not by eye on a device in sunlight | open, 2026-12-14 |
 | FL-309 | A route file added by another branch without a `Stack.Screen` inside the pairing guard in `_layout.tsx` now fails `redesign.test.tsx` on purpose (before this lane `/routines`, `/connections` and `/style` were outside the guard; they are now inside it) | open (note for merging), 2026-12-14 |
+
+## 2026-12-14: phone app rendering performance (lane perf, D-172), measured in simulation only
+
+Proved by `npx jest src/__tests__/render_budget.test.tsx src/__tests__/perf.test.tsx` (render budgets and
+the pieces behind them) and by `node scripts/scroll-perf.mjs` on the Expo web export (frame times with the
+CPU slowed 4x). Numbers: `docs/mobile/performance.md`. Nothing ran on a phone. Commands and counts:
+`docs/sessions/2026-12-14-perf.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-325 | The frame times are from the Expo web export in headless desktop Chromium with Chrome's CPU throttling at 4x: a proxy for a phone, not a device measurement. React Native on iOS and Android renders through native views, Hermes and its own threads; no frame rate, dropped-frame count or blank-area measure has been taken on a real iPhone or Android phone | open, 2026-12-14 |
+| FL-326 | "High fps": headless Chromium draws at 60 Hz, so the measurements cannot show 120 Hz (ProMotion) behaviour, where a frame has 8.3 ms. Whether scrolling holds 120 Hz on an iPhone Pro is not known | open, 2026-12-14 |
+| FL-327 | FlashList was not added: after the changes the web proxy dropped no frames at 300 extra rows, so its gain could not be measured here. Lists of thousands of rows on a slow Android phone are untested | open, 2026-12-14 |
+| FL-328 | A person's conversation (Thread), Money's unpaid invoices, Approve, Reviews, Routines and Home's chat still draw every item in a `ScrollView`. A poll that finds nothing new no longer renders them and typing no longer renders Thread's or Home's messages, but a very long conversation or list is drawn in full on opening and on a real change | open, 2026-12-14 |
+| FL-329 | The render budgets count renders of the shared leaf components (`Txt`, `Row`, `Icon`, `Pill`) as each screen imports them; a component that renders text without them, or a list drawn by a library, would not be counted. In Jest a list draws only its first rows (no layout), so the counts are per screenful | open, 2026-12-14 |
