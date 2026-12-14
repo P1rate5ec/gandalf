@@ -139,7 +139,7 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>

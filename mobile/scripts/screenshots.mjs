@@ -88,7 +88,37 @@ for (const scheme of ["light", "dark"]) {
 	const p = scheme === "light" ? "" : "dark-";
 	const { ctx, page } = await session(scheme);
 
+	// Home: the conversation the app opens on (D-170).
 	await open(page, "/", 1500);
+	await shot(page, `${p}00-home`);
+	await shot(page, `${p}00-home-end`, true);
+	await page.getByTestId("open-drawer").click();
+	await page.waitForTimeout(700);
+	await shot(page, `${p}00b-drawer`);
+	if (scheme === "light") await shot(page, `${p}00b-drawer-end`, true);
+	await page.getByTestId("drawer-close").click();
+	await page.waitForTimeout(500);
+	await page.getByTestId("composer-plus").click();
+	await page.waitForTimeout(600);
+	await shot(page, `${p}00c-plus-menu`);
+	await open(page, "/", 1500);
+	await page.getByTestId("chip-check-day").click();
+	await page.waitForTimeout(1700);
+	await shot(page, `${p}00d-home-running`);
+	await page.waitForTimeout(3500);
+	await shot(page, `${p}00e-home-answer`);
+	if (scheme === "light") {
+		await page.getByTestId("ask-input").fill("Who owes me money?");
+		await page.waitForTimeout(200);
+		await shot(page, `${p}00f-home-typing`);
+		await page.getByTestId("open-drawer").click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}00g-drawer-with-chat`);
+		await page.getByTestId("drawer-close").click();
+		await page.waitForTimeout(400);
+	}
+
+	await open(page, "/today", 1500);
 	await shot(page, `${p}01-today`);
 	if (scheme === "light") await shot(page, `${p}01-today-end`, true);
 
@@ -148,6 +178,13 @@ for (const scheme of ["light", "dark"]) {
 
 	await open(page, "/automations");
 	await shot(page, `${p}11-automations`);
+
+	await open(page, "/routines");
+	await shot(page, `${p}11b-routines`);
+	await open(page, "/connections");
+	await shot(page, `${p}11c-connections`);
+	await open(page, "/style");
+	await shot(page, `${p}11d-style`);
 
 	await open(page, "/settings", 1300);
 	await shot(page, `${p}12-settings`);

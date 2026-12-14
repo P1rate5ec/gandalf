@@ -47,7 +47,7 @@ export default function CallsScreen() {
 					<FlatList
 						data={[...d.calls, ...more]}
 						keyExtractor={(c) => c.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="call-outline" title="No calls yet" detail="Calls show up here as the receptionist takes them." />}
 						renderItem={({ item: c, index }) => (
 							<Row

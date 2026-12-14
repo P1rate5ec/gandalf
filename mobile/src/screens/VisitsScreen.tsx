@@ -26,7 +26,7 @@ export default function VisitsScreen() {
 						<SectionList
 							sections={sections}
 							keyExtractor={(a) => a.id}
-							refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+							refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 							ListEmptyComponent={<EmptyView icon="calendar-outline" title="No visits booked" />}
 							renderSectionHeader={({ section }) => <SectionTitle>{section.title}</SectionTitle>}
 							renderItem={({ item: a, index }) => (

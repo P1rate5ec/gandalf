@@ -42,7 +42,7 @@ export default function ContactsScreen() {
 					<FlatList
 						data={d.contacts}
 						keyExtractor={(c) => c.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="people-outline" title={q ? "No one matches" : "No contacts yet"} />}
 						renderItem={({ item: c, index }) => (
 							<Row

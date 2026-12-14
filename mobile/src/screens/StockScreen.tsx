@@ -32,7 +32,7 @@ export default function StockScreen() {
 					<FlatList
 						data={d.items}
 						keyExtractor={(s) => s.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="cube-outline" title="No stock yet" detail="Take a photo of an item to add it." />}
 						renderItem={({ item: s, index }) => (
 							<Row

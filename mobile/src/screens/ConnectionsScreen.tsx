@@ -106,7 +106,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl, gap: space.m }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Txt variant="small" muted testID="connections-how">
@@ -134,7 +134,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 												value={c.state === "on"}
 												onValueChange={(v) => void flip(c, v)}
 												disabled={busy !== null}
-												trackColor={{ true: t.primary, false: t.border }}
+												trackColor={{ true: t.good, false: t.border }}
 												thumbColor="#FFFFFF"
 												{...WEB_THUMB}
 												accessibilityLabel={`${c.title}, ${c.state === "on" ? "on" : "off"}`}
@@ -153,7 +153,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 									{live && c.state !== "needs_reconnect" ? (
 										<>
 											{c.uses.map((u) => (
-												<View key={u.key} style={[styles.use, { borderTopColor: t.border }]}>
+												<View key={u.key} style={[styles.use, { borderTopColor: t.separator }]}>
 													<View style={{ flex: 1, gap: 2 }}>
 														<Txt>{u.title}</Txt>
 														<Txt variant="small" muted>
@@ -169,7 +169,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 														value={u.on}
 														onValueChange={(v) => void flipUse(c, u.key, v)}
 														disabled={!u.granted || busy !== null}
-														trackColor={{ true: t.primary, false: t.border }}
+														trackColor={{ true: t.good, false: t.border }}
 														thumbColor="#FFFFFF"
 														{...WEB_THUMB}
 														accessibilityLabel={`${u.title}, ${u.on ? "on" : "off"}${u.granted ? "" : ", not allowed"}`}

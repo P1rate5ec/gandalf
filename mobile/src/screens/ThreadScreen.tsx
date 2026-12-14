@@ -48,7 +48,7 @@ export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove
 					styles.bubble,
 					out
 						? { backgroundColor: pending ? t.card : t.bubbleOut, borderColor: pending ? t.accent : t.bubbleOut, borderStyle: pending ? "dashed" : "solid" }
-						: { backgroundColor: t.bubbleIn, borderColor: t.border },
+						: { backgroundColor: t.bubbleIn, borderColor: t.separator },
 				]}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -196,7 +196,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card style={{ padding: 0, gap: 0 }}>
@@ -323,7 +323,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 const styles = StyleSheet.create({
 	small: { flex: 1, minHeight: 44, paddingHorizontal: space.s },
 	payload: { borderRadius: radius.s, borderWidth: StyleSheet.hairlineWidth, padding: space.m },
-	bubble: { maxWidth: "88%", borderRadius: radius.m, padding: space.m, borderWidth: 1.5, gap: 4 },
+	bubble: { maxWidth: "88%", borderRadius: radius.l, padding: space.m, paddingHorizontal: space.l, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
 	note: { flexDirection: "row", gap: space.s, padding: space.m, borderRadius: radius.s, alignItems: "flex-start" },
 	callBtn: { width: TAP, height: TAP, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
 });

@@ -184,7 +184,7 @@ export default function PairScreen() {
 
 const styles = StyleSheet.create({
 	logo: { width: 72, height: 72, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-	input: { minHeight: TAP, borderRadius: radius.m, borderWidth: 1.5, paddingHorizontal: space.l, fontSize: 17 },
+	input: { minHeight: TAP, borderRadius: radius.m, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.l, fontSize: 17 },
 	code: { fontSize: 24, letterSpacing: 6, fontWeight: "700", textAlign: "center" },
 	camera: { height: 300, borderRadius: radius.l, overflow: "hidden", borderWidth: 3 },
 	error: { padding: space.m, borderRadius: radius.s },

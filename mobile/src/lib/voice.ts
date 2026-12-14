@@ -18,6 +18,8 @@ export const RECORDING: RecordingOptions = {
 	sampleRate: 16_000,
 	numberOfChannels: 1,
 	bitRate: 32_000,
+	// The level drives the voice screen's indicator (D-170); it is not sent anywhere.
+	isMeteringEnabled: true,
 	android: { extension: ".m4a", outputFormat: "mpeg4", audioEncoder: "aac", sampleRate: 16_000, maxFileSize: 2_000_000 },
 	ios: {
 		extension: ".wav",
@@ -55,4 +57,14 @@ export const voiceOnThisPlatform = Platform.OS !== "web";
  */
 export function soundsLikeApproval(text: string): boolean {
 	return /\b(approve[ds]?|approving|go ahead|send (it|them)|yes|ok(ay)?|confirm(ed)?|accept(ed)?)\b/i.test(text);
+}
+
+/**
+ * A recorder's level (decibels, about -60 quiet to 0 loud) as 0..1 for the voice screen, or null
+ * when the recorder gives none (then the screen shows a calm pulse instead).
+ */
+export function levelOf(metering: unknown): number | null {
+	if (typeof metering !== "number" || !Number.isFinite(metering)) return null;
+	const clamped = Math.max(-60, Math.min(0, metering));
+	return Math.round(((clamped + 60) / 60) * 100) / 100;
 }

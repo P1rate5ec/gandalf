@@ -24,7 +24,7 @@ export default function EstimatesScreen() {
 					<FlatList
 						data={d.estimates}
 						keyExtractor={(e) => e.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="document-text-outline" title="No estimates yet" />}
 						renderItem={({ item: e, index }) => (
 							<Row

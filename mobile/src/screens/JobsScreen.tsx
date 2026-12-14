@@ -33,7 +33,7 @@ export default function JobsScreen() {
 				<FlatList
 					data={r.data}
 					keyExtractor={(j) => j.id}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 					ListEmptyComponent={<EmptyView icon="hammer-outline" title="No jobs yet" />}
 					renderItem={({ item: j, index }) => (
 						<Row

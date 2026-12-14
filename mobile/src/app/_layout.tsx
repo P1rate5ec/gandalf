@@ -2,10 +2,12 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FieldProvider } from "../offline/FieldContext";
+import { ChatProvider } from "../session/ChatContext";
 import { LiveProvider } from "../session/LiveContext";
 import { PushRouter } from "../session/PushRouter";
 import { SessionProvider, useSession } from "../session/SessionContext";
 import { LoadingView, Screen } from "../ui/components";
+import { DrawerProvider } from "../ui/Drawer";
 import { AppErrorBoundary, RouteErrorBoundary } from "../ui/Recovery";
 import { DARK, LIGHT, useTheme } from "../ui/theme";
 
@@ -23,7 +25,12 @@ function Navigator() {
 	return (
 		<Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }}>
 			<Stack.Protected guard={paired}>
-				<Stack.Screen name="(tabs)" />
+				<Stack.Screen name="index" />
+				<Stack.Screen name="ask" />
+				<Stack.Screen name="today" />
+				<Stack.Screen name="inbox" />
+				<Stack.Screen name="approve" />
+				<Stack.Screen name="more" />
 				<Stack.Screen name="thread/[contactId]" />
 				<Stack.Screen name="jobs/index" />
 				<Stack.Screen name="jobs/[id]" />
@@ -56,6 +63,13 @@ function Navigator() {
 				<Stack.Screen name="reviews" />
 				<Stack.Screen name="reports" />
 				<Stack.Screen name="queue" />
+				<Stack.Screen name="live/index" />
+				<Stack.Screen name="live/[id]" />
+				<Stack.Screen name="text-back" />
+				<Stack.Screen name="style" />
+				<Stack.Screen name="connections" />
+				<Stack.Screen name="routines/index" />
+				<Stack.Screen name="routines/[id]" />
 			</Stack.Protected>
 			<Stack.Protected guard={!paired}>
 				<Stack.Screen name="pair" />
@@ -77,11 +91,15 @@ export default function RootLayout() {
 			<ThemeProvider value={{ ...navTheme, colors: { ...navTheme.colors, background: p.bg, card: p.card, text: p.text, primary: p.primary, border: p.border } }}>
 				<SessionProvider>
 					<LiveProvider>
-						<FieldProvider>
-							<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
-							<Navigator />
-							<PushRouter />
-						</FieldProvider>
+						<ChatProvider>
+							<DrawerProvider>
+								<FieldProvider>
+								<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
+								<Navigator />
+								<PushRouter />
+								</FieldProvider>
+							</DrawerProvider>
+						</ChatProvider>
 					</LiveProvider>
 				</SessionProvider>
 			</ThemeProvider>

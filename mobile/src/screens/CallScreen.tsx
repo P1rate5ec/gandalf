@@ -21,7 +21,7 @@ export default function CallScreen() {
 			<ScreenHeader title={c ? displayName(c.contact, c.from) : "Call"} back subtitle={c ? callDetail(c, tz) : undefined} />
 			<Loaded r={r}>
 				{(c) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 								{c.urgent ? <Pill label="Urgent" tone="danger" /> : null}

@@ -28,7 +28,7 @@ function Toggle({ value, onChange, disabled, label, testID }: { value: boolean; 
 			onValueChange={onChange}
 			disabled={disabled}
 			accessibilityLabel={label}
-			trackColor={{ true: t.primary, false: t.border }}
+			trackColor={{ true: t.good, false: t.border }}
 			testID={testID}
 		/>
 	);

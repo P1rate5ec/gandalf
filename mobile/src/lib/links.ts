@@ -1,6 +1,6 @@
 import type { NeedsYou, TabLink } from "../api/types";
 
-/** Where a link from the computer goes. Unknown tabs fall back to Today. */
+/** Where a link from the computer goes. Unknown tabs fall back to Home ("/", the conversation, which shows what needs you). */
 export function hrefFor(link: TabLink): string {
 	const id = link.id ? encodeURIComponent(link.id) : null;
 	switch (link.tab) {

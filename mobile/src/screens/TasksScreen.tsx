@@ -78,7 +78,7 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 						data={d.tasks}
 						keyExtractor={(x) => x.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView title="No tasks" detail="Callbacks and to-dos from calls show up here." />}
 						renderItem={({ item: task }) => {
 							const open = isOpen(task);
