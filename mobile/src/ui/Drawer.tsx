@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { drawerSections } from "../lib/drawerMenu";
 import { haptic } from "../lib/haptics";
@@ -9,6 +9,7 @@ import { useChats } from "../session/ChatContext";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
 import { Card, Icon, SimulationBanner, Txt } from "./components";
+import { NATIVE_DRIVER, PressableScale, useReduceMotion } from "./motion";
 import { radius, space, useTheme } from "./theme";
 
 /*
@@ -65,29 +66,28 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 	const chats = useChats();
 	const x = useRef(new Animated.Value(-panelWidth)).current;
 	const [shown, setShown] = useState(visible);
-	const reduceMotion = useRef(false);
+	const reduceMotion = useReduceMotion();
 
+	// Opens with a soft spring (a little overshoot is clamped by the panel's edge), closes with a quick
+	// ease; the scrim fades with the panel's position. Transform and opacity only, on the native driver.
 	useEffect(() => {
-		AccessibilityInfo.isReduceMotionEnabled?.()
-			.then((on) => {
-				reduceMotion.current = on;
-			})
-			.catch(() => undefined);
-	}, []);
-
-	useEffect(() => {
-		const native = Platform.OS !== "web";
 		if (visible) {
 			setShown(true);
-			if (reduceMotion.current) x.setValue(0);
-			else Animated.timing(x, { toValue: 0, duration: 220, useNativeDriver: native }).start();
+			if (reduceMotion) x.setValue(0);
+			else Animated.spring(x, { toValue: 0, speed: 18, bounciness: 5, useNativeDriver: NATIVE_DRIVER }).start();
 		} else if (shown) {
-			if (reduceMotion.current) {
+			if (reduceMotion) {
 				x.setValue(-panelWidth);
 				setShown(false);
-			} else Animated.timing(x, { toValue: -panelWidth, duration: 180, useNativeDriver: native }).start(() => setShown(false));
+			} else
+				Animated.timing(x, { toValue: -panelWidth, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(({ finished }) => {
+					if (finished) setShown(false);
+				});
 		}
-	}, [visible, shown, x, panelWidth]);
+	}, [visible, shown, x, panelWidth, reduceMotion]);
+	// The spring may overshoot past 0; never show a gap at the left edge.
+	const panelX = x.interpolate({ inputRange: [-panelWidth, 0, 40], outputRange: [-panelWidth, 0, 0], extrapolate: "clamp" });
+	const scrimOpacity = x.interpolate({ inputRange: [-panelWidth, 0], outputRange: [0, 1], extrapolate: "clamp" });
 
 	const pan = useRef(
 		PanResponder.create({
@@ -107,12 +107,12 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 	const badge = approvalsCount && approvalsCount > 0 ? approvalsCount : 0;
 
 	return (
-		<Modal visible={shown} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+		<Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
 			<View style={{ flex: 1, flexDirection: "row" }}>
 				<Animated.View
 					{...pan.panHandlers}
 					accessibilityViewIsModal
-					style={[styles.panel, { width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: x }] }]}
+					style={[styles.panel, { width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: panelX }] }]}
 					testID="drawer"
 				>
 					<View style={styles.top}>
@@ -126,12 +126,12 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 								</Txt>
 							) : null}
 						</View>
-						<Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" hitSlop={8} style={styles.close} testID="drawer-close">
+						<PressableScale scaleTo={0.9} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" hitSlop={8} style={styles.close} testID="drawer-close">
 							<Icon name="close" size={22} color={t.muted} />
-						</Pressable>
+						</PressableScale>
 					</View>
 					<ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}>
-						<Pressable
+						<PressableScale
 							onPress={() => {
 								haptic("select");
 								chats.newChat();
@@ -144,7 +144,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 						>
 							<Icon name="create-outline" size={20} color={t.text} />
 							<Txt variant="heading">New chat</Txt>
-						</Pressable>
+						</PressableScale>
 
 						<Txt variant="tiny" muted style={styles.label} accessibilityRole="header">
 							RECENT
@@ -155,8 +155,9 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 							</Txt>
 						) : (
 							chats.chats.map((c) => (
-								<Pressable
+								<PressableScale
 									key={c.id}
+									scaleTo={0.98}
 									onPress={() => {
 										haptic("select");
 										chats.openChat(c.id);
@@ -171,7 +172,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 									<Txt numberOfLines={1} style={{ flex: 1 }}>
 										{c.title}
 									</Txt>
-								</Pressable>
+								</PressableScale>
 							))
 						)}
 
@@ -193,8 +194,9 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 								{s.places.map((p) => {
 									const n = p.badge === "approvals" ? badge : 0;
 									return (
-										<Pressable
+										<PressableScale
 											key={p.key}
+											scaleTo={0.98}
 											onPress={() => go(p.href)}
 											accessibilityRole="button"
 											accessibilityLabel={n > 0 ? `${p.title}, ${n} waiting` : p.title}
@@ -210,7 +212,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 													</Txt>
 												</View>
 											) : null}
-										</Pressable>
+										</PressableScale>
 									);
 								})}
 							</View>
@@ -220,7 +222,9 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 						</View>
 					</ScrollView>
 				</Animated.View>
-				<Pressable style={[styles.scrim, { backgroundColor: t.scrim }]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" />
+				<Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
+					<Pressable style={[styles.scrim, { backgroundColor: t.scrim }]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" />
+				</Animated.View>
 			</View>
 		</Modal>
 	);

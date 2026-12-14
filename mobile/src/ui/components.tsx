@@ -19,7 +19,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isApiError } from "../api/client";
+import { haptic } from "../lib/haptics";
 import { useSession } from "../session/SessionContext";
+import { PressableScale } from "./motion";
 import { type Palette, radius, space, TAP, type as typo, useTheme } from "./theme";
 
 export type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -89,7 +91,7 @@ export function IconButton({
 }) {
 	const t = useTheme();
 	return (
-		<Pressable
+		<PressableScale scaleTo={0.9}
 			onPress={onPress}
 			disabled={disabled}
 			accessibilityRole="button"
@@ -104,7 +106,7 @@ export function IconButton({
 			]}
 		>
 			<Icon name={icon} size={iconSize} color={color ?? t.text} />
-		</Pressable>
+		</PressableScale>
 	);
 }
 
@@ -119,7 +121,7 @@ export function ScreenHeader({ title, back, right, subtitle, left }: { title: st
 			<View style={styles.header}>
 				{left}
 				{back ? (
-					<Pressable
+					<PressableScale scaleTo={0.9}
 						onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
 						accessibilityRole="button"
 						accessibilityLabel="Back"
@@ -127,7 +129,7 @@ export function ScreenHeader({ title, back, right, subtitle, left }: { title: st
 						style={({ pressed }) => [styles.back, { backgroundColor: pressed ? t.cardAlt : t.card }]}
 					>
 						<Icon name="chevron-back" size={24} color={t.text} />
-					</Pressable>
+					</PressableScale>
 				) : null}
 				<View style={{ flex: 1 }}>
 					<Txt variant={back ? "title" : "hero"} accessibilityRole="header" numberOfLines={2}>
@@ -201,7 +203,7 @@ export function Button({
 	const quiet = !!disabled && !busy && (kind === "primary" || kind === "good");
 	const c = quiet ? { bg: t.cardAlt, fg: t.muted, border: t.cardAlt } : buttonColors(t, kind);
 	return (
-		<Pressable
+		<PressableScale
 			onPress={onPress}
 			disabled={off}
 			accessibilityRole="button"
@@ -211,7 +213,7 @@ export function Button({
 			testID={testID}
 			style={({ pressed }) => [
 				styles.button,
-				{ backgroundColor: c.bg, borderColor: c.border, opacity: quiet ? 1 : off ? 0.5 : pressed ? 0.8 : 1 },
+				{ backgroundColor: c.bg, borderColor: c.border, opacity: quiet ? 1 : off ? 0.5 : pressed ? 0.88 : 1 },
 				style,
 			]}
 		>
@@ -219,7 +221,7 @@ export function Button({
 			<Txt variant="heading" color={c.fg}>
 				{label}
 			</Txt>
-		</Pressable>
+		</PressableScale>
 	);
 }
 
@@ -306,7 +308,7 @@ export function Row({
 	const line = divider ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator } : null;
 	if (!onPress) return <View style={[styles.row, line]}>{body}</View>;
 	return (
-		<Pressable
+		<PressableScale scaleTo={0.98}
 			onPress={onPress}
 			accessibilityRole="button"
 			accessibilityLabel={accessibilityLabel ?? [title, detail].filter(Boolean).join(". ")}
@@ -315,7 +317,7 @@ export function Row({
 			style={({ pressed }) => [styles.row, line, { backgroundColor: pressed ? t.cardAlt : "transparent" }]}
 		>
 			{body}
-		</Pressable>
+		</PressableScale>
 	);
 }
 
@@ -486,9 +488,12 @@ export function Chips<T extends string>({ label, options, value, onChange, testI
 				{options.map((o) => {
 					const on = o.value === value;
 					return (
-						<Pressable
+						<PressableScale
 							key={o.value}
-							onPress={() => onChange(o.value)}
+							onPress={() => {
+								if (!on) haptic("select");
+								onChange(o.value);
+							}}
 							accessibilityRole="radio"
 							accessibilityState={{ selected: on }}
 							accessibilityLabel={o.label}
@@ -498,7 +503,7 @@ export function Chips<T extends string>({ label, options, value, onChange, testI
 							<Txt variant="small" color={on ? t.onPrimary : t.text} style={{ fontWeight: "700" }}>
 								{o.label}
 							</Txt>
-						</Pressable>
+						</PressableScale>
 					);
 				})}
 			</View>

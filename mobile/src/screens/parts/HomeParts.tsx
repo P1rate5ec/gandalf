@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, ScrollView, StyleSheet, View } from "react-native";
 import type { AskStep } from "../../api/types";
 import { redactCards } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import type { ChatMsg } from "../../session/ChatContext";
 import { Button, Icon, type IconName, Txt } from "../../ui/components";
+import { Appear, NATIVE_DRIVER, PressableScale, TypingDots, useReduceMotion } from "../../ui/motion";
 import { radius, space, TAP, useTheme } from "../../ui/theme";
 import type { Need } from "../TodayScreen";
 import type { TalkState } from "./HoldToTalk";
@@ -40,15 +41,17 @@ function GandalfMark() {
 
 export function BriefMessage({ text }: { text: string }) {
 	return (
-		<View style={styles.assistant} testID="stream-brief" accessible accessibilityLabel={`Gandalf, your brief: ${redactCards(text)}`}>
-			<View style={styles.assistantHead}>
-				<GandalfMark />
-				<Txt variant="tiny" muted style={{ textTransform: "uppercase", letterSpacing: 0.6 }}>
-					Your brief
-				</Txt>
+		<Appear>
+			<View style={styles.assistant} testID="stream-brief" accessible accessibilityLabel={`Gandalf, your brief: ${redactCards(text)}`}>
+				<View style={styles.assistantHead}>
+					<GandalfMark />
+					<Txt variant="tiny" muted style={{ textTransform: "uppercase", letterSpacing: 0.6 }}>
+						Your brief
+					</Txt>
+				</View>
+				<Txt testID="brief">{redactCards(text)}</Txt>
 			</View>
-			<Txt testID="brief">{redactCards(text)}</Txt>
-		</View>
+		</Appear>
 	);
 }
 
@@ -96,7 +99,7 @@ export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
 					</Txt>
 				) : null}
 			</View>
-			<Pressable
+			<PressableScale
 				onPress={() => {
 					haptic("select");
 					onOpen();
@@ -110,7 +113,7 @@ export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
 				<Txt variant="small" style={{ fontWeight: "600" }}>
 					{action}
 				</Txt>
-			</Pressable>
+			</PressableScale>
 		</View>
 	);
 }
@@ -119,7 +122,7 @@ export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
 export function ResultLine({ icon, text, action, onPress, testID }: { icon: IconName; text: string; action: string; onPress: () => void; testID?: string }) {
 	const t = useTheme();
 	return (
-		<Pressable
+		<PressableScale
 			onPress={onPress}
 			accessibilityRole="button"
 			accessibilityLabel={`${text}. ${action}`}
@@ -134,7 +137,7 @@ export function ResultLine({ icon, text, action, onPress, testID }: { icon: Icon
 				{action}
 			</Txt>
 			<Icon name="chevron-forward" size={16} color={t.muted} />
-		</Pressable>
+		</PressableScale>
 	);
 }
 
@@ -143,7 +146,7 @@ function StatusLine({ text, running }: { text: string; running: boolean }) {
 	const t = useTheme();
 	return (
 		<View style={styles.statusLine}>
-			{running ? <ActivityIndicator size="small" color={t.muted} /> : <Icon name="checkmark-circle" size={16} color={t.muted} />}
+			{running ? <TypingDots color={t.muted} size={5} /> : <Icon name="checkmark-circle" size={16} color={t.muted} />}
 			<Txt variant="small" muted style={{ flex: 1 }}>
 				{redactCards(text)}
 			</Txt>
@@ -154,20 +157,22 @@ function StatusLine({ text, running }: { text: string; running: boolean }) {
 /** While Gandalf works: each step as a line, the newest still turning. */
 export function RunningSteps({ steps }: { steps: AskStep[] }) {
 	return (
-		<View style={styles.assistant} testID="ask-steps" accessibilityLiveRegion="polite">
-			<View style={styles.assistantHead}>
-				<GandalfMark />
-				<Txt variant="small" muted>
-					Working on it…
-				</Txt>
+		<Appear>
+			<View style={styles.assistant} testID="ask-steps" accessibilityLiveRegion="polite">
+				<View style={styles.assistantHead}>
+					<GandalfMark />
+					<Txt variant="small" muted>
+						Working on it…
+					</Txt>
+				</View>
+				<View style={{ gap: 6, paddingLeft: 2 }}>
+					{steps.length === 0 ? <StatusLine text="Thinking…" running /> : null}
+					{steps.map((s, i) => (
+						<StatusLine key={`${s.at}_${i}`} text={i === steps.length - 1 ? `${s.text}…` : s.text} running={i === steps.length - 1} />
+					))}
+				</View>
 			</View>
-			<View style={{ gap: 6, paddingLeft: 2 }}>
-				{steps.length === 0 ? <StatusLine text="Thinking…" running /> : null}
-				{steps.map((s, i) => (
-					<StatusLine key={`${s.at}_${i}`} text={i === steps.length - 1 ? `${s.text}…` : s.text} running={i === steps.length - 1} />
-				))}
-			</View>
-		</View>
+		</Appear>
 	);
 }
 
@@ -177,7 +182,7 @@ function FoldedSteps({ id, steps }: { id: string; steps: { at: string; text: str
 	const [open, setOpen] = useState(false);
 	return (
 		<View style={{ gap: 6 }}>
-			<Pressable
+			<PressableScale
 				onPress={() => setOpen((v) => !v)}
 				accessibilityRole="button"
 				accessibilityLabel={open ? "Hide the steps" : `Show the ${steps.length} ${steps.length === 1 ? "step" : "steps"} Gandalf took`}
@@ -190,7 +195,7 @@ function FoldedSteps({ id, steps }: { id: string; steps: { at: string; text: str
 					{`${steps.length} ${steps.length === 1 ? "step" : "steps"}`}
 				</Txt>
 				<Icon name={open ? "chevron-up" : "chevron-down"} size={14} color={t.muted} />
-			</Pressable>
+			</PressableScale>
 			{open ? steps.map((s, i) => <StatusLine key={`${s.at}_${i}`} text={s.text} running={false} />) : null}
 		</View>
 	);
@@ -201,15 +206,15 @@ export function ChatMessage({ m, onOpenApprovals }: { m: ChatMsg; onOpenApproval
 	const who = m.who === "me" ? "You" : m.who === "gandalf" ? "Gandalf" : "Note";
 	if (m.who === "me") {
 		return (
-			<View style={{ alignItems: "flex-end" }}>
+			<Appear style={{ alignItems: "flex-end" }}>
 				<View accessible accessibilityLabel={`${who}: ${m.text}`} style={[styles.mine, { backgroundColor: t.bubbleOut }]}>
 					<Txt color={t.onBubbleOut}>{redactCards(m.text)}</Txt>
 				</View>
-			</View>
+			</Appear>
 		);
 	}
 	return (
-		<View style={styles.assistant}>
+		<Appear style={styles.assistant}>
 			{m.who === "gandalf" ? (
 				<View style={styles.assistantHead}>
 					<GandalfMark />
@@ -222,7 +227,7 @@ export function ChatMessage({ m, onOpenApprovals }: { m: ChatMsg; onOpenApproval
 				</Txt>
 			</View>
 			{m.state === "waiting_approval" ? <Button label="Open Approvals" kind="secondary" onPress={onOpenApprovals} style={{ alignSelf: "flex-start" }} /> : null}
-		</View>
+		</Appear>
 	);
 }
 
@@ -233,7 +238,7 @@ export function SuggestionChips({ chips, onPick, onMore }: { chips: Chip[]; onPi
 	return (
 		<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled" testID="home-chips">
 			{chips.map((c) => (
-				<Pressable
+				<PressableScale
 					key={c.key}
 					onPress={() => {
 						haptic("select");
@@ -245,9 +250,9 @@ export function SuggestionChips({ chips, onPick, onMore }: { chips: Chip[]; onPi
 					style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.separator }]}
 				>
 					<Txt variant="small">{c.label}</Txt>
-				</Pressable>
+				</PressableScale>
 			))}
-			<Pressable
+			<PressableScale
 				onPress={onMore}
 				accessibilityRole="button"
 				accessibilityLabel="More suggestions"
@@ -255,7 +260,7 @@ export function SuggestionChips({ chips, onPick, onMore }: { chips: Chip[]; onPi
 				style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.separator }]}
 			>
 				<Txt variant="small">More</Txt>
-			</Pressable>
+			</PressableScale>
 		</ScrollView>
 	);
 }
@@ -267,16 +272,14 @@ export function SuggestionChips({ chips, onPick, onMore }: { chips: Chip[]; onPi
 export function VoiceState({ state, seconds, level, onStop }: { state: TalkState; seconds: number; level: number | null; onStop: () => void }) {
 	const t = useTheme();
 	const scale = useRef(new Animated.Value(1)).current;
-	const [still, setStill] = useState(false);
-	useEffect(() => {
-		AccessibilityInfo.isReduceMotionEnabled?.()
-			.then(setStill)
-			.catch(() => undefined);
-	}, []);
+	const still = useReduceMotion();
 	const metered = level !== null;
 	useEffect(() => {
-		if (state !== "recording" || still) return;
-		const native = Platform.OS !== "web";
+		if (state !== "recording" || still) {
+			scale.setValue(1);
+			return;
+		}
+		const native = NATIVE_DRIVER;
 		if (metered) {
 			Animated.timing(scale, { toValue: 1 + (level ?? 0) * 0.55, duration: 110, useNativeDriver: native }).start();
 			return;
@@ -309,7 +312,7 @@ export function VoiceState({ state, seconds, level, onStop }: { state: TalkState
 			</View>
 			{recording ? (
 				<View style={styles.voiceBottom} pointerEvents="box-none">
-					<Pressable
+					<PressableScale
 						onPress={onStop}
 						accessibilityRole="button"
 						accessibilityLabel="Stop and see the words"
@@ -317,7 +320,7 @@ export function VoiceState({ state, seconds, level, onStop }: { state: TalkState
 						style={({ pressed }) => [styles.bigStop, { backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.border }]}
 					>
 						<View style={[styles.stopSquare, { backgroundColor: t.text }]} />
-					</Pressable>
+					</PressableScale>
 					<Txt variant="small" muted>
 						Stop
 					</Txt>
