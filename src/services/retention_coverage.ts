@@ -118,6 +118,15 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"job_photos.caption",
 	// The owner's job notes from the phone (lane field, D-168): erased with the job's contact.
 	"owner_job_notes.body",
+	// Google reviews (D-167): the reviewer's name, the review, the reply on Google and the reply
+	// waiting for the owner's yes (and its hash, as for other approved bytes). Deleted when "Read
+	// reviews" is turned off, on disconnect, and when a full read no longer finds the review
+	// (FL-310: not purged by age, not tied to a contact).
+	"business_reviews.reviewer",
+	"business_reviews.comment",
+	"business_reviews.reply_comment",
+	"business_review_replies.comment",
+	"business_review_replies.comment_sha256",
 	// The owner's connections (D-157): deleted on disconnect, on erasure (retention_connections.ts) and by
 	// age, after every read and by `pnpm retention:purge` (review F-7, D-161).
 	"connection_invoices.customer_name",
@@ -128,6 +137,17 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	// Google reviews (D-167): Google's names for the review and the business, Google's and Gandalf's
+	// states, who wrote a reply (code or the owner) and fixed words made by code; the weekly brief's
+	// day time and zone.
+	"business_reviews.external_name",
+	"business_reviews.location",
+	"business_reviews.reply_state",
+	"business_review_replies.state",
+	"business_review_replies.written_by",
+	"business_review_replies.result_note",
+	"weekly_brief_settings.at",
+	"weekly_brief_settings.timezone",
 	// The owner's word into a live call (D-165): kinds, who asked, outcomes and fixed codes.
 	"live_call_requests.kind",
 	"live_call_requests.requested_via",

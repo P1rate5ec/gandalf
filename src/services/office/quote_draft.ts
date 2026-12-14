@@ -5,7 +5,7 @@ import type {
 } from "../../adapters/estimate_drafter/port.js";
 import { priceBookItems } from "../../db/schema.js";
 import type { TaxClass } from "../../domain/office/vocabulary.js";
-import { redactCardNumbers } from "../../domain/safety/redact_card_numbers.js";
+import { redactCardNumbers } from "../../domain/safety/index.js";
 import type { ServiceDeps } from "../deps.js";
 import { auditOwner } from "../follow_ups/owner_common.js";
 import { type DraftLine, quantityOrOne } from "./quote_templates.js";
