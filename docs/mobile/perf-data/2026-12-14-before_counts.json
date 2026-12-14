@@ -1,0 +1,210 @@
+{
+  "rows": 200,
+  "chat": 60,
+  "results": {
+    "Inbox": {
+      "open": {
+        "commits": 3,
+        "ms": 154,
+        "txt": 49,
+        "row": 0,
+        "icon": 19,
+        "pill": 2
+      },
+      "poll tick": {
+        "commits": 1,
+        "ms": 23,
+        "txt": 43,
+        "row": 0,
+        "icon": 13,
+        "pill": 2
+      },
+      "1 row changed": {
+        "commits": 2,
+        "ms": 22,
+        "txt": 86,
+        "row": 0,
+        "icon": 26,
+        "pill": 4
+      },
+      "refresh": {
+        "commits": 2,
+        "ms": 10,
+        "txt": 43,
+        "row": 0,
+        "icon": 13,
+        "pill": 2
+      }
+    },
+    "Jobs": {
+      "open": {
+        "commits": 3,
+        "ms": 15,
+        "txt": 0,
+        "row": 10,
+        "icon": 0,
+        "pill": 10
+      },
+      "poll tick": {
+        "commits": 1,
+        "ms": 9,
+        "txt": 0,
+        "row": 10,
+        "icon": 0,
+        "pill": 10
+      },
+      "1 row changed": {
+        "commits": 1,
+        "ms": 10,
+        "txt": 0,
+        "row": 10,
+        "icon": 0,
+        "pill": 10
+      },
+      "refresh": {
+        "commits": 1,
+        "ms": 8,
+        "txt": 0,
+        "row": 10,
+        "icon": 0,
+        "pill": 10
+      }
+    },
+    "Contacts": {
+      "open": {
+        "commits": 3,
+        "ms": 11,
+        "txt": 0,
+        "row": 10,
+        "icon": 3,
+        "pill": 0
+      },
+      "poll tick": {
+        "commits": 1,
+        "ms": 5,
+        "txt": 0,
+        "row": 10,
+        "icon": 1,
+        "pill": 0
+      },
+      "1 row changed": {
+        "commits": 1,
+        "ms": 4,
+        "txt": 0,
+        "row": 10,
+        "icon": 1,
+        "pill": 0
+      },
+      "refresh": {
+        "commits": 1,
+        "ms": 4,
+        "txt": 0,
+        "row": 10,
+        "icon": 1,
+        "pill": 0
+      },
+      "typing x5": {
+        "commits": 5,
+        "ms": 21,
+        "txt": 0,
+        "row": 50,
+        "icon": 5,
+        "pill": 0
+      }
+    },
+    "Calls": {
+      "open": {
+        "commits": 4,
+        "ms": 18,
+        "txt": 0,
+        "row": 20,
+        "icon": 0,
+        "pill": 26
+      },
+      "poll tick": {
+        "commits": 2,
+        "ms": 17,
+        "txt": 0,
+        "row": 20,
+        "icon": 0,
+        "pill": 26
+      },
+      "1 row changed": {
+        "commits": 2,
+        "ms": 15,
+        "txt": 0,
+        "row": 20,
+        "icon": 0,
+        "pill": 26
+      },
+      "refresh": {
+        "commits": 1,
+        "ms": 8,
+        "txt": 0,
+        "row": 10,
+        "icon": 0,
+        "pill": 13
+      }
+    },
+    "Today": {
+      "open": {
+        "commits": 3,
+        "ms": 134,
+        "txt": 655,
+        "row": 0,
+        "icon": 421,
+        "pill": 0
+      },
+      "poll tick": {
+        "commits": 1,
+        "ms": 77,
+        "txt": 655,
+        "row": 0,
+        "icon": 421,
+        "pill": 0
+      },
+      "1 row changed": {
+        "commits": 1,
+        "ms": 73,
+        "txt": 655,
+        "row": 0,
+        "icon": 421,
+        "pill": 0
+      },
+      "refresh": {
+        "commits": 1,
+        "ms": 97,
+        "txt": 655,
+        "row": 0,
+        "icon": 421,
+        "pill": 0
+      }
+    },
+    "Home": {
+      "poll tick": {
+        "commits": 3,
+        "ms": 38,
+        "txt": 270,
+        "row": 0,
+        "icon": 123,
+        "pill": 15
+      },
+      "refresh": {
+        "commits": 3,
+        "ms": 40,
+        "txt": 270,
+        "row": 0,
+        "icon": 123,
+        "pill": 15
+      },
+      "typing x10": {
+        "commits": 10,
+        "ms": 77,
+        "txt": 900,
+        "row": 0,
+        "icon": 400,
+        "pill": 50
+      }
+    }
+  }
+}

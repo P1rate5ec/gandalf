@@ -1,0 +1,227 @@
+{
+  "at": "2026-12-14T03:17:29.814Z",
+  "rows": 300,
+  "runs": 3,
+  "cpuThrottle": 4,
+  "stepPx": 40,
+  "scrollMs": 5000,
+  "results": {
+    "Inbox": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 250,
+        "max": 266.7,
+        "overPct": 21.7,
+        "frames": 96
+      },
+      "reachedPx": 3840,
+      "stuckFrames": 0,
+      "contentHeight": 12008,
+      "runs": [
+        {
+          "frames": 96,
+          "p50": 16.7,
+          "p95": 250,
+          "max": 300,
+          "overPct": 17.7
+        },
+        {
+          "frames": 92,
+          "p50": 16.7,
+          "p95": 250,
+          "max": 266.7,
+          "overPct": 21.7
+        },
+        {
+          "frames": 106,
+          "p50": 16.7,
+          "p95": 200,
+          "max": 250.1,
+          "overPct": 22.6
+        }
+      ]
+    },
+    "Jobs": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 233.2,
+        "max": 283.3,
+        "overPct": 19.8,
+        "frames": 96
+      },
+      "reachedPx": 3840,
+      "stuckFrames": 0,
+      "contentHeight": 12235,
+      "runs": [
+        {
+          "frames": 96,
+          "p50": 16.7,
+          "p95": 233.2,
+          "max": 283.3,
+          "overPct": 19.8
+        },
+        {
+          "frames": 84,
+          "p50": 16.7,
+          "p95": 233.3,
+          "max": 783.3,
+          "overPct": 21.4
+        },
+        {
+          "frames": 97,
+          "p50": 16.7,
+          "p95": 216.7,
+          "max": 250,
+          "overPct": 19.6
+        }
+      ]
+    },
+    "Contacts": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 66.7,
+        "max": 100,
+        "overPct": 19.1,
+        "frames": 204
+      },
+      "reachedPx": 8160,
+      "stuckFrames": 0,
+      "contentHeight": 15795,
+      "runs": [
+        {
+          "frames": 203,
+          "p50": 16.7,
+          "p95": 66.7,
+          "max": 116.8,
+          "overPct": 19.2
+        },
+        {
+          "frames": 216,
+          "p50": 16.7,
+          "p95": 66.6,
+          "max": 83.3,
+          "overPct": 17.6
+        },
+        {
+          "frames": 204,
+          "p50": 16.7,
+          "p95": 66.7,
+          "max": 100,
+          "overPct": 19.1
+        }
+      ]
+    },
+    "Calls": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 216.7,
+        "max": 366.6,
+        "overPct": 19.6,
+        "frames": 98
+      },
+      "reachedPx": 3920,
+      "stuckFrames": 0,
+      "contentHeight": 12511,
+      "runs": [
+        {
+          "frames": 98,
+          "p50": 16.7,
+          "p95": 216.7,
+          "max": 416.6,
+          "overPct": 20.4
+        },
+        {
+          "frames": 93,
+          "p50": 16.7,
+          "p95": 250.1,
+          "max": 366.6,
+          "overPct": 19.4
+        },
+        {
+          "frames": 107,
+          "p50": 16.7,
+          "p95": 183.4,
+          "max": 250,
+          "overPct": 19.6
+        }
+      ]
+    },
+    "Today": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0,
+        "frames": 301
+      },
+      "reachedPx": 12040,
+      "stuckFrames": 0,
+      "contentHeight": 28829,
+      "runs": [
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    },
+    "Home": {
+      "typing": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0,
+        "frames": 138
+      },
+      "scroll": {
+        "frames": 300,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0
+      },
+      "reachedPx": 2521,
+      "contentHeight": 3218,
+      "runs": [
+        {
+          "frames": 138,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 137,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 140,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    }
+  },
+  "problems": []
+}

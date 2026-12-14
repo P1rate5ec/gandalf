@@ -1,0 +1,227 @@
+{
+  "at": "2026-12-14T03:20:00.641Z",
+  "rows": 300,
+  "runs": 3,
+  "cpuThrottle": 4,
+  "stepPx": 40,
+  "scrollMs": 5000,
+  "results": {
+    "Inbox": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "max": 33.2,
+        "overPct": 0.3,
+        "frames": 300
+      },
+      "reachedPx": 12000,
+      "stuckFrames": 0,
+      "contentHeight": 14793,
+      "runs": [
+        {
+          "frames": 300,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.2,
+          "overPct": 0.3
+        },
+        {
+          "frames": 300,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.2,
+          "overPct": 0.3
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    },
+    "Jobs": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 33.2,
+        "overPct": 0.3,
+        "frames": 300
+      },
+      "reachedPx": 12000,
+      "stuckFrames": 0,
+      "contentHeight": 14944,
+      "runs": [
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 300,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.2,
+          "overPct": 0.3
+        },
+        {
+          "frames": 300,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 33.4,
+          "overPct": 0.3
+        }
+      ]
+    },
+    "Contacts": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0,
+        "frames": 301
+      },
+      "reachedPx": 12040,
+      "stuckFrames": 0,
+      "contentHeight": 14667,
+      "runs": [
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    },
+    "Calls": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "max": 16.8,
+        "overPct": 0,
+        "frames": 301
+      },
+      "reachedPx": 12040,
+      "stuckFrames": 0,
+      "contentHeight": 14995,
+      "runs": [
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    },
+    "Today": {
+      "scroll": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "max": 33.2,
+        "overPct": 0.3,
+        "frames": 300
+      },
+      "reachedPx": 12000,
+      "stuckFrames": 0,
+      "contentHeight": 15869,
+      "runs": [
+        {
+          "frames": 297,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.4,
+          "overPct": 1
+        },
+        {
+          "frames": 300,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 33.2,
+          "overPct": 0.3
+        },
+        {
+          "frames": 301,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    },
+    "Home": {
+      "typing": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0,
+        "frames": 123
+      },
+      "scroll": {
+        "frames": 300,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "overPct": 0
+      },
+      "reachedPx": 2521,
+      "contentHeight": 3218,
+      "runs": [
+        {
+          "frames": 123,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 121,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "overPct": 0
+        },
+        {
+          "frames": 123,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "overPct": 0
+        }
+      ]
+    }
+  },
+  "problems": []
+}
