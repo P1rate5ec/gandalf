@@ -402,7 +402,9 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 						testID="stop-everything"
 					/>
 				</View>
-				<SimulationBanner />
+				<View style={{ paddingBottom: space.s }}>
+					<SimulationBanner />
+				</View>
 			</View>
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
 				<ScrollView
@@ -522,7 +524,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 							onChangeText={setText}
 							placeholder="Ask anything"
 							placeholderTextColor={t.muted}
-							style={[styles.input, { color: t.text }]}
+							style={[styles.input, { color: t.text }, WEB_NO_OUTLINE]}
 							multiline
 							numberOfLines={1}
 							accessibilityLabel="Your question"
@@ -620,6 +622,9 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 		</Screen>
 	);
 }
+
+/** The pill is the field's outline; the web preview's focus ring would draw a second box inside it. */
+const WEB_NO_OUTLINE = (Platform.OS === "web" ? { outlineWidth: 0 } : null) as object | null;
 
 /** What Job note puts in the box: the owner finishes it, then sends. */
 export const JOB_NOTE_START = "Add a note to the job for ";

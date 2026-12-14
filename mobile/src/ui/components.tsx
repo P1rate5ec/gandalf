@@ -196,8 +196,10 @@ export function Button({
 	testID?: string;
 }) {
 	const t = useTheme();
-	const c = buttonColors(t, kind);
 	const off = disabled || busy;
+	// A disabled main button steps back to a quiet surface instead of a dimmed block of ink.
+	const quiet = !!disabled && !busy && (kind === "primary" || kind === "good");
+	const c = quiet ? { bg: t.cardAlt, fg: t.muted, border: t.cardAlt } : buttonColors(t, kind);
 	return (
 		<Pressable
 			onPress={onPress}
@@ -209,7 +211,7 @@ export function Button({
 			testID={testID}
 			style={({ pressed }) => [
 				styles.button,
-				{ backgroundColor: c.bg, borderColor: c.border, opacity: off ? 0.5 : pressed ? 0.8 : 1 },
+				{ backgroundColor: c.bg, borderColor: c.border, opacity: quiet ? 1 : off ? 0.5 : pressed ? 0.8 : 1 },
 				style,
 			]}
 		>

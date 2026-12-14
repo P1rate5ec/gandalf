@@ -1441,3 +1441,24 @@ still his to check.
   and bounds the spoken-email pattern's "dot" chains. Mobile (CI on PR 2): `config:check` requires
   `RECORD_AUDIO` to stay unblocked for hold-to-talk (D-158) and still requires storage and overlay to be
   blocked. N-7 not changed. Limits FL-235 to FL-239.
+
+- **D-170 The phone app opens on the conversation, with a side drawer and a dark-first design system (lane
+  `redesign`, 2026-12-14).** Bobby asked for the iPhone app to look and feel closer to a chat-first assistant
+  app and an operations assistant app he likes; only their patterns are used, never names, logos, artwork or
+  trademark colours. Decisions: (1) Home (`/`) is the conversation (Ask's logic moved to `HomeScreen.tsx`;
+  `AskScreen.tsx` re-exports it and `/ask` shows it as its own page with Back, so alert and push links keep
+  working). (2) A side drawer replaces the five-tab bar; its places come from `moreMenu.ts` through
+  `drawerMenu.ts` (core Today, Inbox, Approvals; then Jobs, Money, Stock, Routines, Connections, Settings;
+  then the rest in their groups), so a place added to `MORE_GROUPS` appears by itself. Every place is a page
+  on top of Home with Back. (3) Home's stream: greeting, the brief as Gandalf's first message, up to two
+  approvals as compact cards whose Approve and Decline appear only after the card is opened and every word is
+  shown (digest of exactly those bytes; Face ID as on Approvals; the shared `useApprovalDecider` and
+  `ApprovalBody` serve both), up to four needs-you cards with one action each, the assistant's questions, the
+  chat with steps folded into the answer. (4) Composer pill: + (stock photo, job photo, job note), hold-to-talk
+  mic, send arrow while typing, Stop while running; holding the mic shows a full-screen voice state using the
+  recorder's metering when available. (5) Design system: dark first (light follows the phone), near-black
+  canvas, surfaces instead of borders, neutral-ink primary actions, one lantern-amber accent, type scale and
+  8-point spacing in `theme.ts`, haptics through `lib/haptics.ts`; documented in `docs/mobile/design.md`.
+  (6) Recent chats are kept in memory only (no API added). (7) `/routines`, `/connections` and `/style` are
+  now registered inside the pairing guard, and a test keeps every route but pairing there. No server or API
+  change. Limits FL-300 to FL-309.

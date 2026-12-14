@@ -13,8 +13,18 @@ app findings (m2, m5, n4, n5); some of the computer's changes it expects (`/me` 
 counts, `refused`, `POST /unpair`, a 60-character phone name) were being built at the same time, so
 the app reads them defensively.
 
-What is in the app:
+What is in the app (look and navigation since 2026-12-14, D-170, [design](../docs/mobile/design.md)):
 
+- **Home** (the app opens here): the conversation with Gandalf. A calm greeting; the brief as
+  Gandalf's first message; what waits for your OK as compact cards (open one to see every word, then
+  Approve with Face ID or Decline); what needs you as cards with one action each; the assistant's
+  questions with an answer box; suggestion chips (Check my day, What needs me, Reply to new leads,
+  Chase invoices, More); the composer pill (+ for a stock photo, a job photo or a job note; hold the
+  mic to talk; the send arrow while typing; Stop while Gandalf works). Gandalf's steps show as
+  status lines that fold into the answer. Holding the mic opens a full-screen listening state.
+- **The side drawer** (menu button on Home, or swipe from the left edge): New chat, this session's
+  chats, then Today, Inbox, Approvals (with a count), Jobs, Money, Stock, Routines, Connections,
+  Settings, and every other place in `src/lib/moreMenu.ts`. It replaced the five-tab bar.
 - **Today**: everything that needs you in one list, from one call to `/today` (alerts first, then
   approvals folded into one card, what the assistant asks, callbacks and tasks, unanswered caller
   questions, overdue invoices), the brief, today's visits, and tiles for calls, leads, approvals,
@@ -22,15 +32,17 @@ What is in the app:
 - **Inbox**: conversations, with Calls, Contacts and Leads one tap away. A conversation shows the
   drafts waiting for you, with Edit, Drop and Send.
 - **Approve**: each approval with the exact words it will send.
-- **Ask**: ask the computer; questions the assistant is waiting on are answered here.
-- **More**, grouped: People (calls, contacts, leads), Work (jobs with photos and Add a photo,
+- **Ask** (`/ask`): the same conversation as its own page, opened by an alert's "Your answer is
+  ready" or Today's mic.
+- **More** (`/more`; every place is also in the drawer), grouped: People (calls, contacts, leads),
+  Work (jobs with photos and Add a photo,
   visits, tasks), Money (money, estimates, invoices), Stock (stock, add by photo, buyer requests:
   waiting, and approved holds you can let go), Gandalf (unanswered questions, alerts, automations
   with Try it and Run now, settings). A place shows only when the computer's `/healthz` lists its
   contract version in `versions`.
 - **Alerts and voice** (lane pushvoice, D-158): Settings > Alerts on this phone turns push alerts on
   (the computer pushes "2 things need you", never a name or an amount; urgent calls are
-  time-sensitive; a tap opens the right screen). Hold the mic on Today or Ask to talk: the words come
+  time-sensitive; a tap opens the right screen). Hold the mic on Home, Ask or Today to talk: the words come
   back into the box to check or change, and nothing is sent until you press Send. Nothing is ever
   approved by voice. Both stay off until Bobby does the steps in "Turning on real push" and "Turning on
   voice" below; until then the app says so plainly.
@@ -39,7 +51,7 @@ What is in the app:
 
 ```
 mobile/
-  src/app/          routes (expo-router): (tabs)/ Today, Inbox, Approve, Ask, More; thread/, jobs/,
+  src/app/          routes (expo-router): index (Home), today, inbox, approve, ask, more; thread/, jobs/,
                     money, stock/, calls/, contacts/, estimates/, invoices/, leads, appointments,
                     tasks, unanswered, alerts, automations, settings, pair
   src/screens/parts/ compose sheet, invoice/estimate lines, photo picker
@@ -50,7 +62,8 @@ mobile/
                     guard.tsx (confirm, then Face ID, then act), photo.ts (resize), photoCache.ts
                     (photos in memory only), base64.ts, biometric.ts, links.ts, moreMenu.ts
   src/session/      pairing storage (secure store), session, live events poll
-  src/ui/           theme (light/dark), shared components, AuthPhoto (a photo fetched with the token)
+  src/ui/           theme (dark first, light follows the phone), shared components, Drawer (side
+                    drawer), AuthPhoto (a photo fetched with the token)
   src/__tests__/    Jest tests
   scripts/screenshots.mjs   Playwright screenshots of every screen in mock mode
   scripts/icons.mjs         draws the icon as SVG and renders the PNGs in assets/
@@ -59,7 +72,7 @@ mobile/
 Adding a place: add its shapes to `src/api/types.ts`, a method to `GandalfApi` + `GandalfClient` +
 `MockGandalf` (mirroring the computer's answers, refusals included), a screen in `src/screens/`, a
 route file in `src/app/` (and a `Stack.Screen` in `src/app/_layout.tsx`), and an entry in
-`src/lib/moreMenu.ts`.
+`src/lib/moreMenu.ts` (the drawer and More list it from there by themselves).
 
 ## Run it
 

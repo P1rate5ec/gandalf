@@ -2149,3 +2149,24 @@ counts: `docs/sessions/2026-12-13-myco-gaps-review-fixes.md`, addendum "Re-revie
 | FL-243 | Erasing the two holders of one email address at the same moment keeps their connection rows until the 30-day purge (V-4) | open, 2026-12-13 |
 | FL-244 | Over the 8000-character cap, an empty style observation is still stored and edit signals count every word as added; no caller reaches the cap today (V-5; corrects FL-239's "learns nothing") | open, 2026-12-13 |
 | FL-245 | A spoken email with more than eight "dot" parts keeps its first parts before the stripped address (V-6); only style learning reads the result, through a fixed vocabulary | open, 2026-12-13 |
+
+## 2026-12-14: mobile redesign, Home conversation and side drawer (D-170), tested in simulation only
+
+Proof (this machine, 2026-12-14): `npm run typecheck` and `npx jest` in `mobile/` (the redesign suite
+`src/__tests__/redesign.test.tsx`, the extended accessibility walk and contrast check, and every earlier
+suite unchanged in its assertions), and Playwright screenshots of the Expo web preview against the mock
+computer (`/mnt/project-files/gandalf-mobile/after-redesign/`). Nothing ran on a phone or against a real
+computer. Commands and counts: `docs/sessions/2026-12-14-redesign.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-300 | Not seen on a real iPhone or Android phone: the drawer's slide and edge swipe (PanResponder, no gesture library), the stack's own back swipe beside the edge strip, haptics, keyboard avoidance of the composer pill, and Face ID asked from an approval in Home's stream are tested only in Jest and the web preview | open, 2026-12-14 |
+| FL-301 | "Recent" chats in the drawer live in memory for the app session only: the computer has no route that lists past conversations and this lane adds no API. Closing the app forgets them; the computer still has each conversation | open (by design until a route exists), 2026-12-14 |
+| FL-302 | Switching to New chat or a recent chat while Gandalf is still working stops watching that question on this screen; the computer finishes it, and its answer is not shown in the old chat (an approval it needs still appears in the stream and on Approvals) | open, 2026-12-14 |
+| FL-303 | The voice level comes from the recorder's metering (`isMeteringEnabled`, read every 120 ms through `getStatus()`); whether expo-audio reports it on iOS with linear PCM at 16 kHz is not checked on a device. Without it the orb pulses slowly, which is the designed fallback. The full-screen voice state was not screenshotted: the web preview cannot record | open, 2026-12-14 |
+| FL-304 | A tap that opens `/ask` (an alert's answer, Today's mic) shows the conversation as its own page on top of Home, a second chat beside Home's; it is listed in Recent but opening it from the drawer loads it into Home | open (accepted), 2026-12-14 |
+| FL-305 | Home asks the computer for `/today`, `/approvals` and `/ask/questions` when it opens and on every new event, where Ask asked only for the questions: three reads instead of one on the first screen. Not measured on a slow link | open, 2026-12-14 |
+| FL-306 | The suggestion chips send fixed English words (`CHIPS` in `HomeScreen.tsx`); what the assistant does with "Reply to new leads" or "Chase invoices" depends on the computer's tools, and any message it drafts still waits for the owner's OK. Not checked against a real assistant | open, 2026-12-14 |
+| FL-307 | "Job note" puts "Add a note to the job for " in the box for the owner to finish and send to the assistant; there is no phone route that adds a note to a job directly, so the note is written only if the assistant's tools do it | open, 2026-12-14 |
+| FL-308 | Dark first: with no light or dark setting reported (`useColorScheme()` null) the app is dark. Contrast is checked by numbers for the pairs listed in the accessibility test, not by eye on a device in sunlight | open, 2026-12-14 |
+| FL-309 | A route file added by another branch without a `Stack.Screen` inside the pairing guard in `_layout.tsx` now fails `redesign.test.tsx` on purpose (before this lane `/routines`, `/connections` and `/style` were outside the guard; they are now inside it) | open (note for merging), 2026-12-14 |
