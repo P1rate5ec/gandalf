@@ -422,14 +422,20 @@ function TemplatesSheet({ visible, onClose, onPick }: { visible: boolean; onClos
 	const { api } = useSession();
 	const [list, setList] = useState<QuoteTemplate[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
-	useEffect(() => {
-		if (!visible) return;
+	const [removed, setRemoved] = useState<string | null>(null);
+	const [removing, setRemoving] = useState<string | null>(null);
+	const load = useCallback(() => {
 		setProblem(null);
 		api
 			.quoteTemplates()
 			.then((r) => setList(r.templates))
 			.catch((e) => setProblem(refusalWords(e)));
-	}, [api, visible]);
+	}, [api]);
+	useEffect(() => {
+		if (!visible) return;
+		setRemoved(null);
+		load();
+	}, [visible, load]);
 	const pick = async (id: string) => {
 		try {
 			onPick(await api.quoteTemplate(id));
@@ -437,11 +443,31 @@ function TemplatesSheet({ visible, onClose, onPick }: { visible: boolean; onClos
 			setProblem(refusalWords(e));
 		}
 	};
+	// A template is put away, never deleted: estimates made from it keep their own lines.
+	const remove = async (t: QuoteTemplate) => {
+		setProblem(null);
+		setRemoving(t.id);
+		try {
+			await api.archiveQuoteTemplate(t.id);
+			setRemoved(`Template ${t.name} removed.`);
+			load();
+		} catch (e) {
+			setProblem(refusalWords(e));
+		} finally {
+			setRemoving(null);
+		}
+	};
 	return (
 		<Sheet visible={visible} title="Start from a template" detail="Price book lines come at today's price." onClose={onClose}>
 			{problem ? <Notice text={problem} tone="danger" /> : null}
+			{removed ? <Notice text={removed} tone="good" testID="quote-template-removed" /> : null}
 			{list?.length === 0 ? <Txt muted>No templates yet. Save one from an estimate's page.</Txt> : null}
-			{list?.map((t, i) => <Row key={t.id} divider={i > 0} icon="copy-outline" title={t.name} detail={`${t.title} · ${t.lines} ${t.lines === 1 ? "line" : "lines"}`} onPress={() => void pick(t.id)} testID={`quote-template-${t.id}`} />)}
+			{list?.map((t, i) => (
+				<View key={t.id}>
+					<Row divider={i > 0} icon="copy-outline" title={t.name} detail={`${t.title} · ${t.lines} ${t.lines === 1 ? "line" : "lines"}`} onPress={() => void pick(t.id)} testID={`quote-template-${t.id}`} />
+					<Button label={`Remove template ${t.name}`} kind="ghost" icon="trash-outline" onPress={() => void remove(t)} busy={removing === t.id} testID={`quote-template-remove-${t.id}`} />
+				</View>
+			))}
 			<Button label="Cancel" kind="secondary" onPress={onClose} />
 		</Sheet>
 	);

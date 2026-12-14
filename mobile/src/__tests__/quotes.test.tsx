@@ -145,6 +145,23 @@ describe("the estimate builder", () => {
 		expect(screen.getByTestId("quote-terms").props.value).toMatch(/Half before we start/);
 	});
 
+	it("removes a template from the list; the others stay", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const archive = jest.spyOn(api, "archiveQuoteTemplate");
+		setParams({ contact: "c_cho", name: "Hannah Cho" });
+		await renderScreen(<QuoteBuilderScreen priceDelayMs={0} />, api);
+		const before = (await api.quoteTemplates()).templates;
+		const gone = before[0]!;
+		await fireEvent.press(await screen.findByTestId("quote-templates-open"));
+		await fireEvent.press(await screen.findByTestId(`quote-template-remove-${gone.id}`));
+		await waitFor(() => expect(archive).toHaveBeenCalledWith(gone.id));
+		expect(await screen.findByTestId("quote-template-removed")).toHaveTextContent(`Template ${gone.name} removed.`);
+		await waitFor(() => expect(screen.queryByTestId(`quote-template-${gone.id}`)).toBeNull());
+		const after = (await api.quoteTemplates()).templates;
+		expect(after.map((t) => t.id)).toEqual(before.slice(1).map((t) => t.id));
+		for (const t of after) expect(screen.getByTestId(`quote-template-${t.id}`)).toBeTruthy();
+	});
+
 	it("changing a sent estimate makes a new version back in draft, with the version seen", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const revise = jest.spyOn(api, "reviseQuote");
