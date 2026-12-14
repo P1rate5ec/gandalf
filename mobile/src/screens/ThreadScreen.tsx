@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { isApiError } from "../api/client";
 import type { Approval, ThreadItem } from "../api/types";
@@ -82,6 +82,22 @@ export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove
 	);
 }
 
+type DraftAct = "edit" | "approve" | "decline";
+
+/**
+ * One message with its draft actions. Memoised with stable callbacks (D-172): typing a reply renders
+ * the reply box, not every message of a long conversation.
+ */
+const ThreadBubble = memo(function ThreadBubble({ item, approval, busy, onApprove, onAct }: { item: ThreadItem; approval: Approval | undefined; busy: boolean; onApprove: () => void; onAct: (act: DraftAct, item: ThreadItem, approval: Approval) => void }) {
+	return (
+		<Bubble
+			item={item}
+			onApprove={onApprove}
+			draft={approval ? { approval, busy, onEdit: () => onAct("edit", item, approval), onRelease: () => onAct("approve", item, approval), onDrop: () => onAct("decline", item, approval) } : undefined}
+		/>
+	);
+});
+
 const mono = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
 export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
@@ -105,6 +121,13 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 	const [reply, setReply] = useState("");
 	const [replying, setReplying] = useState(false);
 	const approvalOf = (item: ThreadItem) => r.data?.waiting.find((a) => a.id === `message:${item.id}`);
+	const openApprove = useCallback(() => router.push("/approve" as never), [router]);
+	const act = useCallback((what: DraftAct, item: ThreadItem, approval: Approval) => {
+		if (what === "edit") {
+			setWords(item.text);
+			setEditing({ item, approval });
+		} else setAsking({ item, approval, answer: what });
+	}, []);
 
 	const answer = async (item: ThreadItem, a: Approval, ans: "approve" | "decline") => {
 		setBusy(item.id);
@@ -239,30 +262,16 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 						{r.data.items.length === 0 ? (
 							<Txt muted>Nothing here yet.</Txt>
 						) : (
-							r.data.items.map((it) => {
-								const a = it.state === "awaiting_approval" ? approvalOf(it) : undefined;
-								return (
-									<Bubble
-										key={it.id}
-										item={it}
-										onApprove={() => router.push("/approve" as never)}
-										draft={
-											a
-												? {
-														approval: a,
-														busy: busy === it.id,
-														onEdit: () => {
-															setWords(it.text);
-															setEditing({ item: it, approval: a });
-														},
-														onRelease: () => setAsking({ item: it, approval: a, answer: "approve" }),
-														onDrop: () => setAsking({ item: it, approval: a, answer: "decline" }),
-													}
-												: undefined
-										}
-									/>
-								);
-							})
+							r.data.items.map((it) => (
+								<ThreadBubble
+									key={it.id}
+									item={it}
+									approval={it.state === "awaiting_approval" ? approvalOf(it) : undefined}
+									busy={busy === it.id}
+									onApprove={openApprove}
+									onAct={act}
+								/>
+							))
 						)}
 					</View>
 					{theyTexted && r.data.contact.phone ? (

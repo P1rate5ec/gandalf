@@ -5,7 +5,7 @@
     "Inbox": {
       "open": {
         "commits": 3,
-        "ms": 171,
+        "ms": 144,
         "txt": 57,
         "row": 0,
         "icon": 21,
@@ -21,7 +21,7 @@
       },
       "1 row changed": {
         "commits": 1,
-        "ms": 5,
+        "ms": 4,
         "txt": 7,
         "row": 0,
         "icon": 4,
@@ -29,7 +29,7 @@
       },
       "refresh": {
         "commits": 1,
-        "ms": 7,
+        "ms": 5,
         "txt": 7,
         "row": 0,
         "icon": 4,
@@ -39,7 +39,7 @@
     "Jobs": {
       "open": {
         "commits": 3,
-        "ms": 23,
+        "ms": 16,
         "txt": 0,
         "row": 12,
         "icon": 0,
@@ -55,7 +55,7 @@
       },
       "1 row changed": {
         "commits": 1,
-        "ms": 5,
+        "ms": 4,
         "txt": 0,
         "row": 1,
         "icon": 0,
@@ -63,7 +63,7 @@
       },
       "refresh": {
         "commits": 1,
-        "ms": 5,
+        "ms": 4,
         "txt": 0,
         "row": 1,
         "icon": 0,
@@ -73,7 +73,7 @@
     "Contacts": {
       "open": {
         "commits": 3,
-        "ms": 17,
+        "ms": 14,
         "txt": 0,
         "row": 12,
         "icon": 3,
@@ -89,7 +89,7 @@
       },
       "1 row changed": {
         "commits": 1,
-        "ms": 4,
+        "ms": 2,
         "txt": 0,
         "row": 1,
         "icon": 1,
@@ -105,7 +105,7 @@
       },
       "typing x5": {
         "commits": 5,
-        "ms": 12,
+        "ms": 10,
         "txt": 0,
         "row": 0,
         "icon": 5,
@@ -115,7 +115,7 @@
     "Calls": {
       "open": {
         "commits": 4,
-        "ms": 32,
+        "ms": 28,
         "txt": 0,
         "row": 24,
         "icon": 0,
@@ -131,7 +131,7 @@
       },
       "1 row changed": {
         "commits": 1,
-        "ms": 3,
+        "ms": 4,
         "txt": 0,
         "row": 1,
         "icon": 0,
@@ -139,7 +139,7 @@
       },
       "refresh": {
         "commits": 1,
-        "ms": 5,
+        "ms": 4,
         "txt": 0,
         "row": 1,
         "icon": 0,
@@ -149,7 +149,7 @@
     "Today": {
       "open": {
         "commits": 3,
-        "ms": 24,
+        "ms": 23,
         "txt": 64,
         "row": 0,
         "icon": 27,
@@ -165,7 +165,7 @@
       },
       "1 row changed": {
         "commits": 1,
-        "ms": 8,
+        "ms": 4,
         "txt": 3,
         "row": 0,
         "icon": 2,
@@ -180,6 +180,24 @@
         "pill": 0
       }
     },
+    "Thread": {
+      "poll tick": {
+        "commits": 1,
+        "ms": 0,
+        "txt": 0,
+        "row": 0,
+        "icon": 0,
+        "pill": 0
+      },
+      "typing x8": {
+        "commits": 8,
+        "ms": 29,
+        "txt": 0,
+        "row": 32,
+        "icon": 8,
+        "pill": 0
+      }
+    },
     "Home": {
       "poll tick": {
         "commits": 1,
@@ -191,7 +209,7 @@
       },
       "refresh": {
         "commits": 3,
-        "ms": 8,
+        "ms": 10,
         "txt": 0,
         "row": 0,
         "icon": 3,
@@ -199,7 +217,7 @@
       },
       "typing x10": {
         "commits": 10,
-        "ms": 24,
+        "ms": 20,
         "txt": 0,
         "row": 0,
         "icon": 0,

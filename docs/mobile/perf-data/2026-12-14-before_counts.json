@@ -205,6 +205,17 @@
         "icon": 400,
         "pill": 50
       }
+    },
+    "Thread": {
+      "typing x8": {
+        "commits": 8,
+        "ms": 244,
+        "txt": 1024,
+        "row": 32,
+        "icon": 520,
+        "pill": 256
+      },
+      "note": "Measured with ThreadScreen.tsx before D-172 and the D-172 data hooks already in place (so no poll-tick row)."
     }
   }
 }

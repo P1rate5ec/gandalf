@@ -19,11 +19,12 @@ import ContactsScreen from "../screens/ContactsScreen";
 import HomeScreen from "../screens/HomeScreen";
 import InboxScreen from "../screens/InboxScreen";
 import JobsScreen from "../screens/JobsScreen";
+import ThreadScreen from "../screens/ThreadScreen";
 import TodayScreen from "../screens/TodayScreen";
 import { type ChatMsg, ChatProvider, useChats } from "../session/ChatContext";
 import { LiveProvider } from "../session/LiveContext";
 import { SessionProvider } from "../session/SessionContext";
-import { PAIRING } from "./helpers";
+import { PAIRING, setParams } from "./helpers";
 
 jest.mock("expo-router", () => {
 	const h = jest.requireActual("./helpers");
@@ -236,6 +237,39 @@ describe("render counts on the busy screens", () => {
 		expect(record("Contacts", "typing x5").row).toBe(0);
 		await wait(400);
 		unmount();
+	});
+
+	it("Thread: a long conversation, then typing a reply", async () => {
+		const { api, mock } = mockApi();
+		const th = (mock as unknown as { state: { threads: { contact: { id: string }; items: { id: string; channel: string; direction: string; text: string; at: string; state?: string }[] }[] } }).state.threads.find((x) => x.contact.id === "c_raman")!;
+		const old = th.items;
+		th.items = [
+			...Array.from({ length: CHAT }, (_, i) => ({
+				id: `ti_${i}`,
+				channel: "sms",
+				direction: i % 2 ? "out" : "in",
+				text: `Message ${i} about the leak under the bathroom sink.`,
+				at: new Date(NOW.getTime() - (CHAT - i) * 600_000).toISOString(),
+				...(i % 2 ? { state: "simulated" } : {}),
+			})),
+			...old,
+		];
+		setParams({ contactId: "c_raman" });
+		try {
+			await mount(<ThreadScreen />, api);
+			expect(screen.queryAllByText(/Message \d+ about the leak/)).toHaveLength(CHAT);
+			expect((await pollTick("Thread", mock)).txt).toBe(0);
+			reset();
+			const box = screen.getByTestId("thread-reply-words");
+			for (const v of ["O", "On", "On ", "On o", "On ou", "On our", "On our w", "On our way"]) await fireEvent.changeText(box, v);
+			const typed = record("Thread", "typing x8");
+			// The reply box's label and the button's words may render; no message does.
+			expect(typed.txt).toBeLessThanOrEqual(8 * 3);
+			expect(typed.pill).toBe(0);
+		} finally {
+			setParams({});
+			th.items = old;
+		}
 	});
 
 	it("Home: a long chat, then a poll tick, a refresh and typing in the composer", async () => {
