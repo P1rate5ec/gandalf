@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { AskStep } from "../../api/types";
 import { redactCards } from "../../lib/format";
@@ -13,9 +13,12 @@ import type { TalkState } from "./HoldToTalk";
  * The pieces of Home's conversation stream (D-170): the calm hero, the brief as Gandalf's first
  * message, compact "needs you" cards with one action, chat messages, Myco-style status lines that
  * collapse into the answer, suggestion chips, and the full-screen voice state.
+ *
+ * D-172: the stream's pieces are memoised and take stable callbacks from Home, so typing in the
+ * composer or a poll that finds nothing new does not render the conversation again.
  */
 
-export function Hero({ greeting, calm }: { greeting: string; calm: boolean }) {
+export const Hero = memo(function Hero({ greeting, calm }: { greeting: string; calm: boolean }) {
 	return (
 		<View style={[styles.hero, calm ? styles.heroCalm : null]} testID="home-hero">
 			<Txt variant="display" accessibilityRole="header" style={calm ? { textAlign: "center" } : undefined}>
@@ -26,7 +29,7 @@ export function Hero({ greeting, calm }: { greeting: string; calm: boolean }) {
 			</Txt>
 		</View>
 	);
-}
+});
 
 /** Gandalf's side of the conversation: plain text on the canvas, no bubble. */
 function GandalfMark() {
@@ -38,7 +41,7 @@ function GandalfMark() {
 	);
 }
 
-export function BriefMessage({ text }: { text: string }) {
+export const BriefMessage = memo(function BriefMessage({ text }: { text: string }) {
 	return (
 		<View style={styles.assistant} testID="stream-brief" accessible accessibilityLabel={`Gandalf, your brief: ${redactCards(text)}`}>
 			<View style={styles.assistantHead}>
@@ -50,15 +53,15 @@ export function BriefMessage({ text }: { text: string }) {
 			<Txt testID="brief">{redactCards(text)}</Txt>
 		</View>
 	);
-}
+});
 
-export function StreamLabel({ children, testID }: { children: string; testID?: string }) {
+export const StreamLabel = memo(function StreamLabel({ children, testID }: { children: string; testID?: string }) {
 	return (
 		<Txt variant="tiny" muted accessibilityRole="header" style={styles.streamLabel} testID={testID}>
 			{children.toUpperCase()}
 		</Txt>
 	);
-}
+});
 
 const ACTION: Record<Need["kind"], string> = {
 	alert: "Open alert",
@@ -78,7 +81,7 @@ export function actionFor(n: Pick<Need, "kind" | "id">): string {
 }
 
 /** A compact "needs you" card: what it is, one line of detail, one action. */
-export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
+export const NeedCard = memo(function NeedCard({ n, onOpen }: { n: Need; onOpen: (href: string) => void }) {
 	const t = useTheme();
 	const action = actionFor(n);
 	return (
@@ -99,7 +102,7 @@ export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
 			<Pressable
 				onPress={() => {
 					haptic("select");
-					onOpen();
+					onOpen(n.href);
 				}}
 				accessibilityRole="button"
 				accessibilityLabel={`${action}: ${n.title}`}
@@ -113,10 +116,10 @@ export function NeedCard({ n, onOpen }: { n: Need; onOpen: () => void }) {
 			</Pressable>
 		</View>
 	);
-}
+});
 
 /** A compact result line with one action ("4 more waiting · Open Approvals"). */
-export function ResultLine({ icon, text, action, onPress, testID }: { icon: IconName; text: string; action: string; onPress: () => void; testID?: string }) {
+export const ResultLine = memo(function ResultLine({ icon, text, action, onPress, testID }: { icon: IconName; text: string; action: string; onPress: () => void; testID?: string }) {
 	const t = useTheme();
 	return (
 		<Pressable
@@ -136,7 +139,7 @@ export function ResultLine({ icon, text, action, onPress, testID }: { icon: Icon
 			<Icon name="chevron-forward" size={16} color={t.muted} />
 		</Pressable>
 	);
-}
+});
 
 /** A status line: a check when done, a spinner when it is the step running now. */
 function StatusLine({ text, running }: { text: string; running: boolean }) {
@@ -152,7 +155,7 @@ function StatusLine({ text, running }: { text: string; running: boolean }) {
 }
 
 /** While Gandalf works: each step as a line, the newest still turning. */
-export function RunningSteps({ steps }: { steps: AskStep[] }) {
+export const RunningSteps = memo(function RunningSteps({ steps }: { steps: AskStep[] }) {
 	return (
 		<View style={styles.assistant} testID="ask-steps" accessibilityLiveRegion="polite">
 			<View style={styles.assistantHead}>
@@ -169,7 +172,7 @@ export function RunningSteps({ steps }: { steps: AskStep[] }) {
 			</View>
 		</View>
 	);
-}
+});
 
 /** Once answered, the steps fold into one line above the answer; a tap opens them. */
 function FoldedSteps({ id, steps }: { id: string; steps: { at: string; text: string }[] }) {
@@ -196,7 +199,7 @@ function FoldedSteps({ id, steps }: { id: string; steps: { at: string; text: str
 	);
 }
 
-export function ChatMessage({ m, onOpenApprovals }: { m: ChatMsg; onOpenApprovals: () => void }) {
+export const ChatMessage = memo(function ChatMessage({ m, onOpenApprovals }: { m: ChatMsg; onOpenApprovals: () => void }) {
 	const t = useTheme();
 	const who = m.who === "me" ? "You" : m.who === "gandalf" ? "Gandalf" : "Note";
 	if (m.who === "me") {
@@ -224,7 +227,7 @@ export function ChatMessage({ m, onOpenApprovals }: { m: ChatMsg; onOpenApproval
 			{m.state === "waiting_approval" ? <Button label="Open Approvals" kind="secondary" onPress={onOpenApprovals} style={{ alignSelf: "flex-start" }} /> : null}
 		</View>
 	);
-}
+});
 
 export type Chip = { key: string; label: string; ask: string };
 

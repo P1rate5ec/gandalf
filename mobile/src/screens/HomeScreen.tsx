@@ -1,9 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, type ScrollViewInstance, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isApiError } from "../api/client";
-import type { Approval, AskState, AskTask, StopResult } from "../api/types";
+import type { Approval, ApprovalAnswer, AskState, AskTask, StopResult } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { type BiometricResult, confirmWithBiometrics } from "../lib/biometric";
 import { containsCardNumber, redactCards } from "../lib/format";
@@ -52,7 +52,7 @@ export const HEARD_NOTE = "Check what Gandalf heard. Change it if you need to, t
 export const NO_SPOKEN_APPROVAL = "Saying yes here doesn't approve anything. Approvals are tapped in Approve, with Face ID.";
 
 /** What the assistant is waiting to hear from the owner (contract v2, `GET /ask/questions`). */
-export function AssistantQuestions() {
+export const AssistantQuestions = memo(function AssistantQuestions() {
 	const t = useTheme();
 	const { api } = useSession();
 	const r = useResource((x) => x.askQuestions());
@@ -105,7 +105,18 @@ export function AssistantQuestions() {
 			})}
 		</View>
 	);
-}
+});
+
+/** One approval in the stream; renders again only when it or its busy state changes (D-172). */
+const StreamApproval = memo(function StreamApproval({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer: (a: Approval, answer: ApprovalAnswer) => void }) {
+	return (
+		<Card style={STREAM_CARD}>
+			<View testID={`home-approval-${a.id}`}>
+				<CompactApproval a={a} busy={busy} onAnswer={(ans) => onAnswer(a, ans)} />
+			</View>
+		</Card>
+	);
+});
 
 /**
  * What Stop everything did, in plain words. "N stopped, M will stop shortly": tasks run by the
@@ -173,6 +184,18 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 		onGone: (id) => approvals.setData((prev) => (prev ? { ...prev, approvals: prev.approvals.filter((x) => x.id !== id) } : prev)),
 		onStale: () => void approvals.refresh(),
 	});
+
+	// Stable callbacks for the memoised stream (D-172): typing renders the composer, not the chat.
+	const go = useCallback((href: string) => router.push(href as never), [router]);
+	const openApprovals = useCallback(() => go("/approve"), [go]);
+	const openToday = useCallback(() => go("/today"), [go]);
+	const deciderRef = useRef(decider);
+	deciderRef.current = decider;
+	const answerApproval = useCallback((a: Approval, ans: ApprovalAnswer) => void deciderRef.current.run(a, ans), []);
+	const refreshAll = useCallback(() => {
+		void today.refresh();
+		void approvals.refresh();
+	}, [today.refresh, approvals.refresh]);
 
 	useEffect(() => {
 		if (params.voice === "1") setVoiceNote(VOICE_NOTE);
@@ -361,13 +384,12 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 		}
 	};
 
-	const go = (href: string) => router.push(href as never);
 	const running = !!task && ACTIVE.includes(task.state);
 	const asked = msgs.some((m) => m.who === "me");
 	const d = today.data;
 	const brief = d?.brief?.trim() ? d.brief : null;
 	// Approvals are shown one by one below; the assistant's questions have their own answer box.
-	const needs = d ? needsOf(d).filter((n) => n.kind !== "approval" && n.kind !== "question") : [];
+	const needs = useMemo(() => (d ? needsOf(d).filter((n) => n.kind !== "approval" && n.kind !== "question") : []), [d]);
 	const waiting: Approval[] = approvals.data?.approvals ?? [];
 	const unreadable = approvals.data?.unreadable ?? [];
 	const calm = !brief && needs.length === 0 && waiting.length === 0 && msgs.length === 0 && !running;
@@ -409,15 +431,12 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
 				<ScrollView
 					ref={scroll}
-					contentContainerStyle={{ paddingHorizontal: space.l, paddingBottom: space.xl, gap: space.m, flexGrow: 1 }}
+					contentContainerStyle={styles.stream}
 					keyboardShouldPersistTaps="handled"
 					refreshControl={
 						<RefreshControl
 							refreshing={today.refreshing || approvals.refreshing}
-							onRefresh={() => {
-								void today.refresh();
-								void approvals.refresh();
-							}}
+							onRefresh={refreshAll}
 							tintColor={t.muted}
 						/>
 					}
@@ -439,32 +458,28 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 						</Card>
 					) : null}
 					{waiting.slice(0, STREAM_APPROVALS).map((a) => (
-						<Card key={a.id} style={{ gap: space.m, padding: space.l }}>
-							<View testID={`home-approval-${a.id}`}>
-								<CompactApproval a={a} busy={decider.busy === a.id} onAnswer={(ans) => void decider.run(a, ans)} />
-							</View>
-						</Card>
+						<StreamApproval key={a.id} a={a} busy={decider.busy === a.id} onAnswer={answerApproval} />
 					))}
 					{waiting.length > STREAM_APPROVALS ? (
 						<ResultLine
 							icon="checkmark-circle-outline"
 							text={`${waiting.length - STREAM_APPROVALS} more waiting`}
 							action="Open Approvals"
-							onPress={() => go("/approve")}
+							onPress={openApprovals}
 							testID="home-more-approvals"
 						/>
 					) : null}
 
 					{needs.length > 0 ? <StreamLabel testID="home-needs-label">Needs you</StreamLabel> : null}
 					{needs.slice(0, STREAM_NEEDS).map((n) => (
-						<NeedCard key={n.id} n={n} onOpen={() => go(n.href)} />
+						<NeedCard key={n.id} n={n} onOpen={go} />
 					))}
 					{d && (needs.length > STREAM_NEEDS || d.appointments.length > 0) ? (
 						<ResultLine
 							icon="sunny-outline"
 							text={needs.length > STREAM_NEEDS ? `${needs.length - STREAM_NEEDS} more, and today's visits` : `${d.appointments.length} ${d.appointments.length === 1 ? "visit" : "visits"} today`}
 							action="Open Today"
-							onPress={() => go("/today")}
+							onPress={openToday}
 							testID="home-see-today"
 						/>
 					) : null}
@@ -473,7 +488,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 
 					{msgs.length > 0 ? <View style={[styles.rule, { backgroundColor: t.separator }]} /> : null}
 					{msgs.map((m) => (
-						<ChatMessage key={m.id} m={m} onOpenApprovals={() => go("/approve")} />
+						<ChatMessage key={m.id} m={m} onOpenApprovals={openApprovals} />
 					))}
 					{running && task ? <RunningSteps steps={task.steps} /> : null}
 				</ScrollView>
@@ -629,7 +644,10 @@ const WEB_NO_OUTLINE = (Platform.OS === "web" ? { outlineWidth: 0 } : null) as o
 /** What Job note puts in the box: the owner finishes it, then sends. */
 export const JOB_NOTE_START = "Add a note to the job for ";
 
+const STREAM_CARD = { gap: space.m, padding: space.l } as const;
+
 const styles = StyleSheet.create({
+	stream: { paddingHorizontal: space.l, paddingBottom: space.xl, gap: space.m, flexGrow: 1 },
 	bar: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.s, minHeight: TAP },
 	rule: { height: StyleSheet.hairlineWidth, marginVertical: space.s },
 	composerWrap: { paddingHorizontal: space.m, paddingTop: space.xs },
