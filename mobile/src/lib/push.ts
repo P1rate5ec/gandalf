@@ -84,7 +84,7 @@ export async function turnOnPush(api: GandalfApi, urgentOnly: boolean): Promise<
 	}
 }
 
-const TABS = new Set(["approve", "inbox", "jobs", "money", "ask", "tasks", "alerts", "unanswered", "answer", "quotes"]);
+const TABS = new Set(["approve", "inbox", "jobs", "money", "ask", "tasks", "alerts", "unanswered", "answer", "quotes", "reviews"]);
 const ID = /^[A-Za-z0-9:_-]{1,80}$/;
 
 /**

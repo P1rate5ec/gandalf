@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { GandalfClient } from "../api/client";
 import { MockGandalf } from "../api/mock";
 import { hrefFor } from "../lib/links";
+import { pushHref } from "../lib/push";
 import { groupsFor } from "../lib/moreMenu";
 import { sha256Hex } from "../lib/sha";
 import ReportsScreen from "../screens/ReportsScreen";
@@ -173,6 +174,9 @@ describe("Reviews and Reports in More, and push links", () => {
 		const places = groupsFor().flatMap((g) => g.places.map((p) => p.href));
 		expect(places).toEqual(expect.arrayContaining(["/reviews", "/reports"]));
 		expect(hrefFor({ tab: "reviews", id: LOW })).toBe("/reviews");
+		// The computer's low-review push (tab `reviews`, D-167) opens Reviews, not Today.
+		expect(pushHref({ link: { tab: "reviews", id: LOW } })).toBe("/reviews");
+		expect(pushHref({ link: { tab: "reviews" } })).toBe("/reviews");
 	});
 });
 
