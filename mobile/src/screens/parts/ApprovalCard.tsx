@@ -69,7 +69,7 @@ export function ApprovalBody({ a, busy, onAnswer }: { a: Approval; busy: boolean
 				/>
 				<Button
 					label="Approve"
-					kind="good"
+					kind="primary"
 					icon={a.needs_face_id ? "scan" : "checkmark"}
 					onPress={() => onAnswer("approve")}
 					busy={busy}

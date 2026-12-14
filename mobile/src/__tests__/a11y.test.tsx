@@ -189,6 +189,8 @@ const TEXT_PAIRS: [keyof Palette, keyof Palette][] = [
 	["good", "bg"],
 	["text", "sim"],
 	["accentInk", "accentSoft"],
+	["good", "goodSoft"],
+	["danger", "cardAlt"],
 ];
 
 describe("contrast (WCAG AA)", () => {

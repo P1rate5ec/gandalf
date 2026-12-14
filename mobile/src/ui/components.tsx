@@ -162,7 +162,7 @@ function buttonColors(t: Palette, kind: ButtonKind) {
 		case "primary":
 			return { bg: t.primary, fg: t.onPrimary, border: t.primary };
 		case "good":
-			return { bg: t.good, fg: t.onGood, border: t.good };
+			return { bg: t.goodSoft, fg: t.good, border: t.goodSoft };
 		case "danger":
 			return { bg: t.danger, fg: t.onDanger, border: t.danger };
 		case "secondary":
