@@ -259,6 +259,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 		expect(PACKAGE_ALLOW_LIST).toEqual({
 			// 2026-11-24: the carrier's socket messages.
 			"adapters/carrier": ["zod"],
+			// 2026-12-13 (lane quotes, D-166): "Draft it for me", an owner folder.
+			"adapters/estimate_drafter": ["@anthropic-ai/sdk"],
 			"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
 			"adapters/llm": ["@anthropic-ai/sdk"],
 			"adapters/logging": ["pino"],

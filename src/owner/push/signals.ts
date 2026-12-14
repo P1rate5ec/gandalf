@@ -109,15 +109,17 @@ function link(tab: string, id?: string): PushLink {
  */
 export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 	const { services, surface } = sources;
-	const [alerts, approvals, questions, answers, lowReviews] = await Promise.all([
-		listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
-		phoneApprovals(sources)
-			.then((r) => r.approvals)
-			.catch(() => []),
-		surface.questions().catch(() => []),
-		listAnswers(services, { unseen: true }).catch(() => []),
-		lowReviewsWaiting(services).catch(() => []),
-	]);
+	const [alerts, approvals, questions, answers, lowReviews] = await Promise.all(
+		[
+			listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
+			phoneApprovals(sources)
+				.then((r) => r.approvals)
+				.catch(() => []),
+			surface.questions().catch(() => []),
+			listAnswers(services, { unseen: true }).catch(() => []),
+			lowReviewsWaiting(services).catch(() => []),
+		],
+	);
 	return [
 		...alerts.map(
 			(a): Signal => ({

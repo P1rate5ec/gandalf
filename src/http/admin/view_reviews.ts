@@ -3,7 +3,14 @@ import type {
 	ReviewsSummary,
 	ReviewView,
 } from "../../services/reviews/views.js";
-import { block, emptyState, pagehead, pill, said } from "./components.js";
+import {
+	block,
+	details,
+	emptyState,
+	pagehead,
+	pill,
+	said,
+} from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -41,11 +48,11 @@ function waitingForm(r: ReviewView, canReply: boolean): SafeHtml {
 		return html`<form class="desk-actions" method="post" action="/reviews/${r.id}/write"><button type="submit">Write a reply for me</button></form>`;
 	return html`<div class="desk-card" role="group" aria-label="Reply waiting for your yes">
 <p><b>Reply waiting for your yes</b>${w.written_by === "owner" ? " (your words)" : w.styled ? " (in your style)" : ""}</p>
-<p class="said" style="white-space: pre-wrap">${w.comment}</p>
+<p class="pre-line">${said(w.comment)}</p>
 <form class="desk-actions" method="post" action="/reviews/replies/${w.id}"><input type="hidden" name="shown_sha256" value="${w.comment_sha256}">
 <button type="submit" name="answer" value="approve" class="btn-primary"${canReply ? "" : " disabled"}>Post on Google</button>
 <button type="submit" name="answer" value="decline">No</button></form>
-${canReply ? "" : html`<p class="hint">Posting needs Google reviews on with "Post replies you approve". Run: pnpm connect google_business</p>`}
+${canReply ? "" : html`<p class="hint">Posting needs Google reviews on, with "Post replies you approve" turned on.</p>${details("How to turn it on", html`<p>Run on this computer: <code>pnpm connect google_business</code></p>`)}`}
 <form method="post" action="/reviews/${r.id}/reply"><input type="hidden" name="replacing_id" value="${w.id}"><input type="hidden" name="shown_sha256" value="${w.comment_sha256}">
 <label class="field"><span>Change the words</span><textarea name="text" rows="4" maxlength="4096" required>${w.comment}</textarea></label>
 <button type="submit">Save my words</button></form></div>`;
@@ -76,9 +83,21 @@ export function reviewsPage(view: ReviewsPageView, fmt: Formatter): SafeHtml {
 		})}
 <p class="hint" role="status">${
 			view.connection.state === "not_connected"
-				? "Google reviews is not connected. Run on this computer: pnpm connect google_business"
-				: `Google reviews is ${view.connection.state.replace("_", " ")}${view.connection.business === null ? ", no business picked (pnpm connect locations)" : `, ${view.connection.business}`}.`
-		}</p>
+				? "Google reviews is not connected."
+				: `Google reviews is ${view.connection.state.replace("_", " ")}${view.connection.business === null ? ", no business picked yet" : `, ${view.connection.business}`}.`
+		}</p>${
+			view.connection.state === "not_connected"
+				? details(
+						"How to connect it",
+						html`<p>Run on this computer: <code>pnpm connect google_business</code></p>`,
+					)
+				: view.connection.business === null
+					? details(
+							"How to pick the business",
+							html`<p>Run on this computer: <code>pnpm connect locations</code></p>`,
+						)
+					: ""
+		}
 ${block(
 	"Summary",
 	html`<p>${s.total} review${s.total === 1 ? "" : "s"}, ${average(s.average_tenths)}. ${s.low_waiting} low rating${s.low_waiting === 1 ? "" : "s"} for you to see; ${s.replies_waiting} repl${s.replies_waiting === 1 ? "y waits" : "ies wait"} for your yes; ${s.unanswered} without a reply on Google.</p>${s.last_read_at === null ? "" : html`<p class="hint">Last read ${fmt.timeInText(s.last_read_at)}.</p>`}`,

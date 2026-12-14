@@ -161,6 +161,8 @@ describe("scope", () => {
 				"POST /v1/calls/:id/spoken",
 				"POST /v1/calls/:id/transfer-result",
 				"POST /v1/text/messages",
+				// D-165: a web chat asks for the owner's lines while he has taken it over.
+				"POST /v1/text/updates",
 			].sort(),
 		);
 	});

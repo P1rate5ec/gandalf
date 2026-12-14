@@ -156,6 +156,6 @@ ${table(
 	})),
 )}
 <p class="hint">Overdue now: ${report.overdue.count === 0 ? "none" : `${report.overdue.count} invoice${report.overdue.count === 1 ? "" : "s"}, ${money(report.overdue.sums)}`}. Simulated calls are counted with the rest${rows.some((r) => r.calls.simulated > 0) ? ` (${rows.reduce((n, r) => n + r.calls.simulated, 0)} in these ${period}s)` : ""}.</p>
-${block("Weekly brief", html`${briefForm(view.brief, fmt)}${view.preview === null ? "" : html`<details><summary>What it would say now</summary><p class="said">${view.preview}</p></details>`}`, "Last week's figures and what waits for you, written by code on the day and time you pick")}`,
+${block("Weekly brief", html`${briefForm(view.brief, fmt)}${view.preview === null ? "" : html`<details><summary>What it would say now</summary><p class="pre-line">${view.preview}</p></details>`}`, "Last week's figures and what waits for you, written by code on the day and time you pick")}`,
 	});
 }

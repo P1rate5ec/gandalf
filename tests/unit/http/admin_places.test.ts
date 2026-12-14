@@ -50,6 +50,9 @@ const OLD = [
 	"/setup",
 	// D-165 (2026-12-13): calls and chats in progress, under Inbox.
 	"/live",
+	// D-167 (2026-12-13): Google reviews under Home, reports under Money.
+	"/reviews",
+	"/reports",
 ];
 
 describe("places (UI-02)", () => {
