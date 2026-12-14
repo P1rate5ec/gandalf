@@ -1,8 +1,9 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError } from "../api/client";
 import type { GandalfApi } from "../api/types";
-import { useLive } from "../session/LiveContext";
+import { shareEqual } from "../lib/share";
+import { useOnLiveTick } from "../session/LiveContext";
 import { useApi } from "../session/SessionContext";
 
 export type Resource<T> = {
@@ -21,10 +22,13 @@ export type Resource<T> = {
  * Loads one thing from the computer, with loading / error / refresh states. Refetches quietly when
  * the screen comes back into view and when the computer reports something new (events poll).
  * A 401 is handled centrally by the client (back to pairing), so it is not shown as an error.
+ *
+ * D-172: an answer read again keeps the objects of everything that did not change (`shareEqual`), so
+ * an unchanged answer renders nothing and a changed one renders only the rows that changed; the
+ * returned object and its functions keep their identity between renders.
  */
 export function useResource<T>(load: (api: GandalfApi) => Promise<T>, key = ""): Resource<T> {
 	const api = useApi();
-	const { tick } = useLive();
 	const [data, setDataState] = useState<T | null>(null);
 	const [error, setError] = useState<unknown>(null);
 	const [loading, setLoading] = useState(true);
@@ -49,7 +53,7 @@ export function useResource<T>(load: (api: GandalfApi) => Promise<T>, key = ""):
 				const v = await loadRef.current(api);
 				if (!alive.current) return;
 				hasData.current = true;
-				setDataState(v);
+				setDataState((prev) => shareEqual(prev, v));
 				setError(null);
 			} catch (e) {
 				if (!alive.current) return;
@@ -84,21 +88,13 @@ export function useResource<T>(load: (api: GandalfApi) => Promise<T>, key = ""):
 		}, [run]),
 	);
 
-	const lastTick = useRef(tick);
-	useEffect(() => {
-		if (tick !== lastTick.current) {
-			lastTick.current = tick;
-			void run("quiet");
-		}
-	}, [tick, run]);
+	useOnLiveTick(() => void run("quiet"));
 
-	return {
-		data,
-		error,
-		loading: loading && !data,
-		refreshing,
-		refresh: () => run("refresh"),
-		reload: () => run("load"),
-		setData: (fn) => setDataState((prev) => fn(prev)),
-	};
+	const refresh = useCallback(() => run("refresh"), [run]);
+	const reload = useCallback(() => run("load"), [run]);
+	const setData = useCallback((fn: (prev: T | null) => T | null) => setDataState((prev) => fn(prev)), []);
+	return useMemo(
+		() => ({ data, error, loading: loading && !data, refreshing, refresh, reload, setData }),
+		[data, error, loading, refreshing, refresh, reload, setData],
+	);
 }
