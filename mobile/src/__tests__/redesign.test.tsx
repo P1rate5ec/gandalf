@@ -391,8 +391,9 @@ describe("design system", () => {
 		expect(paletteFor(undefined)).toBe(DARK);
 	});
 
-	it("keeps one accent: the same lantern amber in both palettes", () => {
-		expect(DARK.accent).toBe(LIGHT.accent);
+	it("keeps one quiet accent (D-171): white in dark, a soft pastel in light", () => {
+		expect(DARK.accent).toBe(DARK.text);
+		expect(LIGHT.accent).not.toBe(LIGHT.text);
 		// Primary actions are neutral ink, not a second brand colour.
 		expect(DARK.primary).toBe(DARK.text);
 		expect(LIGHT.primary).toBe(LIGHT.text);

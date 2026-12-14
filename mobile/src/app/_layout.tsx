@@ -8,8 +8,12 @@ import { PushRouter } from "../session/PushRouter";
 import { SessionProvider, useSession } from "../session/SessionContext";
 import { LoadingView, Screen } from "../ui/components";
 import { DrawerProvider } from "../ui/Drawer";
+import { primeReduceMotion } from "../ui/motion";
 import { AppErrorBoundary, RouteErrorBoundary } from "../ui/Recovery";
 import { DARK, LIGHT, useTheme } from "../ui/theme";
+
+// Ask the phone about Reduce Motion before the first screen draws (D-171): until it answers, nothing moves.
+void primeReduceMotion();
 
 function Navigator() {
 	const { status } = useSession();

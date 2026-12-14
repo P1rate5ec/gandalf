@@ -9,10 +9,9 @@ import { useAct } from "../lib/guard";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, ErrorView, LoadingView, Notice, Pill, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
-import { space, TAP, useTheme } from "../ui/theme";
+import { space, TAP, useTheme, webThumb } from "../ui/theme";
 
 // react-native-web colours the "on" thumb itself; keep it white like the phones.
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 /** The words and tone of each state; the words always say it, the colour only repeats it. */
 export const STATE_WORDS: Record<ConnectionState, { label: string; tone: "plain" | "good" | "accent" | "danger" }> = {
@@ -135,8 +134,8 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 												onValueChange={(v) => void flip(c, v)}
 												disabled={busy !== null}
 												trackColor={{ true: t.good, false: t.border }}
-												thumbColor="#FFFFFF"
-												{...WEB_THUMB}
+												thumbColor={t.thumb}
+												{...webThumb(t)}
 												accessibilityLabel={`${c.title}, ${c.state === "on" ? "on" : "off"}`}
 												testID={`connection-switch-${c.name}`}
 											/>
@@ -170,8 +169,8 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 														onValueChange={(v) => void flipUse(c, u.key, v)}
 														disabled={!u.granted || busy !== null}
 														trackColor={{ true: t.good, false: t.border }}
-														thumbColor="#FFFFFF"
-														{...WEB_THUMB}
+														thumbColor={t.thumb}
+														{...webThumb(t)}
 														accessibilityLabel={`${u.title}, ${u.on ? "on" : "off"}${u.granted ? "" : ", not allowed"}`}
 														testID={`use-${c.name}-${u.key}`}
 													/>

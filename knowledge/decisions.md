@@ -1618,3 +1618,22 @@ still his to check.
   count budget test guards (1), (3) and (5); `mobile/scripts/scroll-perf.mjs` (not in CI) measures frames;
   practice-only long lists through `api/mockBulk.ts` (`__gandalfMockRows`, mock mode only). No server, API
   or look change. Numbers in `docs/mobile/performance.md`. Limits FL-325 to FL-329.
+- **D-171 The phone app goes monochrome in dark and beige pastel in light, with springy motion (lane
+  `palette`, 2026-12-14).** Bobby asked: "make the phone design, black and white or beige pastel/ white, and
+  get to work on making this app beautiful and perky ... myco/grokbot ui mix". Patterns only; no names,
+  logos, artwork or trademark colours. Decisions: (1) Dark is a true-black canvas (`#000000`), grey surfaces
+  (`#121212`, `#1E1E1E`) and white ink; the accent is white. Only `danger` and `good` keep a soft,
+  desaturated tint (rose, sage) so urgency reads at a glance, always with words beside it (FL-324).
+  (2) Light is a warm cream canvas (`#F6F0E6`), white cards, warm near-black ink (`#1C1917`), a soft peach
+  accent with a clay ink for text, sage for good and blush for danger. (3) The lantern amber is removed from
+  the palette and every colour in `mobile/src` comes from it: switch thumbs (`thumb`, `webThumb`) and the
+  report bars (`chart`) were the last hard-coded ones; a test fails on any hex outside `theme.ts`. Every
+  text pair stays at WCAG AA 4.5:1 and graphics at 3:1, both palettes. The app icon and splash art are
+  unchanged (FL-321). (4) Motion lives in `mobile/src/ui/motion.tsx`: `PressableScale` (press sinks to 0.96
+  and springs back) on buttons, icon buttons, rows, chips, cards and drawer items; `Appear` (fade and spring
+  up) on chat messages, the brief and the running steps; `TypingDots` for the step Gandalf is on; the
+  drawer opens with a spring and its scrim fades with it. Only transform and opacity, native driver on the
+  phone, React Native's `Animated`, no new dependency, list rendering untouched (another lane owns it).
+  (5) Reduce Motion is asked at app start and followed; until the phone answers, and while it is on,
+  nothing moves (FL-323). (6) Haptics: a light tap on send and on Approve (before Face ID), a selection tick
+  on chips and opening the drawer, as before for the rest. Limits FL-320 to FL-324.

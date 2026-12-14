@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, RefreshControl, ScrollView, Switch, View } from "react-native";
+import { RefreshControl, ScrollView, Switch, View } from "react-native";
 import { isApiError } from "../api/client";
 import { LIVE_OLD_COMPUTER, type TextBackSending, type TextBackView } from "../api/livecalls";
 import { useResource } from "../hooks/useResource";
@@ -8,10 +8,9 @@ import { afterSheet, useFaceId } from "../lib/guard";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, ConfirmSheet, EmptyView, ErrorView, Field, LoadingView, Notice, Screen, ScreenHeader, Txt } from "../ui/components";
-import { space, useTheme } from "../ui/theme";
+import { space, useTheme, webThumb } from "../ui/theme";
 import { isOldComputer } from "./LiveScreen";
 
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 export const SENDING_WORDS: Record<TextBackSending, string> = {
 	owner_approves_each: "Each text waits for my yes",
@@ -99,8 +98,8 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 								onValueChange={(on) => void apply("on", () => api.setTextBack({ on }), on ? "Turned on." : "Turned off. No text-back goes.")}
 								disabled={busy === "on"}
 								trackColor={{ true: t.primary, false: t.border }}
-								thumbColor="#FFFFFF"
-								{...WEB_THUMB}
+								thumbColor={t.thumb}
+								{...webThumb(t)}
 								accessibilityLabel={`Text back missed calls, ${r.data.on ? "on" : "off"}`}
 								testID="text-back-switch"
 							/>

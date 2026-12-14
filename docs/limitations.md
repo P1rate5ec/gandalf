@@ -2297,3 +2297,21 @@ CPU slowed 4x). Numbers: `docs/mobile/performance.md`. Nothing ran on a phone. C
 | FL-327 | FlashList was not added: after the changes the web proxy dropped no frames at 300 extra rows, so its gain could not be measured here. Lists of thousands of rows on a slow Android phone are untested | open, 2026-12-14 |
 | FL-328 | A person's conversation (Thread), Money's unpaid invoices, Approve, Reviews, Routines and Home's chat still draw every item in a `ScrollView`. A poll that finds nothing new no longer renders them and typing no longer renders Thread's or Home's messages, but a very long conversation or list is drawn in full on opening and on a real change | open, 2026-12-14 |
 | FL-329 | The render budgets count renders of the shared leaf components (`Txt`, `Row`, `Icon`, `Pill`) as each screen imports them; a component that renders text without them, or a list drawn by a library, would not be counted. In Jest a list draws only its first rows (no layout), so the counts are per screenful | open, 2026-12-14 |
+| FL-320 | Palette and motion (D-171) not seen on a real iPhone or Android phone: the press springs, the drawer's spring, the message entrances, the thinking dots and their frame rate, the haptic on Approve, and Reduce Motion are tested only in Jest (`motion.test.tsx`) and the Expo web preview (which has no native driver and no haptics). The colours were seen only in Playwright screenshots, not on an OLED screen or in sunlight | open, 2026-12-14 |
+| FL-321 | The app icon, Android adaptive icon background and splash (`scripts/icons.mjs`, `app.json`: pine green with an amber spark, splash `#F5F2EA`) still carry the old amber artwork; changing the app mark is a brand choice for Bobby, not a palette token | open, 2026-12-14 |
+| FL-322 | The root `pnpm lint` (biome) does not check `mobile/` at all: `biome.json` includes only `src/**`, `tests/**`, `scripts/**` and root `*.ts`, and mobile code is written to a wider line width than biome's default. Mobile style is held by `tsc` and Jest only | open, 2026-12-14 |
+| FL-323 | Until the phone answers whether Reduce Motion is on (asked once at app start), nothing animates; a press in the first moments after launch gets the colour change but no spring. If the platform never answers, the app stays still; the web preview answers `false` | open (by design: fail still), 2026-12-14 |
+| FL-324 | Dark mode keeps two soft tints for meaning (`danger` rose, `good` sage) rather than pure greys, so that "urgent" and "done" read at a glance; everything else in dark, the accent included, is grey | open (choice, ask Bobby), 2026-12-14 |
+
+## 2026-12-14 fast-track review of the app-today branch (deferred, not blockers)
+
+Independent review: `stages/07_review/output/2026-12-14-app-today-review.md`. Bobby asked to fast-track and harden later; these are recorded, not fixed.
+
+- **FL-330** A live call ending between the `isLive` check and `ownerTurn` gives the web visitor a 502 "down" message instead of "ended" (`src/http/brain/text_conversations.ts`, `live_calls.ts`).
+- **FL-331** A web chat poll counts as activity, so an open chat tab keeps an idle live session alive (rate-limited per IP).
+- **FL-332** Any 5xx drops the phone replay claim; a 500 after a partial write could let a queued retry act twice (`src/services/owner/phone_idempotency.ts`). The six replayable actions look transactional.
+- **FL-333** A review reply that expires between list and decision is reported as "changed" rather than "expired" (wording only).
+- **FL-334** If clearing the offline store throws during unpair, the phone's screen state is not reset (`mobile/src/session/SessionContext.tsx`).
+- **FL-335** Unused `deps.calls()` result in `src/http/brain/text_routes.ts`.
+- **FL-336** The erased estimate-answer address hash (64 zeros) is not documented as a reserved value.
+- **FL-337** The mobile code is outside the root biome config, so `pnpm lint` does not format or lint `mobile/` (see FL-322).

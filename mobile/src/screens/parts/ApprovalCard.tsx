@@ -71,7 +71,10 @@ export function ApprovalBody({ a, busy, onAnswer }: { a: Approval; busy: boolean
 					label="Approve"
 					kind="primary"
 					icon={a.needs_face_id ? "scan" : "checkmark"}
-					onPress={() => onAnswer("approve")}
+					onPress={() => {
+						haptic("tap");
+						onAnswer("approve");
+					}}
 					busy={busy}
 					disabled={card}
 					style={{ flex: 1.4 }}

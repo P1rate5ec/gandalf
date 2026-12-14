@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { type Report, type ReportPeriod, type ReportRow, WEEKDAYS, type WeeklyBrief } from "../api/reviews";
 import type { Money } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
@@ -8,14 +8,12 @@ import { formatMoney, formatWhen } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, ErrorView, Fact, Field, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
-import { space, useTheme } from "../ui/theme";
+import { space, useTheme, webThumb } from "../ui/theme";
 
-// One measure per chart, one hue (validated with the data-viz validator against the light and dark
-// card surfaces: #257de0 light, #338ced dark). The label and the value are always text beside the
-// bar, so nothing is told by colour or length alone; the full numbers are in the table below.
-export const BAR = { light: "#257de0", dark: "#338ced" } as const;
+// One measure per chart, one hue: the palette's `chart` (D-171; 3:1 or better against the card in
+// both palettes, checked in src/__tests__/palette.test.tsx). The label and the value are always text
+// beside the bar, so nothing is told by colour or length alone; the full numbers are in the table below.
 
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 export const moneyList = (list: Money[]): string => (list.length === 0 ? "None" : list.map((m) => formatMoney(m)).join(", "));
 
@@ -60,7 +58,7 @@ export function Bars({ title, caption, rows, value, shown = (r) => String(value(
 								{`${shortLabel(r.label)}${r.partial ? " (so far)" : ""}`}
 							</Txt>
 							<View style={styles.track}>
-								<View style={[styles.bar, { width, backgroundColor: t.scheme === "dark" ? BAR.dark : BAR.light }]} />
+								<View style={[styles.bar, { width, backgroundColor: t.chart }]} />
 							</View>
 							<Txt variant="small" style={styles.barValue}>
 								{shown(r)}
@@ -194,8 +192,8 @@ export default function ReportsScreen() {
 											value={shown.enabled}
 											onValueChange={(v) => setDraft({ ...shown, enabled: v })}
 											trackColor={{ true: t.primary, false: t.border }}
-											thumbColor="#FFFFFF"
-											{...WEB_THUMB}
+											thumbColor={t.thumb}
+											{...webThumb(t)}
 											accessibilityLabel={`Weekly brief, ${shown.enabled ? "on" : "off"}`}
 											testID="brief-switch"
 										/>
