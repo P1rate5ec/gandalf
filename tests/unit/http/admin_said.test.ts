@@ -56,6 +56,12 @@ const SAID: readonly string[] = [
 	"result",
 	// a prepared draft's exact words as stored and hashed for the yes (connection_drafts.payload, D-157)
 	"payload",
+	// the owner's own website (D-164): the words on a page, the page's address, a page read, and the
+	// value made from those words, shown for his Accept
+	"quote",
+	"source_url",
+	"url",
+	"shown",
 ];
 /** Names that are not a field: what they hold is said beside each. */
 const SAID_NAMES: Readonly<Record<string, string>> = {

@@ -1,3 +1,4 @@
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 
 import type { RoutinesApi } from "./routines";
@@ -568,4 +569,12 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi {
 	syncConnection(name: string): Promise<ConnectionSync>;
 	disconnectConnection(name: string): Promise<ConnectionGone>;
 	quickBooksInvoices(): Promise<{ invoices: QuickBooksInvoice[]; as_of: string | null }>;
+	// onboard (D-164)
+	setup(): Promise<SetupView>;
+	websiteImport(): Promise<ImportView>;
+	importWebsite(address: string): Promise<ImportView>;
+	acceptFact(fact: WebsiteFact): Promise<{ fact: WebsiteFact | null; note: string }>;
+	rejectFact(id: string): Promise<{ fact: WebsiteFact | null }>;
+	practiceQuestions(): Promise<PracticeList>;
+	practiceCall(name: string): Promise<PracticeCall>;
 }

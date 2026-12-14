@@ -4,6 +4,7 @@ import type {
 	PracticeRequest,
 	PracticeResult,
 	PracticeRunner,
+	PracticeTranscript,
 } from "./port.js";
 
 /**
@@ -19,8 +20,42 @@ const MODEL_SETTINGS =
 
 type Output = Pick<
 	PracticeResult,
-	"page" | "calls" | "wrong" | "missing" | "file"
+	"page" | "calls" | "wrong" | "missing" | "file" | "transcripts"
 >;
+
+const MAX_CALLS = 40;
+const MAX_LINES = 80;
+const MAX_TEXT = 2000;
+const WHO = new Set(["caller", "receptionist", "event"]);
+
+/** The child's transcripts, checked line by line and capped; anything else in them is dropped. */
+export function transcriptsOf(value: unknown): PracticeTranscript[] {
+	if (!Array.isArray(value)) return [];
+	const out: PracticeTranscript[] = [];
+	for (const one of value.slice(0, MAX_CALLS)) {
+		if (one === null || typeof one !== "object") continue;
+		const { name, question, lines } = one as Record<string, unknown>;
+		if (typeof name !== "string" || typeof question !== "string") continue;
+		if (!Array.isArray(lines)) continue;
+		const kept: PracticeTranscript["lines"][number][] = [];
+		for (const line of lines.slice(0, MAX_LINES)) {
+			if (line === null || typeof line !== "object") continue;
+			const { who, text } = line as Record<string, unknown>;
+			if (typeof who !== "string" || !WHO.has(who) || typeof text !== "string")
+				continue;
+			kept.push({
+				who: who as "caller" | "receptionist" | "event",
+				text: text.slice(0, MAX_TEXT),
+			});
+		}
+		out.push({
+			name: name.slice(0, 80),
+			question: question.slice(0, 300),
+			lines: kept,
+		});
+	}
+	return out;
+}
 
 function parseOutput(text: string): Output | undefined {
 	let value: Partial<Record<string, unknown>>;
@@ -29,13 +64,20 @@ function parseOutput(text: string): Output | undefined {
 	} catch {
 		return undefined;
 	}
-	const { page, calls, wrong, missing, file } = value ?? {};
+	const { page, calls, wrong, missing, file, transcripts } = value ?? {};
 	return typeof page === "string" &&
 		typeof file === "string" &&
 		typeof calls === "number" &&
 		typeof wrong === "number" &&
 		typeof missing === "number"
-		? { page, calls, wrong, missing, file }
+		? {
+				page,
+				calls,
+				wrong,
+				missing,
+				file,
+				transcripts: transcriptsOf(transcripts),
+			}
 		: undefined;
 }
 

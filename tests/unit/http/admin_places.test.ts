@@ -46,6 +46,8 @@ const OLD = [
 	"/routines",
 	// D-157 (2026-12-13): the owner's connections, under Settings.
 	"/connections",
+	// D-164 (2026-12-13): setup, under Home.
+	"/setup",
 ];
 
 describe("places (UI-02)", () => {

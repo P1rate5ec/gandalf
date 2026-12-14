@@ -275,10 +275,13 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six, the connections' five (D-157) and the style page's five (D-155, review F-4)", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six, the connections' five (D-157), the style page's five (D-155, review F-4) and setup's three (D-164)", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(29);
+		expect(printed.match(/POST/g)).toHaveLength(32);
+		expect(printed).toContain("import (POST)");
+		expect(printed).toContain("accept (POST)");
+		expect(printed).toContain("reject (POST)");
 		for (const style of ["reset", "sample", "preview"])
 			expect(printed).toContain(`${style} (POST)`);
 		expect(printed).toContain("photo (POST)");
@@ -332,6 +335,9 @@ describe("read-only", () => {
 			"/settings/style/reset",
 			"/settings/style/sample",
 			"/settings/style/preview",
+			"/setup/import",
+			`/setup/facts/${id}/accept`,
+			`/setup/facts/${id}/reject`,
 		];
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed.match(/POST/g)).toHaveLength(writes.length);

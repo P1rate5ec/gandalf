@@ -21,6 +21,8 @@ export const PROPOSAL_SOURCES = Object.freeze([
 	"onboarding",
 	"assistant",
 	"inspection_ui",
+	// D-164: read from the owner's website, with the page and its words beside it.
+	"website",
 ] as const);
 export type ProposalSource = (typeof PROPOSAL_SOURCES)[number];
 

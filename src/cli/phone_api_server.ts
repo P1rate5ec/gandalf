@@ -15,6 +15,8 @@
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
  *   CONNECTIONS_DIR, CONNECTIONS_KEY_FILE, GOOGLE_OAUTH_CLIENT_FILE, QUICKBOOKS_CLIENT_FILE  the
  *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
+ *   ONBOARD_WEBSITE, ONBOARD_MODEL_READ  setup's website reading and its model pointers, both off by
+ *                        default (src/cli/onboard_kit.ts, D-164)
  *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
  *                        default (src/cli/phone_pushvoice.ts, D-158)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
@@ -44,6 +46,7 @@ import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
+import { onboardKit } from "./onboard_kit.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
@@ -169,6 +172,15 @@ async function main(): Promise<void> {
 			? {}
 			: { off_reason: models.off_reason }),
 	});
+	const onboard = onboardKit(process.env, {
+		repo: process.cwd(),
+		business_file: settings.business_path,
+		llm: models.llm,
+	});
+	if (onboard.problems.length > 0) {
+		await handle.close();
+		throw new EnvError([...onboard.problems]);
+	}
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
 	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
 	const messages = messagePort(deps);
@@ -192,6 +204,10 @@ async function main(): Promise<void> {
 		voice: voiceOf(settings.pushvoice),
 		connections: connectionsKit(process.env),
 		allowed_hosts: settings.allowed_hosts,
+		business_file: resolve(settings.business_path),
+		website: onboard.website,
+		fact_pointer: onboard.fact_pointer,
+		practice: onboard.practice,
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
 	stopOnSignals({

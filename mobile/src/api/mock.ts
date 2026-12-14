@@ -8,7 +8,9 @@ import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MockConnections } from "./mockConnections";
 import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockOnboard } from "./mockOnboard";
 import { MockStyle } from "./mockStyle";
+import type { WebsiteFact } from "./onboard";
 import type { StyleOverrides } from "./style";
 import { MockRoutines } from "./mockRoutines";
 import type { RoutineProposal } from "./routines";
@@ -143,6 +145,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
 	private readonly links: MockConnections;
+	private readonly onboard: MockOnboard;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
@@ -151,6 +154,34 @@ export class MockGandalf implements GandalfApi {
 		this.links = new MockConnections(this.now);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
+		this.onboard = new MockOnboard(this.now);
+	}
+
+	// onboard (D-164): src/api/mockOnboard.ts
+	async setup() {
+		return this.wait(this.onboard.setup());
+	}
+	async websiteImport() {
+		return this.wait(this.onboard.view());
+	}
+	async importWebsite(address: string) {
+		await this.wait(null);
+		return this.onboard.read(address);
+	}
+	async acceptFact(fact: WebsiteFact) {
+		await this.wait(null);
+		return this.onboard.accept(fact);
+	}
+	async rejectFact(id: string) {
+		await this.wait(null);
+		return this.onboard.reject(id);
+	}
+	async practiceQuestions() {
+		return this.wait(this.onboard.questions());
+	}
+	async practiceCall(name: string) {
+		await this.wait(null);
+		return this.onboard.call(name);
 	}
 
 	// recurring (D-156)

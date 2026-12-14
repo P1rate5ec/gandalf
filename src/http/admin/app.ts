@@ -7,6 +7,7 @@ import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
+import type { OnboardPort } from "../../services/onboarding/port.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import type { StylePort } from "../../services/style_port.js";
@@ -39,6 +40,7 @@ import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
 import { registerRoutineRoutes } from "./routes_routines.js";
+import { registerSetupRoutes } from "./routes_setup.js";
 import { registerStyleRoutes } from "./routes_style.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
@@ -62,6 +64,8 @@ export interface AdminAppDeps {
 	readonly style?: StylePort;
 	/** The owner's connections (D-157); without it they are shown and switched, never read or revoked. */
 	readonly connections?: ConnectionsKit;
+	/** Setup (D-164): the checklist, the website reading and each fact's Accept; without it Setup says it is not here. */
+	readonly onboard?: OnboardPort;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -186,7 +190,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	// Which data feeds which page lives in pages.ts (shared with the static preview).
 	const ctx: PageContext = { services, fmt };
 	app.get("/", async (_request, reply) =>
-		send(reply, await renderOverview(ctx)),
+		send(reply, await renderOverview(ctx, await deps.onboard?.setup())),
 	);
 	app.get("/calls", async (request, reply) => {
 		const query = callsQuery.safeParse(request.query);
@@ -295,6 +299,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	registerOfficeRoutes(app as unknown as FastifyInstance, ctx);
 	registerRoutineRoutes(app as unknown as FastifyInstance, ctx);
 	registerPhotoRoutes(app as unknown as FastifyInstance, ctx, deps.job_photos);
+	registerSetupRoutes(app as unknown as FastifyInstance, ctx, deps.onboard);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>
 		send(reply, deskPage(deskView(), fmt)),

@@ -1,3 +1,4 @@
+import type { SetupView } from "../../domain/onboarding/setup.js";
 import type {
 	CallListRow,
 	CallPage,
@@ -19,6 +20,7 @@ import {
 import { type Formatter, maskPhone } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
+import { setupBanner } from "./view_setup.js";
 
 export {
 	appointmentsPage,
@@ -75,7 +77,11 @@ function openWork(data: Overview): SafeHtml {
 	)}</ul></div>`;
 }
 
-export function overviewPage(data: Overview, fmt: Formatter): SafeHtml {
+export function overviewPage(
+	data: Overview,
+	fmt: Formatter,
+	setup?: SetupView,
+): SafeHtml {
 	return page({
 		title: "Home",
 		active: "/",
@@ -84,6 +90,7 @@ export function overviewPage(data: Overview, fmt: Formatter): SafeHtml {
 			title: "Home",
 			lede: "What is waiting for you, and the latest calls.",
 		})}
+${setupBanner(setup)}
 ${block("Open work", openWork(data))}
 ${block("Urgent calls", callFeed("Urgent calls", data.urgent_calls, fmt, "No urgent calls."), "Newest first")}
 ${block(
