@@ -78,6 +78,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"inbound_messages.from_address",
 	"inbound_messages.from_normal",
 	"inbound_messages.body",
+	// The owner's line into a live call (D-165): purged and erased with the call's turns.
+	"live_call_requests.text",
 	"contact_timezones.timezone",
 	// The resale desk (retention_resale.ts).
 	"stock_items.owner_words",
@@ -95,6 +97,13 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"estimates.notes",
 	"estimate_versions.title",
 	"estimate_versions.notes",
+	// Lane quotes (D-166): terms, and what a customer typed on an estimate's link.
+	"estimates.terms",
+	"estimate_versions.terms",
+	"estimate_answers.signer_name",
+	"estimate_answers.question",
+	// A keyed hash of the visitor's address: personal, though not reversible without the key.
+	"estimate_answers.address_hash",
 	"change_orders.title",
 	"invoices.title",
 	"office_lines.description",
@@ -107,6 +116,17 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"supplier_records.said",
 	"deliveries.items",
 	"job_photos.caption",
+	// The owner's job notes from the phone (lane field, D-168): erased with the job's contact.
+	"owner_job_notes.body",
+	// Google reviews (D-167): the reviewer's name, the review, the reply on Google and the reply
+	// waiting for the owner's yes (and its hash, as for other approved bytes). Deleted when "Read
+	// reviews" is turned off, on disconnect, and when a full read no longer finds the review
+	// (FL-310: not purged by age, not tied to a contact).
+	"business_reviews.reviewer",
+	"business_reviews.comment",
+	"business_reviews.reply_comment",
+	"business_review_replies.comment",
+	"business_review_replies.comment_sha256",
 	// The owner's connections (D-157): deleted on disconnect, on erasure (retention_connections.ts) and by
 	// age, after every read and by `pnpm retention:purge` (review F-7, D-161).
 	"connection_invoices.customer_name",
@@ -117,6 +137,22 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	// Google reviews (D-167): Google's names for the review and the business, Google's and Gandalf's
+	// states, who wrote a reply (code or the owner) and fixed words made by code; the weekly brief's
+	// day time and zone.
+	"business_reviews.external_name",
+	"business_reviews.location",
+	"business_reviews.reply_state",
+	"business_review_replies.state",
+	"business_review_replies.written_by",
+	"business_review_replies.result_note",
+	"weekly_brief_settings.at",
+	"weekly_brief_settings.timezone",
+	// The owner's word into a live call (D-165): kinds, who asked, outcomes and fixed codes.
+	"live_call_requests.kind",
+	"live_call_requests.requested_via",
+	"live_call_request_outcomes.outcome",
+	"live_call_request_outcomes.reason",
 	// The owner's connections (D-157): names, states, his own account, scopes, codes and ids.
 	"connections.name",
 	"connections.state",
@@ -229,6 +265,12 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"fact_proposals.open_question",
 	"fact_proposals.state",
 	"fact_proposals.file_sha256",
+	// D-164: the owner's own public website and the pages of it that were read; no caller's data.
+	"fact_proposals.source_url",
+	"website_imports.address",
+	"website_imports.state",
+	"website_imports.outcome",
+	"website_imports.pages_json",
 	"unanswered_questions.kind",
 	"unanswered_questions.state",
 	"unanswered_hits.source_kind",
@@ -324,6 +366,14 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_phone_devices.token_sha256",
 	"owner_agent_phone_pairing_codes.code_sha256",
 	// Push alerts to those phones (D-158): the owner's own push token, codes, and keyed digests.
+	// Lane field (D-168): a job note's source; replay keys, routes, hashes, states and answers
+	// that hold ids and fixed words only (deleted after seven days).
+	"owner_job_notes.source",
+	"owner_agent_phone_idempotency.key",
+	"owner_agent_phone_idempotency.route",
+	"owner_agent_phone_idempotency.request_sha256",
+	"owner_agent_phone_idempotency.state",
+	"owner_agent_phone_idempotency.response",
 	"owner_agent_phone_push_items.item_key",
 	"owner_agent_phone_push_messages.error",
 	"owner_agent_phone_push_messages.state",
@@ -398,6 +448,16 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"price_book_items.tax_class",
 	"price_book_items.source",
 	"estimates.state",
+	// Lane quotes (D-166): the owner's own templates (no customer is named in one; notes are not
+	// copied), and the codes and hashes of answers.
+	"estimate_templates.name",
+	"estimate_templates.title",
+	"estimate_templates.terms",
+	"estimate_templates.lines",
+	"estimate_answers.version_hash",
+	"estimate_answers.kind",
+	"estimate_answer_outcomes.outcome",
+	"estimate_answer_outcomes.detail",
 	"estimates.currency",
 	"estimates.tax_status",
 	"estimates.approved_by",

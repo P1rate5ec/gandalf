@@ -4,6 +4,7 @@ import type { IdGenerator } from "../adapters/ids/port.js";
 import type { BusinessConfig } from "../config/business.js";
 import type { Database } from "../db/client.js";
 import { calls } from "../db/schema.js";
+import type { EstimateLinks } from "./quotes/links.js";
 import type { DraftStyler } from "./style_hook.js";
 import type { BookingLinks } from "./website/booking_links.js";
 
@@ -19,6 +20,8 @@ export interface ServiceDeps {
 	readonly config: BusinessConfig;
 	/** Present where the website's address and link key are configured (website/booking_links.ts). */
 	readonly booking_links?: BookingLinks | undefined;
+	/** Present where the website's address and link key are configured (quotes/links.ts, D-166). */
+	readonly estimate_links?: EstimateLinks | undefined;
 	/** The owner's writing style for code-written drafts; only the owner's side sets it (D-155). */
 	readonly style_drafts?: DraftStyler | undefined;
 }

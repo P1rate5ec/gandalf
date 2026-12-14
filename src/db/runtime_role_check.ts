@@ -33,11 +33,21 @@ export const PUBLIC_NO_ACCESS_NAMES = [
 	"connection_drafts",
 	"connection_invoices",
 	"connection_seen",
+	// The owner's job notes (lane field, D-168): his words about a customer's job.
+	"owner_job_notes",
 	"owner_routine_runs",
 	"owner_routines",
+	// D-167: the weekly brief's day and time.
+	"weekly_brief_settings",
 ] as const;
-/** As above, by prefix, so a new style table is covered without a list. */
-export const PUBLIC_NO_ACCESS_PREFIXES = ["writing_style_"] as const;
+/**
+ * As above, by prefix, so a new style table is covered without a list; `business_review` (D-167):
+ * the Google reviews read and the replies waiting for the owner's yes.
+ */
+export const PUBLIC_NO_ACCESS_PREFIXES = [
+	"writing_style_",
+	"business_review",
+] as const;
 
 /**
  * The only tables a runtime role may DELETE from, and only the office kind (FL-227, D-162): what
@@ -51,6 +61,9 @@ export const PUBLIC_NO_ACCESS_PREFIXES = ["writing_style_"] as const;
  * DELETE on one of these is `deletes_office_records`.
  */
 export const OFFICE_DELETE_TABLES = [
+	// D-167: Turn off, narrowing and Disconnect of Google reviews forget what was read.
+	"business_review_replies",
+	"business_reviews",
 	"connection_busy",
 	"connection_drafts",
 	"connection_invoices",

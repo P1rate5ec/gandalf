@@ -9,7 +9,7 @@ import { formatDay, formatMoney, plainWord, redactCards } from "../lib/format";
 import { afterSheet, useAct } from "../lib/guard";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
-import { Button, Card, Chips, Loaded, Notice, Pill, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
+import { Button, Card, Chips, Field, Loaded, Notice, Pill, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
 import { Lines } from "./parts/Lines";
@@ -23,6 +23,9 @@ export const DOC_CHANNELS: { value: DocChannel; label: string }[] = [
 
 /** Paper and in person are the owner's own hand-over; text and email wait in Approve. */
 export const byOwner = (c: DocChannel) => c === "paper" || c === "in_person";
+
+/** States a new version can be made from: draft changes in place, the others go back to draft. */
+const CHANGEABLE = ["draft", "approved", "awaiting_release", "sent"];
 
 const seenOf = (e: Estimate): SeenEstimate => ({ version: e.version, total_minor: e.total.minor, number: e.number });
 
@@ -45,6 +48,8 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 	const act = useAct({ confirm, onDone: () => void r.refresh() });
 	const [sending, setSending] = useState(false);
 	const [channel, setChannel] = useState<DocChannel>("sms");
+	const [naming, setNaming] = useState(false);
+	const [templateName, setTemplateName] = useState("");
 	const e = r.data;
 
 	const facts = (x: Estimate) => `Estimate ${x.number}, version ${x.version}\n${x.contact ?? "No customer named"}\nTotal ${formatMoney(x.total)}`;
@@ -87,7 +92,7 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 			{act.notice ? <Notice text={act.notice.text} tone={act.notice.tone} testID="estimate-notice" /> : null}
 			<Loaded r={r}>
 				{(e) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<Card>
 								<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -120,6 +125,13 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 									<Button label="Mark expired" kind="ghost" onPress={() => step(e, "expired")} />
 								</View>
 							) : null}
+							{CHANGEABLE.includes(e.state) ? (
+								<Button label="Change it" kind="secondary" icon="create-outline" onPress={() => router.push(`/quotes/new?estimate=${encodeURIComponent(e.id)}` as never)} testID="estimate-change" />
+							) : null}
+							<View style={{ flexDirection: "row", gap: space.s }}>
+								<Button label="Customer's view" kind="ghost" icon="eye-outline" onPress={() => router.push(`/quotes/preview/${encodeURIComponent(e.id)}` as never)} style={{ flex: 1 }} testID="estimate-preview" />
+								<Button label="Save as template" kind="ghost" icon="copy-outline" onPress={() => { setTemplateName(e.title.slice(0, 80)); setNaming(true); }} style={{ flex: 1 }} testID="estimate-template" />
+							</View>
 							{e.state === "awaiting_release" ? (
 								<Button label="Its message is in Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve" as never)} />
 							) : null}
@@ -138,6 +150,16 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 								</View>
 							</>
 						) : null}
+						{e.terms ? (
+							<>
+								<SectionTitle>Terms</SectionTitle>
+								<View style={{ paddingHorizontal: space.l }}>
+									<Card>
+										<Txt>{redactCards(e.terms)}</Txt>
+									</Card>
+								</View>
+							</>
+						) : null}
 						{e.job_id ? (
 							<View style={{ padding: space.l }}>
 								<Button label="Open the job" kind="secondary" icon="hammer-outline" onPress={() => router.push(`/jobs/${encodeURIComponent(e.job_id!)}` as never)} />
@@ -150,6 +172,32 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 				<Chips value={channel} onChange={setChannel} options={DOC_CHANNELS} testID="estimate-channel" />
 				<Button label="Next" icon="arrow-forward" onPress={() => e && send(e)} testID="estimate-send-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSending(false)} />
+			</Sheet>
+			<Sheet visible={naming} title="Save as a template" detail="The title, terms and lines are kept; the customer and the notes are not. Price book lines take the price book's price when used." onClose={() => setNaming(false)}>
+				<Field label="Template name" value={templateName} onChangeText={setTemplateName} maxLength={80} testID="estimate-template-name" />
+				<Button
+					label="Save template"
+					icon="checkmark"
+					disabled={templateName.trim().length === 0}
+					onPress={() => {
+						setNaming(false);
+						const name = templateName.trim();
+						afterSheet(() =>
+							act.ask({
+								title: "Save this template?",
+								detail: `"${name}" from estimate ${e?.number ?? ""}`,
+								confirmLabel: "Save template",
+								faceId: false,
+								run: async () => {
+									await api.saveQuoteTemplate(estimateId, name);
+									return `Saved as "${name}". Start a new estimate from it with "From a template".`;
+								},
+							}),
+						);
+					}}
+					testID="estimate-template-save"
+				/>
+				<Button label="Cancel" kind="secondary" onPress={() => setNaming(false)} />
 			</Sheet>
 			{act.sheets}
 		</Screen>

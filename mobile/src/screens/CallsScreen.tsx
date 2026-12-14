@@ -1,12 +1,13 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { FlatList, RefreshControl, View } from "react-native";
+import { memo, useCallback, useMemo, useState } from "react";
+import { FlatList, type ListRenderItem, RefreshControl, View } from "react-native";
 import type { CallSummary } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { displayName, formatDuration, formatWhen } from "../lib/format";
 import { useSession } from "../session/SessionContext";
 import { Button, EmptyView, Loaded, Pill, Row, Screen, ScreenHeader } from "../ui/components";
+import { LIST_TUNING } from "../ui/listPerf";
 import { space, useTheme } from "../ui/theme";
 
 /** One line about a call. How it ended is long and gets cut, so the call page shows it as a pill instead. */
@@ -15,6 +16,31 @@ export function callDetail(c: CallSummary, tz: string): string {
 		.filter(Boolean)
 		.join(" · ");
 }
+
+/** One call; renders again only when its own details change (D-172). */
+const CallRow = memo(function CallRow({ c, first, tz, onOpen }: { c: CallSummary; first: boolean; tz: string; onOpen: (id: string) => void }) {
+	const t = useTheme();
+	return (
+		<Row
+			divider={!first}
+			icon={c.urgent ? "alert-circle" : c.direction === "out" ? "arrow-redo-outline" : "call-outline"}
+			iconColor={c.urgent ? t.danger : undefined}
+			title={displayName(c.contact, c.from)}
+			detail={callDetail(c, tz)}
+			right={
+				<View style={PILLS}>
+					{c.urgent ? <Pill label="Urgent" tone="danger" /> : null}
+					{c.simulated ? <Pill label="Practice" tone="sim" /> : null}
+				</View>
+			}
+			onPress={() => onOpen(c.id)}
+			testID={`call-${c.id}`}
+		/>
+	);
+});
+
+const PILLS = { gap: 4, alignItems: "flex-end" } as const;
+const callKey = (c: CallSummary) => c.id;
 
 export default function CallsScreen() {
 	const router = useRouter();
@@ -26,6 +52,10 @@ export default function CallsScreen() {
 	const [next, setNext] = useState<string | null | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
 	const cursor = next === undefined ? (r.data?.next_before ?? null) : next;
+	const first = r.data?.calls;
+	const rows = useMemo(() => (first ? [...first, ...more] : []), [first, more]);
+	const open = useCallback((id: string) => router.push(`/calls/${encodeURIComponent(id)}` as never), [router]);
+	const renderItem = useCallback<ListRenderItem<CallSummary>>(({ item, index }) => <CallRow c={item} first={index === 0} tz={tz} onOpen={open} />, [tz, open]);
 
 	const loadMore = async () => {
 		if (!cursor) return;
@@ -43,29 +73,14 @@ export default function CallsScreen() {
 		<Screen>
 			<ScreenHeader title="Calls" back subtitle="Every call the receptionist took, newest first" />
 			<Loaded r={r}>
-				{(d) => (
+				{() => (
 					<FlatList
-						data={[...d.calls, ...more]}
-						keyExtractor={(c) => c.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						data={rows}
+						keyExtractor={callKey}
+						renderItem={renderItem}
+						{...LIST_TUNING}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="call-outline" title="No calls yet" detail="Calls show up here as the receptionist takes them." />}
-						renderItem={({ item: c, index }) => (
-							<Row
-								divider={index > 0}
-								icon={c.urgent ? "alert-circle" : c.direction === "out" ? "arrow-redo-outline" : "call-outline"}
-								iconColor={c.urgent ? t.danger : undefined}
-								title={displayName(c.contact, c.from)}
-								detail={callDetail(c, tz)}
-								right={
-									<View style={{ gap: 4, alignItems: "flex-end" }}>
-										{c.urgent ? <Pill label="Urgent" tone="danger" /> : null}
-										{c.simulated ? <Pill label="Practice" tone="sim" /> : null}
-									</View>
-								}
-								onPress={() => router.push(`/calls/${encodeURIComponent(c.id)}` as never)}
-								testID={`call-${c.id}`}
-							/>
-						)}
 						ListFooterComponent={
 							cursor ? (
 								<View style={{ padding: space.l }}>

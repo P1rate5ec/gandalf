@@ -34,6 +34,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"adapters/spool": ["zod"],
 	// Added 2026-11-24 with the folder (lane resale).
 	"adapters/stock_describer": ["@anthropic-ai/sdk"],
+	// Lane quotes (D-166): "Draft it for me", owner only.
+	"adapters/estimate_drafter": ["@anthropic-ai/sdk"],
 	// uqr added 2026-12-12 (the phone API): the pairing QR code, printed by pnpm phone:pair.
 	cli: ["uqr", "yaml"],
 	config: ["yaml", "zod"],

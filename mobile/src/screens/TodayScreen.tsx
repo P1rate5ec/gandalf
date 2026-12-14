@@ -1,17 +1,19 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { memo, useCallback, useState } from "react";
+import { FlatList, type ListRenderItem, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { NeedsYou, Today } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { formatShort, formatTime, redactCards } from "../lib/format";
 import { hrefFor, needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { LIST_TUNING } from "../ui/listPerf";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
+import { OfflineNote, QueueBar } from "../offline/ui";
 
 /** One "needs you" card as the screen shows it. */
-export type Need = { id: string; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
+export type Need = { id: string; kind: NeedsYou["kind"]; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
 
 /**
  * The computer's `/today` list (since 2026-12-13 it carries alerts and unanswered caller questions
@@ -27,13 +29,14 @@ export function needsOf(d: Today): Need[] {
 	const out: Need[] = [];
 	if (alerts.length === 1) {
 		const a = alerts[0]!;
-		out.push({ id: a.id, icon: "alert-circle", title: a.title, detail: a.detail, at: a.at, href: hrefFor(a.link), urgent: true });
+		out.push({ id: a.id, kind: "alert", icon: "alert-circle", title: a.title, detail: a.detail, at: a.at, href: hrefFor(a.link), urgent: true });
 	} else if (alerts.length > 1) {
-		out.push({ id: "alerts", icon: "alert-circle", title: `${alerts.length} urgent alerts`, detail: alerts.slice(0, 3).map((a) => a.title).join(" · "), at: alerts[0]!.at, href: "/alerts", urgent: true });
+		out.push({ id: "alerts", kind: "alert", icon: "alert-circle", title: `${alerts.length} urgent alerts`, detail: alerts.slice(0, 3).map((a) => a.title).join(" · "), at: alerts[0]!.at, href: "/alerts", urgent: true });
 	}
 	if (approvals.length > 0) {
 		out.push({
 			id: "approvals",
+			kind: "approval",
 			icon: "checkmark-circle",
 			title: approvals.length === 1 ? "1 waiting for your OK" : `${approvals.length} waiting for your OK`,
 			detail: approvals
@@ -51,11 +54,11 @@ export function needsOf(d: Today): Need[] {
 			if (unansweredShown) continue;
 			unansweredShown = true;
 			if (unanswered.length > 1) {
-				out.push({ id: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length} things Gandalf couldn't answer`, detail: unanswered.slice(0, 3).map((q) => q.title).join(" · "), at: n.at, href: "/unanswered" });
+				out.push({ id: "unanswered", kind: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length} things Gandalf couldn't answer`, detail: unanswered.slice(0, 3).map((q) => q.title).join(" · "), at: n.at, href: "/unanswered" });
 				continue;
 			}
 		}
-		out.push({ id: n.id, icon: KIND_ICON[n.kind] ?? "alert-circle", title: n.title, detail: n.detail, at: n.at, href: needHref(n) });
+		out.push({ id: n.id, kind: n.kind, icon: KIND_ICON[n.kind] ?? "alert-circle", title: n.title, detail: n.detail, at: n.at, href: needHref(n) });
 	}
 	return out;
 }
@@ -87,11 +90,11 @@ export function AskBar({ onPress, onTap, onHeard }: { onPress: () => void; onTap
 					accessibilityHint="Opens the chat with your assistant"
 					testID="ask-bar"
 				>
-					<Icon name="sparkles" size={20} color={t.primary} />
+					<Icon name="sparkles-outline" size={20} color={t.muted} />
 					<Txt muted>Ask Gandalf…</Txt>
 				</Pressable>
 				<HoldToTalk
-					size="bar"
+					size="pill"
 					testID="ask-mic"
 					onTap={onTap}
 					onHeard={(words) => {
@@ -123,9 +126,9 @@ function CountTile({ label, value, onPress }: { label: string; value: number; on
 			onPress={onPress}
 			accessibilityRole="button"
 			accessibilityLabel={`${value} ${label}`}
-			style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.border }]}
+			style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? t.cardAlt : t.card }]}
 		>
-			<Txt variant="hero" color={t.primary}>
+			<Txt variant="hero">
 				{String(value)}
 			</Txt>
 			<Txt variant="small" muted>
@@ -135,6 +138,133 @@ function CountTile({ label, value, onPress }: { label: string; value: number; on
 	);
 }
 
+/**
+ * One "needs you" row. The rows sit on one rounded surface; each row draws its own part of it, so the
+ * list can be virtualised (D-172: a busy day used to render every row at once on every refetch).
+ */
+const NeedRow = memo(function NeedRow({ n, first, last, tz, onOpen }: { n: Need; first: boolean; last: boolean; tz: string; onOpen: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<View style={[styles.needWrap, { backgroundColor: t.card }, first && styles.groupTop, last && styles.groupBottom]}>
+			<Pressable
+				onPress={() => onOpen(n.href)}
+				accessibilityRole="button"
+				accessibilityLabel={`${n.title}. ${n.detail}`}
+				testID={`needs-${n.id}`}
+				style={({ pressed }) => [
+					styles.need,
+					first && styles.groupTop,
+					last && styles.groupBottom,
+					{ backgroundColor: pressed ? t.cardAlt : "transparent" },
+					!first && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth },
+				]}
+			>
+				<View style={[styles.needIcon, { backgroundColor: n.urgent ? t.dangerSoft : t.primarySoft }]}>
+					<Icon name={n.icon} size={18} color={n.urgent ? t.danger : t.accentInk} />
+				</View>
+				<View style={styles.needText}>
+					<Txt variant="heading">{n.title}</Txt>
+					<Txt variant="small" muted numberOfLines={2}>
+						{redactCards(n.detail)}
+					</Txt>
+				</View>
+				<View style={styles.needSide}>
+					<Txt variant="tiny" muted>
+						{n.at ? formatShort(n.at, tz) : ""}
+					</Txt>
+					<Icon name="chevron-forward" size={18} color={t.muted} />
+				</View>
+			</Pressable>
+		</View>
+	);
+});
+
+const needKey = (n: Need) => n.id;
+
+/** Above the list: the ask bar and the brief. */
+const TodayTop = memo(function TodayTop({ brief, count, go }: { brief: string; count: number; go: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<>
+			<View style={{ paddingHorizontal: space.l, gap: space.l }}>
+				<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
+				<Card>
+					<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
+						<Icon name="newspaper-outline" size={18} color={t.accentInk} />
+						<Txt variant="tiny" muted style={{ textTransform: "uppercase" }}>
+							Your brief
+						</Txt>
+					</View>
+					<Txt testID="brief">{redactCards(brief)}</Txt>
+				</Card>
+			</View>
+			<SectionTitle>{count > 0 ? `Needs you (${count})` : "Needs you"}</SectionTitle>
+			{count === 0 ? (
+				<View style={{ paddingHorizontal: space.l }}>
+					<Card style={{ padding: 0, gap: 0, overflow: "hidden" }}>
+						<Txt muted style={{ padding: space.l }}>
+							Nothing needs you right now.
+						</Txt>
+					</Card>
+				</View>
+			) : null}
+		</>
+	);
+});
+
+/** Below the list: today's visits (a day's worth) and the counts. */
+const TodayBottom = memo(function TodayBottom({ appointments, counts, tz, go }: { appointments: Today["appointments"]; counts: Today["counts"]; tz: string; go: (href: string) => void }) {
+	const t = useTheme();
+	return (
+		<>
+			<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" style={{ fontWeight: "600" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
+			<View style={{ paddingHorizontal: space.l }}>
+				<Card style={{ padding: 0, gap: 0 }}>
+					{appointments.length === 0 ? (
+						<Txt muted style={{ padding: space.l }}>
+							No visits booked today.
+						</Txt>
+					) : (
+						appointments.map((a, i) => (
+							<View
+								key={a.id}
+								style={[styles.appt, i > 0 && { borderTopColor: t.separator, borderTopWidth: StyleSheet.hairlineWidth }]}
+								accessible
+								accessibilityLabel={`${formatTime(a.starts_at, tz)}, ${a.contact}, ${a.what}${a.address ? `, ${a.address}` : ""}`}
+							>
+								<View style={[styles.apptTime, { backgroundColor: t.primarySoft }]}>
+									<Txt variant="heading">
+										{formatTime(a.starts_at, tz)}
+									</Txt>
+								</View>
+								<View style={{ flex: 1 }}>
+									<Txt variant="heading">{a.contact}</Txt>
+									<Txt variant="small" muted>
+										{a.what}
+									</Txt>
+									<Txt variant="small" muted>
+										{a.address ?? "Address not set yet"}
+									</Txt>
+								</View>
+							</View>
+						))
+					)}
+				</Card>
+			</View>
+
+			<SectionTitle>At a glance</SectionTitle>
+			<View style={styles.tiles}>
+				<CountTile label="Calls today" value={counts.calls_today} onPress={() => go("/calls")} />
+				<CountTile label="New leads" value={counts.new_leads} onPress={() => go("/leads")} />
+				<CountTile label="Waiting for OK" value={counts.approvals} onPress={() => go("/approve")} />
+				<CountTile label="Unpaid invoices" value={counts.unpaid_invoices} onPress={() => go("/invoices")} />
+				{typeof counts.alerts === "number" ? <CountTile label="Alerts not seen" value={counts.alerts} onPress={() => go("/alerts")} /> : null}
+				{typeof counts.unanswered === "number" ? <CountTile label="Unanswered questions" value={counts.unanswered} onPress={() => go("/unanswered")} /> : null}
+			</View>
+		</>
+	);
+});
+
 export default function TodayScreen() {
 	const router = useRouter();
 	const t = useTheme();
@@ -143,12 +273,14 @@ export default function TodayScreen() {
 		const today = await api.today();
 		return { today, needs: needsOf(today) };
 	});
-	const go = (href: string) => router.push(href as never);
+	const go = useCallback((href: string) => router.push(href as never), [router]);
+	const count = r.data?.needs.length ?? 0;
+	const renderItem = useCallback<ListRenderItem<Need>>(({ item, index }) => <NeedRow n={item} first={index === 0} last={index === count - 1} tz={tz} onOpen={go} />, [count, tz, go]);
 
 	if (r.loading) {
 		return (
 			<Screen>
-				<ScreenHeader title="Today" />
+				<ScreenHeader title="Today" back />
 				<LoadingView />
 			</Screen>
 		);
@@ -156,129 +288,45 @@ export default function TodayScreen() {
 	if (!r.data) {
 		return (
 			<Screen>
-				<ScreenHeader title="Today" />
+				<ScreenHeader title="Today" back />
 				<ErrorView error={r.error} onRetry={r.reload} />
 			</Screen>
 		);
 	}
 	const d = r.data.today;
-	const needs = r.data.needs;
 	return (
 		<Screen>
-			<ScreenHeader title={d.greeting} />
-			<ScrollView
+			<ScreenHeader title="Today" back subtitle={d.greeting} />
+			<OfflineNote data={r.data.today} />
+			<QueueBar />
+			<FlatList
+				data={r.data.needs}
+				keyExtractor={needKey}
+				renderItem={renderItem}
+				{...LIST_TUNING}
+				ListHeaderComponent={<TodayTop brief={d.brief} count={count} go={go} />}
+				ListFooterComponent={<TodayBottom appointments={d.appointments} counts={d.counts} tz={tz} go={go} />}
 				contentContainerStyle={{ paddingBottom: space.xxl }}
-				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
-			>
-				<View style={{ paddingHorizontal: space.l, gap: space.l }}>
-					<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
-					<Card>
-						<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
-							<Icon name="newspaper-outline" size={18} color={t.primary} />
-							<Txt variant="tiny" color={t.primary} style={{ textTransform: "uppercase" }}>
-								Your brief
-							</Txt>
-						</View>
-						<Txt testID="brief">{redactCards(d.brief)}</Txt>
-					</Card>
-				</View>
-
-				<SectionTitle>{needs.length > 0 ? `Needs you (${needs.length})` : "Needs you"}</SectionTitle>
-				<View style={{ paddingHorizontal: space.l, gap: space.s }}>
-					{needs.length === 0 ? (
-						<Card>
-							<Txt muted>Nothing needs you right now.</Txt>
-						</Card>
-					) : (
-						needs.map((n) => (
-							<Pressable
-								key={n.id}
-								onPress={() => go(n.href)}
-								accessibilityRole="button"
-								accessibilityLabel={`${n.title}. ${n.detail}`}
-								testID={`needs-${n.id}`}
-								style={({ pressed }) => [
-									styles.need,
-									{ backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.border, borderLeftColor: n.urgent ? t.danger : t.accent },
-								]}
-							>
-								<View style={[styles.needIcon, { backgroundColor: n.urgent ? t.dangerSoft : t.accentSoft }]}>
-									<Icon name={n.icon} size={22} color={n.urgent ? t.danger : t.scheme === "dark" ? t.accent : "#7A5300"} />
-								</View>
-								<View style={{ flex: 1, gap: 2 }}>
-									<Txt variant="heading">{n.title}</Txt>
-									<Txt variant="small" muted numberOfLines={2}>
-										{redactCards(n.detail)}
-									</Txt>
-								</View>
-								<View style={{ alignItems: "flex-end", gap: 4 }}>
-									<Txt variant="tiny" muted>
-										{n.at ? formatShort(n.at, tz) : ""}
-									</Txt>
-									<Icon name="chevron-forward" size={20} color={t.muted} />
-								</View>
-							</Pressable>
-						))
-					)}
-				</View>
-
-				<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" color={t.primary} style={{ fontWeight: "700" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
-				<View style={{ paddingHorizontal: space.l }}>
-					<Card style={{ padding: 0, gap: 0 }}>
-						{d.appointments.length === 0 ? (
-							<Txt muted style={{ padding: space.l }}>
-								No visits booked today.
-							</Txt>
-						) : (
-							d.appointments.map((a, i) => (
-								<View
-									key={a.id}
-									style={[styles.appt, i > 0 && { borderTopColor: t.border, borderTopWidth: StyleSheet.hairlineWidth }]}
-									accessible
-									accessibilityLabel={`${formatTime(a.starts_at, tz)}, ${a.contact}, ${a.what}${a.address ? `, ${a.address}` : ""}`}
-								>
-									<View style={[styles.apptTime, { backgroundColor: t.primarySoft }]}>
-										<Txt variant="heading" color={t.primary}>
-											{formatTime(a.starts_at, tz)}
-										</Txt>
-									</View>
-									<View style={{ flex: 1 }}>
-										<Txt variant="heading">{a.contact}</Txt>
-										<Txt variant="small" muted>
-											{a.what}
-										</Txt>
-										<Txt variant="small" muted>
-											{a.address ?? "Address not set yet"}
-										</Txt>
-									</View>
-								</View>
-							))
-						)}
-					</Card>
-				</View>
-
-				<SectionTitle>At a glance</SectionTitle>
-				<View style={styles.tiles}>
-					<CountTile label="Calls today" value={d.counts.calls_today} onPress={() => go("/calls")} />
-					<CountTile label="New leads" value={d.counts.new_leads} onPress={() => go("/leads")} />
-					<CountTile label="Waiting for OK" value={d.counts.approvals} onPress={() => go("/approve")} />
-					<CountTile label="Unpaid invoices" value={d.counts.unpaid_invoices} onPress={() => go("/invoices")} />
-					{typeof d.counts.alerts === "number" ? <CountTile label="Alerts not seen" value={d.counts.alerts} onPress={() => go("/alerts")} /> : null}
-					{typeof d.counts.unanswered === "number" ? <CountTile label="Unanswered questions" value={d.counts.unanswered} onPress={() => go("/unanswered")} /> : null}
-				</View>
-			</ScrollView>
+				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+				testID="today-list"
+			/>
 		</Screen>
 	);
 }
 
 const styles = StyleSheet.create({
-	askBar: { flexDirection: "row", alignItems: "center", borderRadius: radius.pill, borderWidth: 1.5, paddingLeft: space.l, paddingRight: 5, minHeight: TAP + 6 },
+	askBar: { flexDirection: "row", alignItems: "center", borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingLeft: space.l, paddingRight: 6, minHeight: TAP },
 	askInput: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s, minHeight: TAP },
 	talkNote: { borderRadius: radius.s, padding: space.m },
-	need: { flexDirection: "row", alignItems: "center", gap: space.m, padding: space.m, borderRadius: radius.m, borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 5, minHeight: TAP + 16 },
-	needIcon: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
+	need: { flexDirection: "row", alignItems: "center", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m, minHeight: TAP + 12 },
+	needWrap: { marginHorizontal: space.l, overflow: "hidden" },
+	needText: { flex: 1, gap: 2 },
+	needSide: { alignItems: "flex-end", gap: 4 },
+	groupTop: { borderTopLeftRadius: radius.m, borderTopRightRadius: radius.m },
+	groupBottom: { borderBottomLeftRadius: radius.m, borderBottomRightRadius: radius.m },
+	needIcon: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
 	appt: { flexDirection: "row", gap: space.m, padding: space.l, alignItems: "center" },
 	apptTime: { borderRadius: radius.s, paddingHorizontal: space.s, paddingVertical: space.s, minWidth: 92, alignItems: "center" },
 	tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.s, paddingHorizontal: space.l },
-	tile: { flexBasis: "48%", flexGrow: 1, borderRadius: radius.m, borderWidth: StyleSheet.hairlineWidth, padding: space.l, minHeight: 92, gap: 2 },
+	tile: { flexBasis: "48%", flexGrow: 1, borderRadius: radius.m, padding: space.l, minHeight: 92, gap: 2 },
 });

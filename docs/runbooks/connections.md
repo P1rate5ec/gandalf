@@ -101,8 +101,9 @@ QuickBooks (Settings > Manage apps / connected apps).
   disconnects a connection's sign-in (D-161). A lock left by a program that is no longer running, or older
   than two minutes, is taken over; a program that waits more than 30 seconds says the connection is busy and
   tries again on its next read. It is safe to delete a `.lock` file when no Gandalf program is running.
-- Gmail and Google Calendar share one Google permission (Google ends the whole permission on revoke): while
-  the other is connected, disconnecting one does not tell Google; disconnecting the last one does.
+- Gmail, Google Calendar and Google reviews share one Google permission (Google ends the whole permission on
+  revoke): while another of them is connected, disconnecting one does not tell Google; disconnecting the last
+  one does (D-167).
 - Never in the database, logs, pages or the phone: refresh tokens, access tokens, client secrets.
 - The database keeps the connection's state, uses, account name, granted scopes, busy times, open invoices
   and the drafts waiting for your yes.
@@ -111,9 +112,49 @@ QuickBooks (Settings > Manage apps / connected apps).
 `CONNECTIONS_*` settings (and the client settings, for refresh) to read and disconnect from the phone or the
 desktop page; without them those pages can switch and narrow only.
 
+## Google reviews (D-167)
+
+A fourth connection, `google_business` ("Google reviews"), reads the business's Google reviews and posts the
+replies you approve. Same rules: off until you turn it on, every reply waits for your yes (phone Approve or
+More > Google reviews, desktop Reviews page), nothing is ever posted by itself. Proven in simulation only
+(FL-280 to FL-289). Google's own steps, all yours (sources: `docs/research/2026-12-13-reviews.md`):
+
+1. Your Business Profile must be verified, active for 60 days or more, with a website on it.
+2. Ask Google for API access for your Cloud project with the "GBP API access request form" (Application for
+   Basic API Access; it asks for the project number). Until Google approves, the quota page shows 0 requests
+   per minute and every read fails.
+3. In the same project, enable the My Business Account Management API, the My Business Business Information
+   API and the Google My Business API.
+4. On the OAuth consent screen, add the scope `https://www.googleapis.com/auth/business.manage`. The same
+   Desktop client file (`GOOGLE_OAUTH_CLIENT_FILE`) is used.
+
+Then:
+
+```sh
+pnpm connect google_business                       # sign in; with one business it is picked for you
+pnpm connect google_business --uses read_reviews   # read only; no posting at all
+pnpm connect locations                             # list your businesses
+pnpm connect locations accounts/<id>/locations/<id>   # pick the one whose reviews are read
+pnpm connect on google_business
+pnpm connect sync google_business                  # read now
+```
+
+| Use | Scope | What it does |
+|---|---|---|
+| Read reviews | `business.manage` | Reads up to 200 reviews of the one business picked (newest first), flags a 1 or 2 star review without a reply (pushed once as "A low Google review needs you."), and writes a reply for your yes for unanswered reviews up to 90 days old, at most 20 a read, in your writing style when that is on |
+| Post replies you approve | `business.manage` | Posts on Google exactly the reply you approved. Google may hold it for checking (`PENDING`) |
+
+`business.manage` is wide: Google lets it change the profile too. Gandalf's adapter has only the four calls
+listed in the research note; nothing else is reachable through it. Turning "Read reviews" off or disconnecting
+deletes the reviews and replies kept here. Reports and the weekly brief need no connection.
+
 ## After merging
 
 ```sh
 pnpm db:migrate               # migration 0023
 pnpm db:grant-runtime         # for both roles: the new connection tables are read-only to the public role
 ```
+
+After merging the reviews lane: `pnpm db:migrate` (migration 0028) and `pnpm db:grant-runtime` again, for both
+roles and with `--office` for the office role (the review tables are out of the public role's reach, and the
+office role may delete reviews and replies when a use is turned off).

@@ -1,7 +1,9 @@
-import type {
-	AccessToken,
-	OAuthGrant,
-	StartLoopback,
+import {
+	type AccessToken,
+	type ApiFailure,
+	isVaultBusy,
+	type OAuthGrant,
+	type StartLoopback,
 } from "../../adapters/oauth/port.js";
 import {
 	CATALOG,
@@ -11,9 +13,9 @@ import {
 	scopesFor,
 } from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
-import { googleSibling } from "./disconnect.js";
+import { GOOGLE_LOCK, googleSibling } from "./disconnect.js";
 import { gandalfLabel } from "./gmail_label.js";
-import { authOf, type ConnectionsKit } from "./kit.js";
+import { authOf, type ConnectionsKit, vendorOf } from "./kit.js";
 import {
 	type ConnectionRow,
 	type ConnectionSettings,
@@ -59,7 +61,9 @@ export type ConnectOutcome =
 				| "no_company"
 				| "exchange_failed"
 				| "no_refresh_token"
-				| "nothing_granted";
+				| "nothing_granted"
+				/** Another program held the sign-in's lock too long (V-3): nothing was saved; connect again. */
+				| "busy";
 			readonly detail?: string;
 	  };
 
@@ -113,10 +117,61 @@ export async function connect(
 			.catch(() => "failed");
 		return { ok: false, code: "no_refresh_token" };
 	}
+	const refresh_token = answer.refresh_token;
+	// Final check V-2 (D-168): for Gmail and Calendar, everything from here to the record runs under
+	// the Google-wide lock, so a disconnect of the other one cannot judge this one "not connected"
+	// and revoke the shared permission in between. Lock order as everywhere: google, then the
+	// connection's own lock.
+	const google = vendorOf(run.name) === "google";
+	const underGoogle = <T>(work: () => Promise<T>): Promise<T> =>
+		google ? kit.vault.exclusive(GOOGLE_LOCK, work) : work();
+	try {
+		return await underGoogle(() =>
+			keep(deps, kit, run, {
+				answer: {
+					access_token: answer.access_token,
+					refresh_token,
+					expires_in: answer.expires_in,
+					scopes: answer.scopes,
+				},
+				asked,
+				checked_uses: checked.uses,
+				realm: back.realm_id,
+				intuit,
+			}),
+		);
+	} catch (error) {
+		if (isVaultBusy(error)) return { ok: false, code: "busy" };
+		throw error;
+	}
+}
+
+/** Checks what was granted, then saves the grant and records the connection (under the locks). */
+async function keep(
+	deps: ServiceDeps,
+	kit: ConnectionsKit,
+	run: ConnectRun,
+	got: {
+		readonly answer: {
+			readonly access_token: string;
+			readonly refresh_token: string;
+			readonly expires_in: number | null;
+			readonly scopes: readonly string[] | null;
+		};
+		readonly asked: readonly string[];
+		readonly checked_uses: readonly string[];
+		readonly realm: string | null;
+		readonly intuit: boolean;
+	},
+): Promise<ConnectOutcome> {
+	const { answer, asked, intuit, realm } = got;
+	const auth = authOf(kit, run.name);
+	const client = auth.client();
+	if (client === undefined) return { ok: false, code: "not_set_up" };
 	// Intuit does not list scopes in its answer: what was asked is what its one scope gives.
 	const granted = answer.scopes ?? asked;
 	const allowed = grantedUses(run.name, granted).filter((u) =>
-		checked.uses.includes(u),
+		got.checked_uses.includes(u),
 	);
 	if (allowed.length === 0) {
 		// Not when the other Google connection is on: Google's revocation ends the whole permission (F-5).
@@ -133,8 +188,8 @@ export async function connect(
 		access_expires_at:
 			answer.expires_in === null ? null : now + answer.expires_in * 1000,
 		scopes: [...granted].sort(),
-		...(intuit && back.realm_id !== null
-			? { realm_id: back.realm_id, environment: run.environment ?? "sandbox" }
+		...(intuit && realm !== null
+			? { realm_id: realm, environment: run.environment ?? "sandbox" }
 			: {}),
 	};
 	// Under the connection's lock, so a refresh of the old grant cannot write over the new one (F-5).
@@ -144,7 +199,7 @@ export async function connect(
 		kit,
 		run,
 		token,
-		back.realm_id,
+		realm,
 		allowed,
 	);
 	const row = await recordConnected(deps, {
@@ -157,7 +212,7 @@ export async function connect(
 	return {
 		ok: true,
 		row,
-		not_granted: checked.uses.filter((u) => !allowed.includes(u)),
+		not_granted: got.checked_uses.filter((u) => !allowed.includes(u)),
 	};
 }
 
@@ -204,6 +259,19 @@ async function firstLook(
 							},
 			};
 		}
+		if (run.name === "google_business") {
+			const found = await onlyLocation(kit, token);
+			return {
+				account: found?.account ?? null,
+				settings:
+					found === undefined
+						? {}
+						: {
+								business_location: found.location.name,
+								business_location_name: found.location.title,
+							},
+			};
+		}
 		const environment = run.environment ?? "sandbox";
 		if (realm === null) return { account: null, settings: {} };
 		const name = await kit
@@ -222,6 +290,42 @@ async function firstLook(
 					: {},
 		};
 	}
+}
+
+/**
+ * The owner's business when his Google account manages exactly one (D-167): with several, none is
+ * picked and nothing is read until he picks one (`pnpm connect locations`).
+ */
+async function onlyLocation(
+	kit: ConnectionsKit,
+	token: AccessToken,
+): Promise<
+	{ account: string; location: { name: string; title: string } } | undefined
+> {
+	const all = await allLocations(kit, token);
+	const one = all.ok && all.value.length === 1 ? all.value[0] : undefined;
+	return one === undefined ? undefined : { account: one.title, location: one };
+}
+
+/** Every business the owner's Google account manages, for him to pick from. */
+export async function allLocations(
+	kit: ConnectionsKit,
+	token: AccessToken,
+): Promise<
+	| { ok: true; value: { name: string; title: string }[] }
+	| { ok: false; code: ApiFailure }
+> {
+	const api = kit.business_profile(token);
+	const accounts = await api.accounts();
+	if (!accounts.ok) return accounts;
+	const all: { name: string; title: string }[] = [];
+	for (const account of accounts.value.slice(0, 10)) {
+		const list = await api.locations(account.name);
+		if (!list.ok) return list;
+		for (const l of list.value)
+			all.push({ name: `${account.name}/${l.name}`, title: l.title });
+	}
+	return { ok: true, value: all };
 }
 
 export const ALL_USES = (name: ConnectionName): string[] =>

@@ -15,8 +15,12 @@
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
  *   CONNECTIONS_DIR, CONNECTIONS_KEY_FILE, GOOGLE_OAUTH_CLIENT_FILE, QUICKBOOKS_CLIENT_FILE  the
  *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
+ *   ONBOARD_WEBSITE, ONBOARD_MODEL_READ  setup's website reading and its model pointers, both off by
+ *                        default (src/cli/onboard_kit.ts, D-164)
  *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
  *                        default (src/cli/phone_pushvoice.ts, D-158)
+ *   OWNER_ESTIMATE_DRAFTER, OWNER_ESTIMATE_DRAFTER_MODEL  "Draft it for me", off by default
+ *                        (src/owner/estimate_drafter.ts, D-166)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -33,6 +37,7 @@ import {
 import { EnvError } from "../config/env.js";
 import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
+import { estimateDrafterOf } from "../owner/estimate_drafter.js";
 import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
 import { allowedHostName, LOOPBACK_HOSTS } from "../owner/phone_api/guard.js";
 import {
@@ -41,9 +46,11 @@ import {
 } from "../owner/phone_api/pairing_key.js";
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
+import { weeklyBriefTick } from "../services/owner/weekly_brief_send.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
+import { onboardKit } from "./onboard_kit.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
@@ -59,6 +66,8 @@ import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const RESUME_MS = 60_000;
+/** How often the phone server looks whether the weekly brief is due (D-167). */
+const WEEKLY_BRIEF_EVERY_MS = 60_000;
 
 export interface PhoneApiSettings {
 	readonly host: string;
@@ -169,6 +178,15 @@ async function main(): Promise<void> {
 			? {}
 			: { off_reason: models.off_reason }),
 	});
+	const onboard = onboardKit(process.env, {
+		repo: process.cwd(),
+		business_file: settings.business_path,
+		llm: models.llm,
+	});
+	if (onboard.problems.length > 0) {
+		await handle.close();
+		throw new EnvError([...onboard.problems]);
+	}
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
 	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
 	const messages = messagePort(deps);
@@ -190,10 +208,16 @@ async function main(): Promise<void> {
 		logger,
 		push,
 		voice: voiceOf(settings.pushvoice),
+		drafter: estimateDrafterOf(process.env).drafter,
 		connections: connectionsKit(process.env),
 		allowed_hosts: settings.allowed_hosts,
+		business_file: resolve(settings.business_path),
+		website: onboard.website,
+		fact_pointer: onboard.fact_pointer,
+		practice: onboard.practice,
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
+	let weekly: ReturnType<typeof setInterval> | undefined;
 	stopOnSignals({
 		signals: process,
 		timeout_ms: SHUTDOWN_TIMEOUT_MS,
@@ -204,6 +228,7 @@ async function main(): Promise<void> {
 				name: "the listener",
 				run: async () => {
 					if (resumer !== undefined) clearInterval(resumer);
+					if (weekly !== undefined) clearInterval(weekly);
 					await push?.stop();
 					await app.close();
 				},
@@ -220,6 +245,12 @@ async function main(): Promise<void> {
 		RESUME_MS,
 	);
 	resumer.unref();
+	// The weekly brief (D-167): sent when due, once across every process; off until the owner picks a day.
+	weekly = setInterval(
+		() => void weeklyBriefTick(deps).catch(() => null),
+		WEEKLY_BRIEF_EVERY_MS,
+	);
+	weekly.unref();
 	process.stdout.write(
 		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);

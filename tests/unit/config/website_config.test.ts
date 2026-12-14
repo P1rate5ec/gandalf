@@ -19,8 +19,20 @@ describe("website section", () => {
 			areas: [],
 			contact: {},
 			booking_link_days: 7,
+			// D-166: how long an estimate's link lasts, never past the estimate's last day.
+			estimate_link_days: 30,
 			calendar_details: "first_name_and_area",
 		});
+	});
+	test("an estimate's link lasts 1 to 90 days (D-166)", () => {
+		expect(
+			parseBusinessConfig({ website: { estimate_link_days: 90 } }).website
+				.estimate_link_days,
+		).toBe(90);
+		for (const days of [0, 91, 1.5, "30"])
+			expect(() =>
+				parseBusinessConfig({ website: { estimate_link_days: days } }),
+			).toThrow();
 	});
 	test.each([
 		"https://www.example.com",

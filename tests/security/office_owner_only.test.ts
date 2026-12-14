@@ -34,7 +34,10 @@ describe("the back office is reached from owner code only", () => {
 				),
 				file,
 			).toBe(false);
-			expect(/card_?number|\bcvv\b|\bcvc\b/i.test(text), file).toBe(false);
+			// The one exception is the safety helper that masks card numbers in words shown to the
+			// owner (src/domain/safety, invariant 6): it removes card numbers, it is not a card field.
+			const fields = text.replaceAll(/\bredactCardNumbers\b/g, "");
+			expect(/card_?number|\bcvv\b|\bcvc\b/i.test(fields), file).toBe(false);
 		}
 	});
 });

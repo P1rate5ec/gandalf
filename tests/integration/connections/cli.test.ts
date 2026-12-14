@@ -136,6 +136,28 @@ describe("pnpm connect", () => {
 		expect(await run(["calendars", "nope"])).toBe(1);
 	});
 
+	test("locations: Google reviews lists his businesses and picks one (D-167)", async () => {
+		w.business.locationList.set("accounts/1001", [
+			{ name: "locations/2002", title: "Birchline North" },
+			{ name: "locations/2003", title: "Birchline South" },
+		]);
+		expect(await run(["google_business"])).toBe(0);
+		expect(out).toContain("OFF");
+		out = "";
+		expect(await run(["locations"])).toBe(0);
+		expect(out).toMatch(/accounts\/1001\/locations\/2002 .*Birchline North\n/);
+		expect(out).not.toContain("[picked]");
+		expect(await run(["locations", "accounts/1001/locations/9999"])).toBe(1);
+		expect(err).toContain("there is no business");
+		out = "";
+		expect(await run(["locations", "accounts/1001/locations/2003"])).toBe(0);
+		expect(out).toContain('the reviews of "Birchline South" are read');
+		out = "";
+		expect(await run(["locations"])).toBe(0);
+		expect(out).toMatch(/locations\/2003 .*\[picked\]/);
+		expect(out).not.toMatch(/token|ya29/i);
+	});
+
 	test("usage", async () => {
 		expect(await run(["frobnicate"])).toBe(2);
 		expect(err).toContain("pnpm connect status");

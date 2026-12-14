@@ -39,6 +39,7 @@ describe("1 and 26: missed call", () => {
 	async function world(): Promise<void> {
 		w = await createWorld({
 			missed_call_wait_minutes: 5,
+			missed_call_text_back_sending: "automatic",
 			booking_link: "https://book.example/visit",
 		});
 		await approved(w, "missed_call");
@@ -59,7 +60,10 @@ describe("1 and 26: missed call", () => {
 	});
 
 	test("26's booking link is in the text when the wording asks for it, and a missing link sends nothing", async () => {
-		w = await createWorld({ missed_call_wait_minutes: 5 });
+		w = await createWorld({
+			missed_call_wait_minutes: 5,
+			missed_call_text_back_sending: "automatic",
+		});
 		await approved(
 			w,
 			"missed_call",

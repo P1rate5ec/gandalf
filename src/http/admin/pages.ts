@@ -1,5 +1,6 @@
 import { getBusinessInfo } from "../../config/business.js";
 import { toOwner } from "../../domain/design/owner_words.js";
+import type { SetupView } from "../../domain/onboarding/setup.js";
 import { followUpKey, readDeliveries } from "../../services/delivery/shown.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
@@ -57,8 +58,12 @@ export interface PageContext {
 	readonly fmt: Formatter;
 }
 
-export async function renderOverview(ctx: PageContext): Promise<SafeHtml> {
-	return overviewPage(await getOverview(ctx.services), ctx.fmt);
+export async function renderOverview(
+	ctx: PageContext,
+	/** Setup's checklist (D-164), shown as one line until it is complete. */
+	setup?: SetupView,
+): Promise<SafeHtml> {
+	return overviewPage(await getOverview(ctx.services), ctx.fmt, setup);
 }
 
 export async function renderCalls(

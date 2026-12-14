@@ -24,6 +24,7 @@ import { redactCardNumbers } from "../../domain/safety/index.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, type ServiceDeps } from "../deps.js";
 import { recordInboundMessage } from "../follow_ups/inbound_messages.js";
+import { syncReviews } from "../reviews/sync.js";
 import { addDraft } from "./drafts.js";
 import { gandalfLabel, NO_LABEL_NOTE } from "./gmail_label.js";
 import type { ConnectionsKit } from "./kit.js";
@@ -574,7 +575,9 @@ export async function syncConnection(
 				? await syncGmail(deps, kit, row)
 				: name === "calendar"
 					? await syncCalendar(deps, kit, row)
-					: await syncQuickBooks(deps, kit, row);
+					: name === "google_business"
+						? await syncReviews(deps, kit, row)
+						: await syncQuickBooks(deps, kit, row);
 	} catch {
 		result = {
 			outcome: "failed",

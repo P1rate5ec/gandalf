@@ -1,3 +1,4 @@
+import type { BusinessProfileFactory } from "../../adapters/google_business/port.js";
 import type { CalendarFactory } from "../../adapters/google_calendar/port.js";
 import type { GmailFactory } from "../../adapters/google_gmail/port.js";
 import type {
@@ -28,6 +29,8 @@ export interface ConnectionsKit {
 	readonly gmail: GmailFactory;
 	readonly calendar: CalendarFactory;
 	readonly quickbooks: QuickBooksFactory;
+	/** Google Business Profile: accounts, locations, reviews and approved replies (D-167). */
+	readonly business_profile: BusinessProfileFactory;
 }
 
 export const vendorOf = (name: ConnectionName): "google" | "intuit" =>

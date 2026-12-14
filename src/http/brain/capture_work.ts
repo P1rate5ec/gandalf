@@ -72,6 +72,13 @@ async function* counted(
 	}
 }
 
+async function* ownerTurnOf(
+	session: CallSession,
+	signal: AbortSignal | undefined,
+): AsyncGenerator<OutputEvent> {
+	if (session.ownerTurn !== undefined) yield* session.ownerTurn(signal);
+}
+
 /** The session as the live calls use it, with its turns, reports and end counted in `work`. */
 export function watchSession(
 	session: CallSession,
@@ -88,6 +95,12 @@ export function watchSession(
 			counted(work, session.handleInput(input, signal)),
 		noteTransferResult: (result, signal) =>
 			counted(work, session.noteTransferResult(result, signal)),
+		...(session.ownerTurn === undefined
+			? {}
+			: {
+					ownerTurn: (signal?: AbortSignal) =>
+						counted(work, ownerTurnOf(session, signal)),
+				}),
 		noteSpoken: (turnId, spoken) =>
 			during(() => session.noteSpoken(turnId, spoken)),
 		applySpokenReport: (turnId, spoken) =>

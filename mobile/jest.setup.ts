@@ -21,8 +21,11 @@ jest.mock("expo-secure-store", () => {
 });
 
 jest.mock("expo-haptics", () => ({
-	notificationAsync: async () => {},
+	notificationAsync: jest.fn(async () => {}),
+	impactAsync: jest.fn(async () => {}),
+	selectionAsync: jest.fn(async () => {}),
 	NotificationFeedbackType: { Success: "success", Warning: "warning" },
+	ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
 }));
 
 jest.mock("expo-local-authentication", () => ({

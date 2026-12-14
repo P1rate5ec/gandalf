@@ -4,6 +4,7 @@ import type { LeadSpool } from "../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import type { ServiceDeps } from "../services/deps.js";
+import type { LiveRequestsPort } from "../services/live_requests.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { IoTimer } from "./io_bound.js";
 import type { OwnerAlerts } from "./owner_alerts.js";
@@ -105,6 +106,11 @@ export interface CallSession {
 		result: "connected" | "failed",
 		signal?: AbortSignal,
 	): AsyncIterable<OutputEvent>;
+	/**
+	 * D-165: a turn that only carries out the owner's open requests (a web chat's poll for them).
+	 * It says nothing when there are none, before the greeting, or after the call was hung up.
+	 */
+	ownerTurn?(signal?: AbortSignal): AsyncIterable<OutputEvent>;
 	end(reason: CallEndReason): Promise<CallSummary>;
 	/** Task 15 (OR-4, EC-8): after end(), whether the call's capture is still unwritten. */
 	captureUnwritten?(): boolean;
@@ -138,6 +144,11 @@ export interface CallSessionDeps {
 	 * session starts its cap alert through it and never waits for it; the brain app drains it.
 	 */
 	owner_alerts?: OwnerAlerts;
+	/**
+	 * D-165: the owner's requests into this call (src/services/live_requests.ts), read at each
+	 * turn. Absent: nothing from the owner reaches the call.
+	 */
+	live_requests?: LiveRequestsPort;
 }
 
 export interface CallSessionParams {

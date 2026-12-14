@@ -1,6 +1,6 @@
 import type { NeedsYou, TabLink } from "../api/types";
 
-/** Where a link from the computer goes. Unknown tabs fall back to Today. */
+/** Where a link from the computer goes. Unknown tabs fall back to Home ("/", the conversation, which shows what needs you). */
 export function hrefFor(link: TabLink): string {
 	const id = link.id ? encodeURIComponent(link.id) : null;
 	switch (link.tab) {
@@ -14,6 +14,9 @@ export function hrefFor(link: TabLink): string {
 			return id ? `/invoices/${id}` : "/money";
 		case "ask":
 			return "/ask";
+		// A customer's answer on an estimate link (D-166): the estimate, or the answers list.
+		case "quotes":
+			return id ? `/estimates/${id}` : "/quotes/answers";
 		// Lists without a page per item: the list, where the item can be acted on.
 		case "tasks":
 			return "/tasks";
@@ -21,6 +24,8 @@ export function hrefFor(link: TabLink): string {
 			return "/alerts";
 		case "unanswered":
 			return "/unanswered";
+		case "reviews":
+			return "/reviews";
 		default:
 			return "/";
 	}

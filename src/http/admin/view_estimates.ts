@@ -2,6 +2,7 @@ import type {
 	EstimateRow,
 	EstimateView,
 } from "../../services/office/estimate_views.js";
+import type { AnswerView } from "../../services/office/quote_answers.js";
 import {
 	block,
 	col,
@@ -101,6 +102,11 @@ export function estimateFormPage(
 	const common = [
 		["title", "title", current?.title ?? ""],
 		["notes", "notes for the customer, or empty", current?.notes ?? ""],
+		[
+			"terms",
+			"terms the customer agrees to on the estimate's link, or empty",
+			current?.terms ?? "",
+		],
 		["valid_until", "last day, such as 2030-01-31, or empty", ""],
 	] as const;
 	return page({
@@ -157,7 +163,60 @@ ${
 	});
 }
 
-export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
+/** Lane quotes (D-166): what the customer did on the estimate's link, and the link itself. */
+export interface CustomerSide {
+	readonly answers: readonly AnswerView[];
+	/** The link while the estimate is out with the customer; null otherwise or without links. */
+	readonly link: string | null;
+}
+
+const OUTCOME: Record<string, string> = {
+	applied: "Applied: the estimate is accepted.",
+	stale: "Not applied",
+	question: "A question to answer",
+};
+
+function customerBlock(side: CustomerSide, fmt: Formatter): SafeHtml {
+	if (side.answers.length === 0 && side.link === null) return html``;
+	return block(
+		"The customer's link",
+		html`${side.link === null ? "" : html`<p>The customer reads and accepts this version at <a href="${side.link}" rel="noreferrer">its link</a>. It is in the message the estimate went out with.</p>`}
+${
+	side.answers.length === 0
+		? html`<p>No answer from the customer yet.</p>`
+		: table(
+				"Answers on the link",
+				[
+					col("When", "time"),
+					col("Version", "num"),
+					col("What", "wide"),
+					col("Outcome", "text"),
+				],
+				side.answers.map((a) => ({
+					cells: [
+						fmt.exact(a.answered_at),
+						String(a.version),
+						a.kind === "accepted"
+							? html`Accepted, signed ${said(a.signer_name)}`
+							: html`Asked: ${said(a.question)}`,
+						a.outcome === null
+							? "Not settled yet"
+							: a.outcome === "stale"
+								? `${OUTCOME.stale}: ${a.detail ?? ""}`
+								: (OUTCOME[a.outcome] ?? a.outcome),
+					],
+				})),
+			)
+}`,
+		"A typed name, a tick and the time are recorded with the exact version (decision D5). Ask counsel before the first real customer.",
+	);
+}
+
+export function estimatePage(
+	view: EstimateView,
+	fmt: Formatter,
+	side: CustomerSide = { answers: [], link: null },
+): SafeHtml {
 	const seen = {
 		estimate_id: view.id,
 		version: String(view.version),
@@ -192,6 +251,8 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 ${view.tax_status === "unknown" ? note("No tax is set: the total says tax is not included.") : ""}
 ${linesTable(view.lines, view, fmt)}
 ${totalsList(view, fmt)}
+${view.terms === null ? "" : block("Terms", html`<p class="pre-line">${said(view.terms)}</p>`, "The customer sees and agrees to these.")}
+${customerBlock(side, fmt)}
 ${block(
 	"Next",
 	html`${acts}${links(

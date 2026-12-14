@@ -32,13 +32,13 @@ const OWNER_REVOKE =
 const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
 /** The ninth: nothing at all on the owner's phones and pairing codes. */
 const NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
 /** The public kind's ninth (review F-2, D-161): the phone tables and the owner's records. */
 const PUBLIC_NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_routine_runs", public."owner_routines", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
-/** The tenth (FL-227, D-162): DELETE on the office's five tables, given to the office and taken from public. */
+	'REVOKE ALL ON TABLE public."business_review_replies", public."business_reviews", public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_job_notes", public."owner_routine_runs", public."owner_routines", public."weekly_brief_settings", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
+/** The tenth (FL-227, D-162): DELETE on the office's seven tables (five until D-167), given to the office and taken from public. */
 const OFFICE_DELETE_LIST =
-	'public."connection_busy", public."connection_drafts", public."connection_invoices", public."connection_seen", public."writing_style_observations"';
+	'public."business_review_replies", public."business_reviews", public."connection_busy", public."connection_drafts", public."connection_invoices", public."connection_seen", public."writing_style_observations"';
 const OFFICE_DELETE_GRANT = `GRANT DELETE ON TABLE ${OFFICE_DELETE_LIST} TO "nick_runtime";`;
 const PUBLIC_DELETE_REVOKE = `REVOKE DELETE ON TABLE ${OFFICE_DELETE_LIST} FROM "nick_runtime";`;
 const revoked = (kind?: "public" | "office") =>
@@ -74,9 +74,12 @@ describe("runtimeRoleStatements", () => {
 	});
 
 	// FL-227 (D-162): the admin's Read now, Turn off, Disconnect and style page delete rows as the
-	// office role; exactly these five tables, by name, and never an audit, phone or agent table.
-	test("the tenth gives the office DELETE on its five tables only, and takes it from public", () => {
+	// office role; exactly these seven tables (D-162, D-167), by name, and never an audit, phone or agent table.
+	test("the tenth gives the office DELETE on its seven tables only, and takes it from public", () => {
 		expect([...OFFICE_DELETE_TABLES]).toEqual([
+			// D-167: what Google reviews read is forgotten when the use goes off.
+			"business_review_replies",
+			"business_reviews",
 			"connection_busy",
 			"connection_drafts",
 			"connection_invoices",
@@ -111,15 +114,23 @@ describe("runtimeRoleStatements", () => {
 	// Review F-2 (2026-12-13, D-161): drafts, customer invoices, mailbox ids, routines and the
 	// learned style are the owner's; the processes a stranger reaches read none of them.
 	test("the public kind's ninth also takes the owner's records; the office keeps them; booking keeps the calendar", () => {
-		expect([...PUBLIC_NO_ACCESS_TABLES].sort()).toEqual([
-			"connection_drafts",
-			"connection_invoices",
-			"connection_seen",
-			"owner_routine_runs",
-			"owner_routines",
-			"writing_style_observations",
-			"writing_style_settings",
-		]);
+		expect([...PUBLIC_NO_ACCESS_TABLES].sort()).toEqual(
+			[
+				// D-167: Google reviews, replies waiting for the owner, the weekly brief's settings.
+				"business_review_replies",
+				"business_reviews",
+				"connection_drafts",
+				"connection_invoices",
+				"connection_seen",
+				// Lane field (D-168).
+				"owner_job_notes",
+				"owner_routine_runs",
+				"owner_routines",
+				"writing_style_observations",
+				"writing_style_settings",
+				"weekly_brief_settings",
+			].sort(),
+		);
 		// Every declared style table, a new one too.
 		for (const name of declared().filter((n) => n.startsWith("writing_style_")))
 			expect(PUBLIC_NO_ACCESS_TABLES).toContain(name);
@@ -146,6 +157,8 @@ describe("runtimeRoleStatements", () => {
 	test("the ninth takes every privilege on the phone tables from both kinds, and nothing after grants them back", () => {
 		expect([...NO_ACCESS_TABLES].sort()).toEqual([
 			"owner_agent_phone_devices",
+			// Lane field (D-168): the safe actions' replay keys.
+			"owner_agent_phone_idempotency",
 			"owner_agent_phone_pairing_codes",
 			// Lane pushvoice (D-158): the push tokens, messages and told things.
 			"owner_agent_phone_push_items",

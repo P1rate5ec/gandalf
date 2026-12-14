@@ -2149,3 +2149,169 @@ counts: `docs/sessions/2026-12-13-myco-gaps-review-fixes.md`, addendum "Re-revie
 | FL-243 | Erasing the two holders of one email address at the same moment keeps their connection rows until the 30-day purge (V-4) | open, 2026-12-13 |
 | FL-244 | Over the 8000-character cap, an empty style observation is still stored and edit signals count every word as added; no caller reaches the cap today (V-5; corrects FL-239's "learns nothing") | open, 2026-12-13 |
 | FL-245 | A spoken email with more than eight "dot" parts keeps its first parts before the stripped address (V-6); only style learning reads the result, through a fixed vocabulary | open, 2026-12-13 |
+
+## 2026-12-13: lane onboard (D-164)
+
+Proof for every line: `npx vitest run tests/unit/onboarding tests/integration/phone_api/onboard.test.ts tests/integration/http/admin_setup.test.ts tests/integration/cli/onboard_website.test.ts tests/integration/evals/practice.test.ts --maxWorkers=1` and `cd mobile && npm test`; session `docs/sessions/2026-12-13-onboard.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-250 | The website import has read only fictional pages from a table (`FakeWebsite`) and the guards were tested with a stand-in resolver and transport. The real `node:https` transport (`nodeTransport`: pinned lookup, peer check, byte cap) has not connected to any real website from this container; no real owner's site has been read | open, named 2026-12-13 |
+| FL-251 | The website reader uses no proxy: on a computer that reaches the internet only through a proxy, reading fails (`network` or `dns_failed`). A proxy would resolve names itself and the address check would not hold, so this is by design until a pinned-proxy design is reviewed | open, named 2026-12-13 |
+| FL-252 | Extraction is English and rule-based: hours in other languages or unusual forms, services shown only as images or in scripts (pages built by JavaScript are read as their HTML only), and policies not under a recognisable heading or sentence are not proposed (they stay unknown). Text quotes can include marketing words; the owner reviews each before it is written | open, named 2026-12-13 |
+| FL-253 | A fact from JSON-LD is shown with a quote made from the data (`name: ...`, `openingHours: ...`), not words visible on the page; a site's structured data can differ from what its pages say. The services list's quote is its items joined with "; " | open, named 2026-12-13 |
+| FL-254 | Accept writes the file named by `OWNER_BUSINESS_CONFIG` (phone) or `ADMIN_BUSINESS_CONFIG` (desktop). When that is the client's own `config/business/business.yaml` (the default), Accept is refused (`client_file`) and only `pnpm onboard --website ... --client-file` writes it. The receptionist and assistant use accepted facts after their next restart (as for every fact) | open, named 2026-12-13 |
+| FL-255 | The model pointer (`ONBOARD_MODEL_READ=on`) is tested with a stand-in pointer only; no real model has been asked. Its prompt carries public page text; a site's text could try to steer it, and the only defence is that a pointer must quote words on the page and pass the fixed rules (it can still choose which true words to point at) | open, named 2026-12-13 |
+| FL-256 | The practice call is a scripted text simulation (the same scripted answerer as `pnpm practice`): it shows what the business file makes the receptionist say for one question, not a real voice call, not a model's wording, and it never touches a carrier. A practice run takes several seconds (a child process); the phone waits up to 150 s | open, named 2026-12-13 |
+| FL-257 | The checklist's "Phone line" is done only after a non-simulated call in the last 30 days is recorded; it cannot see a line that is set up but has had no call. "Alerts" counts live push tokens, not whether `PHONE_PUSH=expo` is on. The phone shows Setup in More, not on Today | open, named 2026-12-13 |
+| FL-258 | One import and one practice call at a time per server process (a second gets `409 busy`); the guard is in memory, so the phone API and the desktop page can each run one at the same time against the same file (the file writer's lock keeps writes whole) | open, named 2026-12-13 |
+| FL-259 | `pnpm db:migrate` (migration 0025: `website_imports`, `fact_proposals.source_url`/`import_id`, source `website`) has been applied only to PGlite in tests, not to the owner's PostgreSQL; re-run `pnpm db:grant-runtime` after it so the runtime roles see the new table as read-only | open, named 2026-12-13 |
+## 2026-12-13: live calls, missed-call text-back, reply by text (lane livecalls, D-165)
+
+Proof (this machine, 2026-12-13): `tests/integration/livecalls/` (a simulated voice call through the brain's
+carrier transport and through the test phone, a web chat through the site, text-back through the follow-up
+engine, the phone routes), `tests/integration/http/admin_live.test.ts`, `tests/security/livecalls_boundary.test.ts`,
+`tests/unit/livecalls/owner_line.test.ts` on PGlite with a scripted model and fake carrier; mobile
+`src/__tests__/livecalls.test.tsx` against the mock computer. Implemented and tested in simulation only: no real
+call, text, carrier, phone or browser was used. Commands and counts: `docs/sessions/2026-12-13-livecalls.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-260 | The owner's word reaches a voice call only at the call's next turn: when the caller next stops talking, or at the receptionist's silence prompt. While the caller talks, or while a reply is being spoken, it waits; nothing interrupts the receptionist mid-sentence. A line waits at most until the call ends, then shows `not_reached` | open, named 2026-12-13 |
+| FL-261 | Who holds a web chat (taken over or not) is kept in the brain's memory for that conversation, rebuilt from nothing after a brain restart: after a restart the receptionist answers again although the owner's view still says he holds it, until he hands it back and takes it over again | open, named 2026-12-13 |
+| FL-262 | The live feed is polled (phone every 2 to 4 seconds, the computer's page by its Refresh link, the visitor's chat every 5 seconds while it has a message). No push, no server-sent events; a busy computer sees one `GET /live/:id` per open phone screen every 2 seconds | open, named 2026-12-13 |
+| FL-263 | Face ID before the owner's first act into a live call is asked by the phone only; the computer accepts any paired phone's request, as for other phone acts that are not approvals | open, named 2026-12-13 |
+| FL-264 | "What they seem to want" is read by code from what the call has stored (leads, read-backs waiting, product requests, callback task, urgent flag); before the receptionist stores anything it says "Not clear yet." even when the caller has said a lot | open, named 2026-12-13 |
+| FL-265 | Missed-call text-back sends only within the follow-up engine's switches and delivery settings, all off by default; with `automatic` chosen a text is put in the outbox with no per-send yes. The consent basis for texting a number that called but never spoke (implied by the call itself) is a legal question for counsel before a real line is used (as `docs/decisions/open_questions.md` keeps for texting in general) | open, named 2026-12-13 |
+| FL-266 | Changing the default of `missed_call_text_back_sending` to `owner_approves_each` changes what a line that already had function 1 on does: its missed-call texts now wait in Approve. The test drive (`scenario_seed`) sets `automatic` to keep its walk-through | open, named 2026-12-13 |
+| FL-267 | A reply by text is drafted only in reply to the contact's last inbound text, to the number on the contact; a contact who texted from another number than the stored one gets the reply at the stored number | open, named 2026-12-13 |
+| FL-268 | Migration `0026_live_calls` was made on top of `0024`; lane 0025 is another lane's. Merging both needs the drizzle journal and the 0026 snapshot's `prevId` reconciled (re-run `pnpm db:generate` after both are in, check it makes nothing) | open, named 2026-12-13 |
+| FL-269 | The owner's line is checked by the spoken-claims guard with an empty ledger on the computer and again by the brain with the call's ledger. Money, said in digits or in words ("about four hundred dollars"), is refused; a time ("Tuesday at 10") or a phone number ("555-0100") is not a figure to the guard and is said as written. The guard covers what it covers for the receptionist's own lines, no more | open, named 2026-12-13 |
+## 2026-12-13: lane quotes, estimates from the phone and accepted by link (D-166), tested in simulation
+
+Proof (this machine, 2026-12-13): `tests/integration/office/quotes.test.ts`,
+`tests/integration/http/site/estimate_link.test.ts`, `tests/integration/phone_api/quotes.test.ts`,
+`tests/unit/quotes/`, `tests/security/quotes_boundaries.test.ts` on PGlite with the scripted drafter, and the
+phone app's jest tests against the mock computer. Nothing ran against Anthropic, a phone, a real site address or
+a real customer. Commands and counts: `docs/sessions/2026-12-13-quotes.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-270 | Acceptance on the link is a typed name, a tick and the recorded time (plan D5), with the SHA-256 of the version shown and a keyed hash of the address. No e-signature vendor, no identity check, no emailed copy to the customer. Ask counsel before the first real customer accepts this way | open, named 2026-12-13 |
+| FL-271 | The public database role holds INSERT and UPDATE on `estimate_answers` (as on other public tables); there is no append-only trigger, because erasure must blank names and questions (R-21). A public role could change an answer row before the owner's side settles it; settling checks the version hash and the estimate's state, not the row's history | open, named 2026-12-13 |
+| FL-272 | An answer is applied only when the owner's side next reads estimates or answers (phone lists and detail, `/quotes/answers`, admin pages). An acceptance waits as an unsettled row until then, and the push "A customer answered an estimate." is raised from the open answers when push runs. There is no background settler | open, named 2026-12-13 |
+| FL-273 | An acceptance applied by the system marks the estimate accepted but leaves the lead `quoted` (quoted to won is an owner-only step); it records `lead_not_won` in the audit and the owner moves the lead | open, named 2026-12-13 |
+| FL-274 | Draft-for-me was run only with the scripted drafter. The Anthropic adapter (`OWNER_ESTIMATE_DRAFTER=anthropic`, `claude-opus-5-5`, JSON schema output) has never called the real API: it needs Bobby's API key in the computer's environment and his word before a real call. The catalogue sent is at most 500 items in use; a larger price book is cut | open, named 2026-12-13 |
+| FL-275 | The link needs `website.address` and `SITE_LINK_SECRET` (Bobby sets the secret; no agent creates it). Without both, estimate messages carry no link and the phone preview says links are off. The site was run only under `fastify.inject`, never on a public address or behind a proxy; the address hash takes IPv6 by its /64 | open, named 2026-12-13 |
+| FL-276 | The link page shows the estimate's notes and terms (they are customer-facing on the printed estimate too). Anything private the owner writes in notes is shown to the customer; the phone and admin label the field "notes for the customer" | open (note), named 2026-12-13 |
+| FL-277 | Own-line prices from the phone go through the office's two-decimal amounts (`officeLedgerDecimal`), so a business whose currency has no or three minor digits (JPY, KWD) is refused an own-line price from the phone (`not_allowed`); price book lines still work. Not reachable today: the configured currency is CAD | open, named 2026-12-13 |
+| FL-278 | Templates keep price book codes, not prices: a template line whose item was retired comes back `needs_price` with a note. Templates have no sharing, ordering or folders, and at most 60 lines | open (note), named 2026-12-13 |
+| FL-279 | The phone app's quote screens were checked with jest against the mock computer and typecheck only; not on a phone, not in a simulator, and no screenshots were taken. The hold-to-talk button in draft-for-me depends on the computer's voice setting (`/voice`, D-158) | open, named 2026-12-13 |
+## 2026-12-13: Google reviews, owner reports and the weekly brief (D-167, lane reviews), tested in simulation only
+
+Proof (this machine, 2026-12-13): PGlite integration tests with a fake Google Business Profile
+(`tests/integration/reviews/`, `tests/integration/reports/`, `tests/integration/phone_api/reviews.test.ts`,
+`tests/integration/http/admin_reviews.test.ts`, `tests/integration/connections/cli.test.ts`), unit tests
+(`tests/unit/reviews/`), and the phone app's jest suite with its mock computer (`mobile/src/__tests__/reviews.test.tsx`).
+Nothing ran against Google, a real database, a real phone or a real push service. Commands and counts:
+`docs/sessions/2026-12-13-reviews.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-280 | Google reviews are built against Google's pages as read on 2026-12-13 (`docs/research/2026-12-13-reviews.md`) and tested only with a fake. No call has reached Google: the account, location and review shapes, the 4096-byte limit, paging, error answers and the reply's moderation state are as documented, not observed. Needs Bobby's Cloud project approved for Business Profile API access (quota above 0), the three APIs enabled, `business.manage` on his consent screen, and his own `pnpm connect google_business` | open until a real read and one approved reply on his profile, named 2026-12-13 |
+| FL-281 | Gandalf uses the v4.9 reviews API (`mybusiness.googleapis.com/v4`). Google lists the Business Profile Reviews API (`v1alpha`) as its successor; no turn-off date for v4.9 was announced on 2026-12-13. When Google sets one, `src/adapters/google_business/http.ts` must move (the port stays) | open (watch), named 2026-12-13 |
+| FL-282 | `business.manage` is the only scope Google offers for reviews and it also allows changing the Business Profile. Gandalf's adapter has only four calls (accounts, locations, list reviews, put reply), but the stored sign-in itself would allow more to anyone who could unseal it (`var/connections.key` and the grant file) | open (accepted; Google offers no narrower scope), named 2026-12-13 |
+| FL-283 | One business (location) is read per connection, up to 200 reviews (4 pages of 50, newest change first) per read; a review not seen in a complete read is deleted here, so with more than 200 reviews the older ones are not kept. Code writes a reply for at most 20 unanswered reviews of the last 90 days per read; older ones get one only when he asks ("Write a reply for me"). Reading is not on a timer: it happens on Read now (phone, desktop, `pnpm connect sync`), as for the other connections (FL-191) | open, named 2026-12-13 |
+| FL-284 | A low rating is 1 or 2 stars (fixed in `src/domain/reviews/`). It is pushed once as an open signal when push is on; it stays flagged until he says he has seen it or a reply is posted. A review with no star rating is never flagged. Code's reply words are fixed sentences by rating band, then his writing style when on; they do not answer what the reviewer wrote, so he should read each before saying yes | open (design), named 2026-12-13 |
+| FL-285 | A failed post (Google's error or no answer) is recorded as `failed` with its note on the reply and shown as "Not posted"; the phone sees only outcome `refused` from `/approvals`, not Google's reason. A reply Google holds or rejects shows `PENDING` or `REJECTED` only after the next read | open, named 2026-12-13 |
+| FL-286 | Reports are counted by SQL from Gandalf's own records only (seeded demo rows left out): calls handled outside Gandalf, leads typed elsewhere, invoices in QuickBooks only and payments not recorded here are not counted. Lead sources: email (imported by the Gmail connection), website form, phone call, other. Response time is the median minutes from a lead that did not come by phone to the first message sent to them; a phone lead is answered on the call and is left out. "Overdue" is as of now, not as of each period's end. Money is summed per currency with no conversion | open (definitions), named 2026-12-13 |
+| FL-287 | Weeks start on Monday and months on the 1st in the business time zone; labels are English only ("Week of Mon 7 Jan", "January 2030"). The current period is partial (counted to now). Tested across a DST change and a year end in simulation only; no real month of data has been reported | open, named 2026-12-13 |
+| FL-288 | The weekly brief is sent only while the owner's server (`pnpm owner`, its day tick) or the phone API (`pnpm phone:api`, a 60-second tick) is running; weeks missed while both were off send one brief at the next tick, not one per week. It is an owner event of kind `briefing` and pushed as "Your brief is ready." only when push is on (D-158; push itself is simulation-proven only, FL-200 onward). The brief holds counts and money totals, no names and no customer words | open, named 2026-12-13 |
+| FL-289 | Migration 0028 was generated after 0024 on this branch; lanes 0025 to 0027 are elsewhere. When merging, the journal must list 0025 to 0028 with strictly increasing `when` (0028's is 1797133261038) and 0028's snapshot `prevId` must be re-chained to 0027's (`drizzle-kit generate` should then say "No schema changes"). 0028 also re-creates the connection name checks with `google_business`; a lane that changed those checks must be merged by hand. `tests/postgres/runtime_role.pgtest.ts` (10 public-no-access tables) and the office-role pgtest were not run on a real PostgreSQL in this lane; its "five tables" wording now means seven | open until merged and `pnpm test:pg` is run, named 2026-12-13 |
+
+## 2026-12-13: the phone in the field (lane field, D-168), tested in simulation only; recorded at integration 2026-12-14
+
+Proof (this machine, 2026-12-14, on the integration branch): `tests/integration/phone_api/field.test.ts`,
+`tests/integration/connections/final_check.test.ts`, `tests/unit/connections/vault_sweep.test.ts` on PGlite
+(6 files with the role and retention tests, 77 tests passed), and the phone app's
+`src/__tests__/field.test.tsx` against the mock computer with an in-memory store. No phone, simulator, real
+network loss or real Keychain / Keystore was used. Commands and counts:
+`docs/sessions/2026-12-14-round2-integration.md`. FL-240, FL-241 and FL-242 are closed by V-1 to V-3 here
+(tests named above).
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-290 | The sealed store (`mobile/src/offline/native.ts`: expo-file-system files, AES-256-GCM through expo-crypto, the key in secure storage "this device only") ran only as the in-memory store of the tests and the web preview. Not on an iPhone or an Android phone; a phone restore or a lost key means the cache is lost and reads wait for the computer | open, named 2026-12-14 |
+| FL-291 | Only six actions can be queued (job note, job photo, task closed that is not urgent, stock taken in, a draft message, an alert acknowledged). Reply by text (D-165), estimate changes (D-166), review replies (D-167) and setup (D-164) need the computer at that moment | open (by design), named 2026-12-14 |
+| FL-292 | A queued action whose claim never finished on the computer (it stopped mid-request) comes back `unsure`: the owner has to look and do it again by hand if it is missing; nothing decides for him | open (by design), named 2026-12-14 |
+| FL-293 | The queue stops at the first refusal (for example `409 changed`) and sends nothing after it until the owner retries or removes it; a forgotten stopped queue holds every later queued action on that phone | open, named 2026-12-14 |
+| FL-294 | Replay keys are kept seven days and deleted only as new ones are claimed; a phone silent for longer than seven days that then sends an old queued action has it judged afresh (done once more if it had been done) | open, named 2026-12-14 |
+| FL-295 | Offline is detected from the app's own calls failing (no OS reachability API): the first screen opened after the network drops waits for its call to fail before the cached answer is shown | open, named 2026-12-14 |
+
+## 2026-12-14: round 2 combined (integration, D-169), tested in simulation and on a throwaway PostgreSQL 16
+
+Proof (this machine, 2026-12-14): the full gate on `claude/round2-integration` (lint, typecheck, boundaries, full
+vitest, mobile tsc and jest, the Expo config check, `pnpm test:pg` on a throwaway PostgreSQL 16, gitleaks on the
+branch's new commits). Commands, exit codes and counts: `docs/sessions/2026-12-14-round2-integration.md`.
+FL-268 and FL-289 (journal order and snapshot chain on merge) are closed: `pnpm db:generate` prints
+"No schema changes", the runtime role's no-access lists name all five lanes' tables, and `pnpm test:pg` passed.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-310 | Google reviews kept here (reviewer, review words, replies) are deleted when "Read reviews" is off, on disconnect, and when a full read no longer finds them, but are not purged by age and are not tied to a contact, so `pnpm contact:delete` does not erase a reviewer | open, named 2026-12-14 |
+| FL-311 | Migrations 0026 to 0029 carry other journal times (`when`) than on their lane branches. A database that ran a lane branch's migrations must be made again from `main` plus this branch; none outside tests exists | open (note), named 2026-12-14 |
+| FL-312 | The combined branch has had no independent review and no CI run; the round 2 lanes were checkpointed "unfinished; not reviewed" and this integration finished what it found missing (see the session log), not a review | open, named 2026-12-14 |
+| FL-313 | Round 2's phone screens were checked with jest against the mock computer and typecheck only, on the lanes' own screens; the redesign running beside this branch (`claude/redesign`, D-170) changes the look and navigation of the same app and has not been combined with it | open, named 2026-12-14 |
+## 2026-12-14: mobile redesign, Home conversation and side drawer (D-170), tested in simulation only
+
+Proof (this machine, 2026-12-14): `npm run typecheck` and `npx jest` in `mobile/` (the redesign suite
+`src/__tests__/redesign.test.tsx`, the extended accessibility walk and contrast check, and every earlier
+suite unchanged in its assertions), and Playwright screenshots of the Expo web preview against the mock
+computer (`/mnt/project-files/gandalf-mobile/after-redesign/`). Nothing ran on a phone or against a real
+computer. Commands and counts: `docs/sessions/2026-12-14-redesign.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-300 | Not seen on a real iPhone or Android phone: the drawer's slide and edge swipe (PanResponder, no gesture library), the stack's own back swipe beside the edge strip, haptics, keyboard avoidance of the composer pill, and Face ID asked from an approval in Home's stream are tested only in Jest and the web preview | open, 2026-12-14 |
+| FL-301 | "Recent" chats in the drawer live in memory for the app session only: the computer has no route that lists past conversations and this lane adds no API. Closing the app forgets them; the computer still has each conversation | open (by design until a route exists), 2026-12-14 |
+| FL-302 | Switching to New chat or a recent chat while Gandalf is still working stops watching that question on this screen; the computer finishes it, and its answer is not shown in the old chat (an approval it needs still appears in the stream and on Approvals) | open, 2026-12-14 |
+| FL-303 | The voice level comes from the recorder's metering (`isMeteringEnabled`, read every 120 ms through `getStatus()`); whether expo-audio reports it on iOS with linear PCM at 16 kHz is not checked on a device. Without it the orb pulses slowly, which is the designed fallback. The full-screen voice state was not screenshotted: the web preview cannot record | open, 2026-12-14 |
+| FL-304 | A tap that opens `/ask` (an alert's answer, Today's mic) shows the conversation as its own page on top of Home, a second chat beside Home's; it is listed in Recent but opening it from the drawer loads it into Home | open (accepted), 2026-12-14 |
+| FL-305 | Home asks the computer for `/today`, `/approvals` and `/ask/questions` when it opens and on every new event, where Ask asked only for the questions: three reads instead of one on the first screen. Not measured on a slow link | open, 2026-12-14 |
+| FL-306 | The suggestion chips send fixed English words (`CHIPS` in `HomeScreen.tsx`); what the assistant does with "Reply to new leads" or "Chase invoices" depends on the computer's tools, and any message it drafts still waits for the owner's OK. Not checked against a real assistant | open, 2026-12-14 |
+| FL-307 | "Job note" puts "Add a note to the job for " in the box for the owner to finish and send to the assistant; there is no phone route that adds a note to a job directly, so the note is written only if the assistant's tools do it | open, 2026-12-14 |
+| FL-308 | Dark first: with no light or dark setting reported (`useColorScheme()` null) the app is dark. Contrast is checked by numbers for the pairs listed in the accessibility test, not by eye on a device in sunlight | open, 2026-12-14 |
+| FL-309 | A route file added by another branch without a `Stack.Screen` inside the pairing guard in `_layout.tsx` now fails `redesign.test.tsx` on purpose (before this lane `/routines`, `/connections` and `/style` were outside the guard; they are now inside it) | open (note for merging), 2026-12-14 |
+
+## 2026-12-14: phone app rendering performance (lane perf, D-172), measured in simulation only
+
+Proved by `npx jest src/__tests__/render_budget.test.tsx src/__tests__/perf.test.tsx` (render budgets and
+the pieces behind them) and by `node scripts/scroll-perf.mjs` on the Expo web export (frame times with the
+CPU slowed 4x). Numbers: `docs/mobile/performance.md`. Nothing ran on a phone. Commands and counts:
+`docs/sessions/2026-12-14-perf.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-325 | The frame times are from the Expo web export in headless desktop Chromium with Chrome's CPU throttling at 4x: a proxy for a phone, not a device measurement. React Native on iOS and Android renders through native views, Hermes and its own threads; no frame rate, dropped-frame count or blank-area measure has been taken on a real iPhone or Android phone | open, 2026-12-14 |
+| FL-326 | "High fps": headless Chromium draws at 60 Hz, so the measurements cannot show 120 Hz (ProMotion) behaviour, where a frame has 8.3 ms. Whether scrolling holds 120 Hz on an iPhone Pro is not known | open, 2026-12-14 |
+| FL-327 | FlashList was not added: after the changes the web proxy dropped no frames at 300 extra rows, so its gain could not be measured here. Lists of thousands of rows on a slow Android phone are untested | open, 2026-12-14 |
+| FL-328 | A person's conversation (Thread), Money's unpaid invoices, Approve, Reviews, Routines and Home's chat still draw every item in a `ScrollView`. A poll that finds nothing new no longer renders them and typing no longer renders Thread's or Home's messages, but a very long conversation or list is drawn in full on opening and on a real change | open, 2026-12-14 |
+| FL-329 | The render budgets count renders of the shared leaf components (`Txt`, `Row`, `Icon`, `Pill`) as each screen imports them; a component that renders text without them, or a list drawn by a library, would not be counted. In Jest a list draws only its first rows (no layout), so the counts are per screenful | open, 2026-12-14 |
+| FL-320 | Palette and motion (D-171) not seen on a real iPhone or Android phone: the press springs, the drawer's spring, the message entrances, the thinking dots and their frame rate, the haptic on Approve, and Reduce Motion are tested only in Jest (`motion.test.tsx`) and the Expo web preview (which has no native driver and no haptics). The colours were seen only in Playwright screenshots, not on an OLED screen or in sunlight | open, 2026-12-14 |
+| FL-321 | The app icon, Android adaptive icon background and splash (`scripts/icons.mjs`, `app.json`: pine green with an amber spark, splash `#F5F2EA`) still carry the old amber artwork; changing the app mark is a brand choice for Bobby, not a palette token | open, 2026-12-14 |
+| FL-322 | The root `pnpm lint` (biome) does not check `mobile/` at all: `biome.json` includes only `src/**`, `tests/**`, `scripts/**` and root `*.ts`, and mobile code is written to a wider line width than biome's default. Mobile style is held by `tsc` and Jest only | open, 2026-12-14 |
+| FL-323 | Until the phone answers whether Reduce Motion is on (asked once at app start), nothing animates; a press in the first moments after launch gets the colour change but no spring. If the platform never answers, the app stays still; the web preview answers `false` | open (by design: fail still), 2026-12-14 |
+| FL-324 | Dark mode keeps two soft tints for meaning (`danger` rose, `good` sage) rather than pure greys, so that "urgent" and "done" read at a glance; everything else in dark, the accent included, is grey | open (choice, ask Bobby), 2026-12-14 |
+
+## 2026-12-14 fast-track review of the app-today branch (deferred, not blockers)
+
+Independent review: `stages/07_review/output/2026-12-14-app-today-review.md`. Bobby asked to fast-track and harden later; these are recorded, not fixed.
+
+- **FL-330** A live call ending between the `isLive` check and `ownerTurn` gives the web visitor a 502 "down" message instead of "ended" (`src/http/brain/text_conversations.ts`, `live_calls.ts`).
+- **FL-331** A web chat poll counts as activity, so an open chat tab keeps an idle live session alive (rate-limited per IP).
+- **FL-332** Any 5xx drops the phone replay claim; a 500 after a partial write could let a queued retry act twice (`src/services/owner/phone_idempotency.ts`). The six replayable actions look transactional.
+- **FL-333** A review reply that expires between list and decision is reported as "changed" rather than "expired" (wording only).
+- **FL-334** If clearing the offline store throws during unpair, the phone's screen state is not reset (`mobile/src/session/SessionContext.tsx`).
+- **FL-335** Unused `deps.calls()` result in `src/http/brain/text_routes.ts`.
+- **FL-336** The erased estimate-answer address hash (64 zeros) is not documented as a reserved value.
+- **FL-337** The mobile code is outside the root biome config, so `pnpm lint` does not format or lint `mobile/` (see FL-322).

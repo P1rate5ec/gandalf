@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import type { PushLink } from "../../adapters/push/port.js";
 import type { EventView } from "../../domain/owner_agent/surface.js";
+import { listAnswers } from "../../services/office/quote_answers.js";
 import { listOwnerAlerts } from "../../services/owner/owner_alerts.js";
 import { phoneAskedTasks } from "../../services/owner/phone_push.js";
+import { lowReviewsWaiting } from "../../services/reviews/views.js";
 import {
 	type ApprovalSources,
 	phoneApprovals,
@@ -22,7 +24,11 @@ export type SignalKind =
 	| "question"
 	| "reminder"
 	| "answer"
-	| "brief";
+	| "brief"
+	/** A customer accepted or asked about an estimate on its link (lane quotes, D-166). */
+	| "estimate"
+	/** A Google review of one or two stars that the owner has not looked at (D-167). */
+	| "review";
 
 export interface Signal {
 	/** `<kind>:<digest>`: the same thing always has the same key; no id is kept in the clear. */
@@ -47,6 +53,8 @@ const ONE: Readonly<Record<SignalKind, string>> = {
 	reminder: "You have a reminder.",
 	answer: "Your answer is ready.",
 	brief: "Your brief is ready.",
+	estimate: "A customer answered an estimate.",
+	review: "A low Google review needs you.",
 };
 
 /** Every body a push may carry, but for the count (`N`), as patterns. Tests hold every push to it. */
@@ -95,18 +103,23 @@ function link(tab: string, id?: string): PushLink {
 
 /**
  * What is open for the owner now: alerts not yet acknowledged (urgent), approvals waiting for his
- * yes, the assistant's open questions. A source that cannot be read adds nothing (it is tried again
+ * yes, the assistant's open questions, customers' answers on estimate links (D-166), low Google reviews he has not
+ * looked at (D-167). A source that cannot be read adds nothing (it is tried again
  * on the next beat): one broken source never stops an urgent alert.
  */
 export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 	const { services, surface } = sources;
-	const [alerts, approvals, questions] = await Promise.all([
-		listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
-		phoneApprovals(sources)
-			.then((r) => r.approvals)
-			.catch(() => []),
-		surface.questions().catch(() => []),
-	]);
+	const [alerts, approvals, questions, answers, lowReviews] = await Promise.all(
+		[
+			listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
+			phoneApprovals(sources)
+				.then((r) => r.approvals)
+				.catch(() => []),
+			surface.questions().catch(() => []),
+			listAnswers(services, { unseen: true }).catch(() => []),
+			lowReviewsWaiting(services).catch(() => []),
+		],
+	);
 	return [
 		...alerts.map(
 			(a): Signal => ({
@@ -132,6 +145,24 @@ export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 				kind: "question",
 				urgent: false,
 				link: link("ask", q.id),
+				open: true,
+			}),
+		),
+		...answers.map(
+			(a): Signal => ({
+				key: keyOf("estimate", a.id),
+				kind: "estimate",
+				urgent: false,
+				link: link("quotes", a.estimate_id),
+				open: true,
+			}),
+		),
+		...lowReviews.map(
+			(r): Signal => ({
+				key: keyOf("review", r.id),
+				kind: "review",
+				urgent: false,
+				link: link("reviews", r.id),
 				open: true,
 			}),
 		),

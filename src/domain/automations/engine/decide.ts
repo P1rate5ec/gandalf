@@ -191,6 +191,8 @@ interface Candidate {
 	};
 	offer_policy: unknown;
 	run_approval: unknown;
+	/** D-165: the owner asked to approve each send of this candidate (never loosens a trigger). */
+	owner_approval: boolean;
 }
 
 interface Parsed {
@@ -433,7 +435,7 @@ function decideParsed(
 		return no("missing_fact", { fact: missing[0] });
 	if (!ownerAlert && (business.name === null || business.name.trim() === ""))
 		return no("business_name_not_set");
-	const perSend = needsPerSendApproval(trigger);
+	const perSend = needsPerSendApproval(trigger) || c.owner_approval;
 	const policyVersion = perSend ? activePolicyVersion(c.offer_policy) : null;
 	if (perSend && policyVersion === null) return no("no_active_policy");
 
@@ -708,10 +710,19 @@ function parseCandidate(
 		latest_at: instantOrNull(field(raw, "latest_at")),
 		message: ownerAlert
 			? parseOwnerMessage(message)
-			: parseCustomerMessage(message, trigger),
+			: parseCustomerMessage(message, trigger, ownerApprovalOf(raw)),
 		offer_policy: ownerAlert ? null : field(raw, "offer_policy"),
 		run_approval: ownerAlert ? null : field(raw, "run_approval"),
+		owner_approval: ownerAlert ? false : ownerApprovalOf(raw),
 	};
+}
+
+/** D-165: absent or null is no per-send ask; "each_send" asks; anything else is malformed. */
+function ownerApprovalOf(raw: object): boolean {
+	const value = field(raw, "owner_approval");
+	if (value === undefined || value === null) return false;
+	if (value === "each_send") return true;
+	throw new Malformed("owner_approval");
 }
 
 function parseOwnerMessage(message: object): Candidate["message"] {
@@ -733,6 +744,7 @@ function parseOwnerMessage(message: object): Candidate["message"] {
 function parseCustomerMessage(
 	message: object,
 	trigger: Trigger,
+	eachSend = false,
 ): Candidate["message"] {
 	const copy = plainCopy(message, { nodes: MAX_COPY_NODES }) as Record<
 		string,
@@ -743,7 +755,10 @@ function parseCustomerMessage(
 	need(text(copy.template_id));
 	/* Ruling S4: a per-send approval covers the template version, so one must be given. */
 	const version = copy.template_version;
-	if (needsPerSendApproval(trigger) && text(version) === undefined)
+	if (
+		(needsPerSendApproval(trigger) || eachSend) &&
+		text(version) === undefined
+	)
 		throw new Malformed("template version");
 	return {
 		template_approved: copy.template_approved === true,

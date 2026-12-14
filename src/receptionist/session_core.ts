@@ -138,6 +138,8 @@ export class SessionCore {
 	/** L-18: the model ended the call as a wrong number or spam (not_an_inquiry.ts checks it). */
 	endedAs: NotAnInquiry | undefined;
 	isUrgent = false;
+	/** D-165: a person from the team holds this chat (owner_requests.ts); the model stays quiet. */
+	ownerHolds = false;
 	callerAskedForHuman = false;
 	awaitingTransfer = false;
 	hungUp = false;

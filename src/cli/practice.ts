@@ -164,11 +164,39 @@ export async function runPracticeCli(ctx: PracticeContext): Promise<number> {
 	writeReport(report, join(out, "full"));
 	ctx.stdout(
 		values.json
-			? `${JSON.stringify({ ...result, file })}\n`
+			? `${JSON.stringify({ ...result, file, transcripts: transcriptsOf(calls, report) })}\n`
 			: `${result.page}\nThe page: ${file}\n`,
 	);
 	if (report.stopped !== undefined) return 4;
 	return result.wrong > 0 ? 1 : 0;
+}
+
+/** Each call's lines as the phone shows them (D-164): who spoke and what was said, in order. */
+export function transcriptsOf(
+	calls: readonly { name: string; topic: string; question: string }[],
+	report: Awaited<ReturnType<typeof runHarness>>,
+): {
+	name: string;
+	question: string;
+	lines: { who: "caller" | "receptionist" | "event"; text: string }[];
+}[] {
+	return calls.flatMap((call) => {
+		const run = report.scenarios.find(
+			(s) => s.name === `practice_${call.topic}`,
+		)?.runs[0];
+		return run === undefined
+			? []
+			: [
+					{
+						name: call.name,
+						question: call.question,
+						lines: run.transcript.map((line) => ({
+							who: line.who,
+							text: line.text,
+						})),
+					},
+				];
+	});
 }
 
 function save(out: string, result: PracticePage): string {

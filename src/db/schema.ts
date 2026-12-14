@@ -478,11 +478,15 @@ export const auditEvents = pgTable("audit_events", {
 export * from "./schema_carrier.js";
 /** The owner's connections: Gmail, Google Calendar, QuickBooks (migration 0023, D-157). */
 export * from "./schema_connections.js";
+/** The owner's phone in the field: replay keys and job notes (migration 0029, D-168). */
+export * from "./schema_field.js";
 /* The follow-up engine and the job record (migration 0008). */
 export * from "./schema_follow_ups.js";
 /* When the clock last ran and the delivery worker's word (migration 0018). */
 export * from "./schema_heartbeats.js";
 export * from "./schema_jobs.js";
+/** The owner's word into a live call or chat (migration 0026, lane livecalls, D-165). */
+export * from "./schema_live.js";
 /* The back office: price book, estimates, invoices, suppliers, job photos. */
 export * from "./schema_office.js";
 /** The owner agent (migration 0010). */
@@ -493,8 +497,12 @@ export * from "./schema_ownerside.js";
 export * from "./schema_phone.js";
 /** Push alerts to the paired phones (migration 0024, lane pushvoice). */
 export * from "./schema_phone_push.js";
+/** Estimate templates and customers' answers on estimate links (migration 0027, D-166). */
+export * from "./schema_quotes.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
+/** Google reviews and the weekly brief (migration 0028, lane reviews, D-167). */
+export * from "./schema_reviews.js";
 /** Routines: said once, run on a schedule (migration 0022, D-156). */
 export * from "./schema_routines.js";
 /** The owner's writing style (migration 0021, D-155). */

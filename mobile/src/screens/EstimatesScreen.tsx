@@ -1,10 +1,10 @@
 import { useRouter } from "expo-router";
-import { FlatList, RefreshControl } from "react-native";
+import { FlatList, RefreshControl, View } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatDay, formatMoney, plainWord } from "../lib/format";
-import { EmptyView, Loaded, Pill, Row, Screen, ScreenHeader } from "../ui/components";
-import { useTheme } from "../ui/theme";
+import { Button, EmptyView, Loaded, Pill, Row, Screen, ScreenHeader } from "../ui/components";
+import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
 
 export default function EstimatesScreen() {
@@ -15,12 +15,16 @@ export default function EstimatesScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title="Estimates" back />
+			<View style={{ flexDirection: "row", gap: space.s, paddingHorizontal: space.l, paddingBottom: space.s }}>
+				<Button label="New estimate" icon="add" onPress={() => router.push("/quotes/new" as never)} style={{ flex: 1 }} testID="estimates-new" />
+				<Button label="Answers" icon="chatbox-ellipses-outline" kind="secondary" onPress={() => router.push("/quotes/answers" as never)} testID="estimates-answers" />
+			</View>
 			<Loaded r={r}>
 				{(d) => (
 					<FlatList
 						data={d.estimates}
 						keyExtractor={(e) => e.id}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView icon="document-text-outline" title="No estimates yet" />}
 						renderItem={({ item: e, index }) => (
 							<Row

@@ -1441,3 +1441,199 @@ still his to check.
   and bounds the spoken-email pattern's "dot" chains. Mobile (CI on PR 2): `config:check` requires
   `RECORD_AUDIO` to stay unblocked for hold-to-talk (D-158) and still requires storage and overlay to be
   blocked. N-7 not changed. Limits FL-235 to FL-239.
+
+- **D-164 Setup: website import, the setup checklist and a practice call from the phone (lane onboard,
+  2026-12-13).** Competitor parity P0 ("paste your website URL", "test call from the app") under invariant 2.
+  (1) *Writer*: no overlay file. The existing `writeFacts` (src/config/business_file.ts) already validates the
+  whole file, keeps comments and format, keeps the version before and refuses the client's own file without
+  `--client-file`; website facts become ordinary fact proposals (new source `website`, with `source_url` and
+  `import_id`, migration 0025, a check that ties the three together) and are written only by
+  `confirmFact` on the owner's Accept of the exact `value_json` shown (phone, desktop Setup page through an
+  `OnboardPort`, `pnpm onboard --website`). (2) *Reading*: a new adapter `src/adapters/website/` is the only
+  code that connects; https on 443, public DNS names only (no IP literals, no local suffixes), every hop's
+  name resolved once and every address checked against private, loopback, link-local, CGNAT, multicast,
+  reserved, documentation and IPv4-in-IPv6 ranges (all must be public), the socket pinned to the checked
+  address (DNS rebinding), the peer checked again, redirects re-checked and same-site only, identity encoding
+  only, 1 MiB and 10 s a page, 8 pages, 4 MiB and 60 s in all, robots.txt per RFC 9309 (missing allows,
+  unreachable allows nothing), no proxy. Off until `ONBOARD_WEBSITE=on` (nothing is fetched by default).
+  (3) *Extraction* is deterministic (JSON-LD first, then headings, lists and sentences, a fail-closed hours
+  reader); what the pages do not state is not proposed. A model (`ONBOARD_MODEL_READ=on`, off by default) may
+  only point at `{path, url, quote}`; a pointer is kept only if the quote is on that page and the same rules
+  read a value from it. (4) An import never replaces an open proposal from another source. (5) *Checklist*:
+  done only on what was observed (file facts, a non-simulated call in 30 days, a paired phone, a live push
+  token); a source that cannot be read is "Not known". Connections are optional. (6) *Practice call*: the
+  existing `pnpm practice` child (scripted, no database, no secrets) now prints each call's transcript; the
+  phone shows it line by line, labelled practice. Practice questions moved to
+  `src/domain/onboarding/practice_questions.ts` unchanged. Phone contract section "onboard"; mobile More >
+  Setup, Import from website, Practice call; desktop Home > Setup and a Home line until complete.
+  Limits FL-250 to FL-259.
+- **D-165 Live calls: the owner's word into a call through a queue the brain reads; missed-call text-back by
+  approval; reply by text (lane livecalls, 2026-12-13).** Competitor parity (live call feed and take-over,
+  missed-call text-back, two-way texting). The owner watches calls and chats in progress on the phone
+  (`GET /live`, `GET /live/:id?after=`) and on the computer's page Live now (`/live`, Inbox), with the words so
+  far (card numbers masked) and what the caller seems to want, read by code from what the call stored, never
+  by a model. His word is a typed row in `live_call_requests` (migration 0026: `say` with at most 300
+  characters, `wrap_up`, `take_over`, `hand_back`; one `wrap_up` per call), written by
+  `src/services/office/live_feed.ts` (an owner folder; the phone API and the inspection pages import it, no
+  public code does) after the spoken-claims guard with an empty ledger. The brain reads pending rows through
+  `src/services/live_requests.ts` (shared, imports nothing of the owner's) at the call's next turn
+  (`src/receptionist/owner_requests.ts`, after the emergency check), checks a line again with the call's own
+  ledger (`src/domain/safety/owner_line.ts`), speaks it as "a message from the team", and records the outcome
+  in `live_call_request_outcomes`, the one new table the public role may write; `live_call_requests` is
+  read-only to it. "I'll call them back now" makes a callback task for the owner and the receptionist wraps up
+  politely and ends the call; a web chat can be taken over (the model stays quiet; the visitor's page polls
+  `/chat/updates`, which asks the brain's new `POST /v1/text/updates`) and handed back. Missed-call
+  text-back is function 1 of the follow-up engine with a new setting `missed_call_text_back_sending`
+  (`owner_approves_each`, the default, or `automatic`): waiting means a per-send approval standing on the
+  approved template's id, so changed words void a waiting yes; a caller who never spoke is texted even when a
+  recovered-call callback task exists, a caller who spoke and left a lead or task is not. The phone sets the
+  switch, the mode and the words (`/text-back`; saving the words approves them). A reply by text from a
+  thread (`POST /inbox/:contact_id/reply`) drafts into the outbox in reply to the contact's last text, refused
+  after STOP and when STOP can't be read (fail closed), and waits in Approve like any message. Rejected: the
+  owner world calling the brain over HTTP (a second credential and a path from owner code into the public
+  process), and server-sent events (polling is enough at this scale and needs no long-lived connections).
+  Limits FL-260 to FL-269.
+- **D-166 Estimates from the phone, drafted from the price book, accepted by a signed link (lane quotes,
+  2026-12-13).** The phone builds estimates through new owner routes (`/m/v1/quotes/...`,
+  `src/owner/phone_api/routes_quotes.ts`) over new office services (`quote_builder.ts`, `quote_templates.ts`,
+  `quote_draft.ts`, `quote_answers.ts`) that end in the existing `draftEstimate`/`reviseEstimate`, so every
+  total is `src/domain/pricing/`'s. A price book line carries its code and no price; an own line carries a
+  price; a line with neither is refused ("needs a price"). A markup ceiling `pricing.max_markup_percent` is
+  checked by `checkMarkup` in the pricing domain. Templates keep title, terms and lines (codes for price book
+  lines), not the customer or notes (migration 0027: `estimate_templates`). Draft-for-me
+  (`adapters/estimate_drafter`, an owner folder; scripted fake and an Anthropic adapter, off by default) sees
+  only codes, descriptions and units and the owner's words; a proposed code found in the price book becomes a
+  priced line at the price book's price, anything else a `needs_price` line, and nothing is saved until the
+  owner creates the estimate. Acceptance: a sent estimate's message carries `/e/<token>`, an HMAC-signed
+  token (`SITE_LINK_SECRET`) naming one estimate version and an end time (`website.estimate_link_days`,
+  never past the estimate's last day). The public site (`routes_estimate_link.ts` over neutral
+  `src/services/quotes/`) shows only that version and writes only a row in the new public table
+  `estimate_answers` (typed name, tick, time, keyed address hash, SHA-256 of the version shown); the owner's
+  side settles answers when it next reads estimates (`applied` only if the version, state, date and hash
+  still hold, else `stale`), marks the estimate accepted, leaves the lead to the owner, and raises the push
+  "A customer answered an estimate." (tab `quotes`). Plan D5 stands: a typed name and tick are enough for
+  now; ask counsel before the first real customer. Contract section "quotes". Limits FL-270 to FL-279.
+- **D-167 Google reviews with approval, owner reports, and the weekly brief (lane reviews, 2026-12-13).**
+  (1) Google reviews are a fourth connection, `google_business` ("Google reviews"), not a use on the Gmail or
+  Calendar connection: the Business Profile may be managed by another Google account than the mailbox, its one
+  scope (`business.manage`) is wide and needs Google's separate API approval, and switching or disconnecting it
+  must not touch mail or calendar. It reuses the connections lane's PKCE loopback sign-in, sealed vault, lock,
+  `pnpm connect` (plus `pnpm connect locations` to pick the one business read) and the on/off and use rules;
+  its uses are `read_reviews` and `reply_reviews`, both off until he turns them on. Because Google's revoke ends
+  the whole permission, the shared-grant rule of D-161/D-163 now covers every Google connection (Gmail, Calendar,
+  Google reviews). The adapter (`src/adapters/google_business/`, port, HTTP, fake) uses the v4.9 reviews API
+  (GA) with Account Management v1 and Business Information v1; the v1alpha Reviews API is noted as the
+  successor (research `docs/research/2026-12-13-reviews.md`). Reviews and replies live in their own tables
+  (migration 0028: `business_reviews`, `business_review_replies`, `weekly_brief_settings`), out of the public
+  role's reach; card numbers in review text are redacted before storing. Code writes one reply per unanswered
+  review (fixed sentences by rating band, styled by his writing style when on); his own words replace it as a
+  new reply with a new hash. **No reply is posted without his yes**: a yes names the SHA-256 of the exact words
+  shown, is claimed once, and posts only while `reply_reviews` is on; on the phone it is an `/approvals` entry of
+  kind `review` with Face ID, on the desktop a same-origin form with the hash. A 1 or 2 star review without a
+  reply is a low-rating alert until seen or answered, pushed once as an open signal (tab `reviews`). Turning
+  "Read reviews" off or disconnecting deletes the reviews and replies kept here.
+  (2) Owner reports are counted by SQL in `src/services/reports/report.ts`, never by a model: calls answered and
+  missed, leads by source (email, website, phone, other), lead to estimate and to job, estimates sent and
+  accepted, money invoiced and paid per currency in integer minor units (words only through
+  `src/domain/pricing` `reportMoneyText`), overdue as of now, and the median first response for leads that did not
+  come by phone; by Monday weeks or months in the business zone (`src/domain/reports`), demo rows left out.
+  Phone (More > Reports: single-hue bar charts validated with the data-viz validator, each value as text, read
+  out as one sentence, and a numbers table) and desktop (Reports page, same rules).
+  (3) The weekly brief is its own setting (off by default; a day and a time in business time), not a routine:
+  routines run his instruction through the assistant, while the brief must be built by code. It is built from
+  last week's report and counts of what waits for him (approvals, messages, connection drafts, review replies,
+  low reviews, tasks, alerts, questions), with no names or customer words, and sent once per due time as an
+  owner event of kind `briefing` (pushed as "Your brief is ready." when push is on), guarded by the schedule
+  fires table so two ticks never send twice. Contract section `reviews` in `docs/mobile/api-contract.md`.
+  Limits FL-280 to FL-289.
+
+- **D-168 The phone in the field: a sealed read cache, a queue of safe actions with replay keys, voice job
+  notes, and the connection fixes V-1 to V-3 (lane field, 2026-12-13; recorded at integration 2026-12-14).**
+  Offline, the phone shows the last answers it kept for Today, Inbox and threads, Jobs and each job with its
+  notes, Contacts, Tasks and Alerts, always marked "Offline, last updated ...", sealed at rest with
+  AES-256-GCM under a key in the Keychain / Keystore bound to each entry's name, and cleared on unpair
+  (`mobile/src/offline/`; new dependency `expo-file-system`). Six safe actions may be queued while offline
+  (a job note, a job photo, a task closed that is not urgent, stock taken in, a draft message, an alert
+  acknowledged); each carries an `Idempotency-Key`, and the computer does each at most once per key and
+  phone (`src/services/owner/phone_idempotency.ts`, migration 0029 `owner_agent_phone_idempotency`): a 2xx
+  answer is kept seven days without its word fields and replayed, a refusal frees the key, a reused key is
+  refused, a claim that never finished is answered `unsure` and never done twice. Money, approvals and
+  anything behind Face ID take no key and are never queued: they need a live check of the exact bytes and
+  Face ID at that moment. The queue sends in order and stops at the first refusal for the owner to decide,
+  so his order is kept. Job notes are the owner's own (`owner_job_notes`, not shown to customers, card
+  numbers refused, erased with the job's contact); a voice note is heard by `/voice/hear` and saved only
+  after he confirms the words. Rejected: a general offline write-ahead of every action (money and approvals
+  must not be done from a stale view) and keeping the answer's words for replays (personal words would sit
+  in a cache table for a week). Connections: a chain of crashed lock breakers is swept (V-1, closes FL-240),
+  a Google connect saves under the Google-wide lock (V-2, closes FL-241), and a disconnect that waits out
+  the lock answers `409 busy` with plain retry words (V-3, closes FL-242). Contract section "field".
+  Limits FL-290 to FL-295.
+
+- **D-169 Round 2 combined on one branch (integration, 2026-12-14).** The five round 2 lanes (D-164 to
+  D-168) are merged into `claude/round2-integration` off `main` in migration order. Migration journal:
+  main's entries untouched, 0025 to 0029 appended with strictly increasing `when`; snapshots chained (each
+  `prevId` is the previous snapshot, each holds the previous tables plus its own migration's), proved by
+  `pnpm db:generate` printing "No schema changes". Shared code combines both sides (the phone API's route
+  wiring, the push signals: estimate answers and low reviews, the phone's API interface and mock, the
+  runtime role's no-access lists, the Google-wide lock now covering Google reviews). Tests that pinned a
+  count or a list from one lane's view (admin writes, places, said fields, brain routes, role tables,
+  retention coverage, the package allow-list) now name all five. Fixed at the root while combining: the
+  reviews lane had not classified its columns for retention (now five personal, eight not); a low-review
+  push opened Today (tab `reviews` was not a push link); the reviews page put `pnpm` commands in the
+  page's own words (now in Details); the weekly brief's preview was marked as a person's words; the quote
+  templates had an archive route but no control on the phone. Limits FL-310 to FL-313.
+- **D-170 The phone app opens on the conversation, with a side drawer and a dark-first design system (lane
+  `redesign`, 2026-12-14).** Bobby asked for the iPhone app to look and feel closer to a chat-first assistant
+  app and an operations assistant app he likes; only their patterns are used, never names, logos, artwork or
+  trademark colours. Decisions: (1) Home (`/`) is the conversation (Ask's logic moved to `HomeScreen.tsx`;
+  `AskScreen.tsx` re-exports it and `/ask` shows it as its own page with Back, so alert and push links keep
+  working). (2) A side drawer replaces the five-tab bar; its places come from `moreMenu.ts` through
+  `drawerMenu.ts` (core Today, Inbox, Approvals; then Jobs, Money, Stock, Routines, Connections, Settings;
+  then the rest in their groups), so a place added to `MORE_GROUPS` appears by itself. Every place is a page
+  on top of Home with Back. (3) Home's stream: greeting, the brief as Gandalf's first message, up to two
+  approvals as compact cards whose Approve and Decline appear only after the card is opened and every word is
+  shown (digest of exactly those bytes; Face ID as on Approvals; the shared `useApprovalDecider` and
+  `ApprovalBody` serve both), up to four needs-you cards with one action each, the assistant's questions, the
+  chat with steps folded into the answer. (4) Composer pill: + (stock photo, job photo, job note), hold-to-talk
+  mic, send arrow while typing, Stop while running; holding the mic shows a full-screen voice state using the
+  recorder's metering when available. (5) Design system: dark first (light follows the phone), near-black
+  canvas, surfaces instead of borders, neutral-ink primary actions, one lantern-amber accent, type scale and
+  8-point spacing in `theme.ts`, haptics through `lib/haptics.ts`; documented in `docs/mobile/design.md`.
+  (6) Recent chats are kept in memory only (no API added). (7) `/routines`, `/connections` and `/style` are
+  now registered inside the pairing guard, and a test keeps every route but pairing there. No server or API
+  change. Limits FL-300 to FL-309.
+- **D-172 The phone app renders only what changed: shared answers, a subscribed poll beat, memoised rows
+  and tuned lists (lane `perf`, 2026-12-14).** Bobby asked for "high fps refresh and smooth scrolling".
+  Measured first (Jest render counts with React's `<Profiler>`; frame times on the Expo web export with the
+  CPU slowed 4x), then: (1) `useResource` keeps the objects of everything that did not change in an answer
+  read again (`lib/share.ts` `shareEqual`, list items matched by id), so a poll that finds nothing new
+  renders nothing and one changed row renders that row; its returned object and functions are stable.
+  (2) The live poll's tick and latest event are a subscription (`useLiveTick`, `useOnLiveTick`) instead of
+  part of `useLive()`'s value, which now holds the approvals count and `refreshApprovals` only. (3) Inbox,
+  Jobs, Contacts, Calls: memoised rows, stable `renderItem` and `keyExtractor`, `LIST_TUNING` (12 first,
+  batches of 6, a window of 7, `removeClippedSubviews` on Android only); no `getItemLayout` because no row
+  has a fixed height. (4) Today's needs list is a virtualised `FlatList` (it was a `ScrollView` over every
+  row). (5) Home's stream pieces and Thread's messages are memoised with stable callbacks, so typing renders
+  the composer only. (6) No dependency added: FlashList was not needed by the measurements. (7) A render-
+  count budget test guards (1), (3) and (5); `mobile/scripts/scroll-perf.mjs` (not in CI) measures frames;
+  practice-only long lists through `api/mockBulk.ts` (`__gandalfMockRows`, mock mode only). No server, API
+  or look change. Numbers in `docs/mobile/performance.md`. Limits FL-325 to FL-329.
+- **D-171 The phone app goes monochrome in dark and beige pastel in light, with springy motion (lane
+  `palette`, 2026-12-14).** Bobby asked: "make the phone design, black and white or beige pastel/ white, and
+  get to work on making this app beautiful and perky ... myco/grokbot ui mix". Patterns only; no names,
+  logos, artwork or trademark colours. Decisions: (1) Dark is a true-black canvas (`#000000`), grey surfaces
+  (`#121212`, `#1E1E1E`) and white ink; the accent is white. Only `danger` and `good` keep a soft,
+  desaturated tint (rose, sage) so urgency reads at a glance, always with words beside it (FL-324).
+  (2) Light is a warm cream canvas (`#F6F0E6`), white cards, warm near-black ink (`#1C1917`), a soft peach
+  accent with a clay ink for text, sage for good and blush for danger. (3) The lantern amber is removed from
+  the palette and every colour in `mobile/src` comes from it: switch thumbs (`thumb`, `webThumb`) and the
+  report bars (`chart`) were the last hard-coded ones; a test fails on any hex outside `theme.ts`. Every
+  text pair stays at WCAG AA 4.5:1 and graphics at 3:1, both palettes. The app icon and splash art are
+  unchanged (FL-321). (4) Motion lives in `mobile/src/ui/motion.tsx`: `PressableScale` (press sinks to 0.96
+  and springs back) on buttons, icon buttons, rows, chips, cards and drawer items; `Appear` (fade and spring
+  up) on chat messages, the brief and the running steps; `TypingDots` for the step Gandalf is on; the
+  drawer opens with a spring and its scrim fades with it. Only transform and opacity, native driver on the
+  phone, React Native's `Animated`, no new dependency, list rendering untouched (another lane owns it).
+  (5) Reduce Motion is asked at app start and followed; until the phone answers, and while it is on,
+  nothing moves (FL-323). (6) Haptics: a light tap on send and on Approve (before Face ID), a selection tick
+  on chips and opening the drawer, as before for the rest. Limits FL-320 to FL-324.

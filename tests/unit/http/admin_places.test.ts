@@ -46,6 +46,13 @@ const OLD = [
 	"/routines",
 	// D-157 (2026-12-13): the owner's connections, under Settings.
 	"/connections",
+	// D-164 (2026-12-13): setup, under Home.
+	"/setup",
+	// D-165 (2026-12-13): calls and chats in progress, under Inbox.
+	"/live",
+	// D-167 (2026-12-13): Google reviews under Home, reports under Money.
+	"/reviews",
+	"/reports",
 ];
 
 describe("places (UI-02)", () => {

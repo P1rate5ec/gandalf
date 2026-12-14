@@ -92,6 +92,8 @@ export const PUBLIC_WRITE_TABLES = [
 	"carrier_deliveries",
 	"consent_records",
 	"contacts",
+	// A customer's answer on an estimate's link (migration 0027, D-166): the website inserts it.
+	"estimate_answers",
 	"follow_up_outbox",
 	"follow_up_queue",
 	"follow_up_task_keys",
@@ -99,6 +101,8 @@ export const PUBLIC_WRITE_TABLES = [
 	"job_sites",
 	"lead_photos",
 	"leads",
+	// What became of the owner's word into a live call (D-165); the requests stay read-only here.
+	"live_call_request_outcomes",
 	"message_opt_outs",
 	"negotiation_events",
 	"outbound_messages",

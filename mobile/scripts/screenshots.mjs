@@ -63,6 +63,22 @@ async function shot(page, name, scrolled = false) {
 	console.log(path);
 }
 
+/** Moves inside the app without reloading it (a reload forgets what the web preview kept in memory). */
+async function go(page, path, ms = 1200) {
+	await page.evaluate((to) => {
+		history.pushState({}, "", to);
+		dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+	}, path);
+	await page.waitForTimeout(ms);
+}
+
+/** The mock computer stops (or starts) answering, as when the phone loses the connection. */
+async function offline(page, on) {
+	await page.evaluate((v) => {
+		globalThis.__gandalfMockOffline = v;
+	}, on);
+}
+
 async function open(page, path, ms) {
 	await page.goto(`${base}${path}`);
 	await settle(page, ms);
@@ -72,7 +88,37 @@ for (const scheme of ["light", "dark"]) {
 	const p = scheme === "light" ? "" : "dark-";
 	const { ctx, page } = await session(scheme);
 
+	// Home: the conversation the app opens on (D-170).
 	await open(page, "/", 1500);
+	await shot(page, `${p}00-home`);
+	await shot(page, `${p}00-home-end`, true);
+	await page.getByTestId("open-drawer").click();
+	await page.waitForTimeout(700);
+	await shot(page, `${p}00b-drawer`);
+	if (scheme === "light") await shot(page, `${p}00b-drawer-end`, true);
+	await page.getByTestId("drawer-close").click();
+	await page.waitForTimeout(500);
+	await page.getByTestId("composer-plus").click();
+	await page.waitForTimeout(600);
+	await shot(page, `${p}00c-plus-menu`);
+	await open(page, "/", 1500);
+	await page.getByTestId("chip-check-day").click();
+	await page.waitForTimeout(1700);
+	await shot(page, `${p}00d-home-running`);
+	await page.waitForTimeout(3500);
+	await shot(page, `${p}00e-home-answer`);
+	if (scheme === "light") {
+		await page.getByTestId("ask-input").fill("Who owes me money?");
+		await page.waitForTimeout(200);
+		await shot(page, `${p}00f-home-typing`);
+		await page.getByTestId("open-drawer").click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}00g-drawer-with-chat`);
+		await page.getByTestId("drawer-close").click();
+		await page.waitForTimeout(400);
+	}
+
+	await open(page, "/today", 1500);
 	await shot(page, `${p}01-today`);
 	if (scheme === "light") await shot(page, `${p}01-today-end`, true);
 
@@ -132,6 +178,13 @@ for (const scheme of ["light", "dark"]) {
 
 	await open(page, "/automations");
 	await shot(page, `${p}11-automations`);
+
+	await open(page, "/routines");
+	await shot(page, `${p}11b-routines`);
+	await open(page, "/connections");
+	await shot(page, `${p}11c-connections`);
+	await open(page, "/style");
+	await shot(page, `${p}11d-style`);
 
 	await open(page, "/settings", 1300);
 	await shot(page, `${p}12-settings`);
@@ -233,6 +286,37 @@ for (const scheme of ["light", "dark"]) {
 		await settle(page, 900);
 		await shot(page, `${p}32-automation-tried`);
 	}
+
+	// --- lane field (D-168): offline in the field --------------------------------------------
+	// Seen once while connected, then the computer stops answering: the phone shows what it kept.
+	await open(page, "/", 1500);
+	await go(page, "/tasks");
+	await go(page, "/jobs/j_okafor");
+	if (scheme === "light") {
+		await page.getByTestId("job-note-input").fill("Hinges for the pantry door: 6 pairs, satin nickel.");
+		await page.getByTestId("job-note-save").click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}40-field-job-notes`);
+	}
+	await offline(page, true);
+	await go(page, "/");
+	await shot(page, `${p}41-field-offline-today`);
+	await go(page, "/jobs/j_okafor");
+	if (scheme === "light") {
+		await page.getByTestId("job-note-input").fill("Back door sticks, plane it before the painters come.");
+		await page.getByTestId("job-note-save").click();
+		await page.waitForTimeout(800);
+	}
+	await shot(page, `${p}42-field-job-offline`);
+	if (scheme === "light") {
+		await go(page, "/tasks");
+		await page.getByTestId(`close-${U(602)}`).click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}43-field-task-queued`);
+		await go(page, "/queue");
+		await shot(page, `${p}44-field-waiting-list`);
+	}
+	await offline(page, false);
 
 	// Unpair (practice computer only) to reach the pairing screen.
 	await open(page, "/settings", 1300);

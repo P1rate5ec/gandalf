@@ -331,6 +331,8 @@ export const OWNER_FOLDERS = [
 	"services/resale",
 	"adapters/photo_store",
 	"adapters/stock_describer",
+	// Lane quotes (D-166): the estimate drafter is the owner's alone.
+	"adapters/estimate_drafter",
 	// The owner's briefing, proposals and harvest: inspection pages may read them, public code not.
 	"services/owner_day",
 	// The owner agent's drivers: files, commands, browser, skills.
@@ -341,6 +343,9 @@ export const OWNER_FOLDERS = [
 	// Job photos are served only behind the inspection login.
 	"adapters/photos",
 	"services/office",
+	// D-164: reading the owner's website for setup, and the import that proposes its facts.
+	"adapters/website",
+	"services/onboarding",
 ];
 export const EVALS_FOLDER = "evals";
 /** The commands that run the harness: the evaluation, and the owner's practice calls. */

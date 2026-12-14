@@ -11,6 +11,7 @@ import {
 import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
+import type { LiveRequestsPort } from "../../services/live_requests.js";
 import { checkDatabase } from "../../services/readiness.js";
 import {
 	requirePublicRegistry,
@@ -37,7 +38,11 @@ import {
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
 import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
-import { registerTextRoutes, TEXT_MESSAGES_PATH } from "./text_routes.js";
+import {
+	registerTextRoutes,
+	TEXT_MESSAGES_PATH,
+	TEXT_UPDATES_PATH,
+} from "./text_routes.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -95,6 +100,7 @@ import { registerTextRoutes, TEXT_MESSAGES_PATH } from "./text_routes.js";
  *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
  *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
  *   POST /v1/text/messages               one typed message -> JSON replies (text_routes.ts)
+ *   POST /v1/text/updates                a web chat's poll for the owner's word (D-165)
  *   GET  /healthz                        liveness, no data, no auth
  *   GET  /readyz                         database readiness and LLM configured
  *
@@ -136,7 +142,7 @@ export interface BrainAppDeps {
 	readonly lexicon: EmergencyLexicon;
 	readonly spool: LeadSpool;
 	readonly api_token: string;
-	/** The website's own token: POST /v1/text/messages, web chat only, and nothing else. */
+	/** The website's own token: POST /v1/text/messages and /v1/text/updates, web chat only, and nothing else. */
 	readonly site_token?: string | undefined;
 	readonly logger?: Logger;
 	readonly monotonic_ms: () => number;
@@ -158,6 +164,11 @@ export interface BrainAppDeps {
 	readonly spool_lock?: { release(): Promise<void> };
 	/** SB-1 r2 C1: the capture work that release waits for (capture_work.ts); default the app's. */
 	readonly capture_work?: CaptureWork;
+	/**
+	 * D-165: the owner's requests into live calls; `pnpm brain` passes the database's
+	 * (src/services/live_requests.ts). Absent: nothing from the owner reaches a call.
+	 */
+	readonly live_requests?: LiveRequestsPort;
 }
 
 export interface BrainControl {
@@ -239,6 +250,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					...(deps.io_timer === undefined ? {} : { io_timer: deps.io_timer }),
 					owner_alerts: ownerAlerts,
 					capture_work: deps.capture_work,
+					live_requests: deps.live_requests,
 				});
 
 	const app = Fastify({
@@ -272,7 +284,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 			siteToken !== undefined &&
 			sameSecret(given, siteToken) &&
 			request.method === "POST" &&
-			request.routeOptions.url === TEXT_MESSAGES_PATH
+			(request.routeOptions.url === TEXT_MESSAGES_PATH ||
+				request.routeOptions.url === TEXT_UPDATES_PATH)
 		) {
 			fromSite.add(request);
 			return;

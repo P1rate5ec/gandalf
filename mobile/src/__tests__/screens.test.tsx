@@ -94,6 +94,9 @@ describe("Approve", () => {
 		await renderScreen(<ApproveScreen confirm={confirm} />, api);
 		const payload = await screen.findByTestId(`approval-payload-${FOLLOW_UP}`);
 		const text = String(payload.props.children);
+		// The simulation wording depends on the session's `me`, which loads separately; wait for it as a
+		// person would see it (the banner), or a slow runner approves before it arrives.
+		await screen.findByTestId("simulation-banner");
 		await fireEvent.press(screen.getByTestId(`approve-${FOLLOW_UP}`));
 		await waitFor(() => expect(spy).toHaveBeenCalled());
 		expect(confirm).toHaveBeenCalled();

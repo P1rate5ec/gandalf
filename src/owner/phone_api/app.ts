@@ -4,11 +4,15 @@ import Fastify, {
 	type FastifyReply,
 	type FastifyRequest,
 } from "fastify";
+import type { EstimateDrafter } from "../../adapters/estimate_drafter/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
+import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
+import type { WebsiteFetcher } from "../../adapters/website/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
+import type { FactPointer } from "../../services/onboarding/website_import.js";
 import {
 	deviceByToken,
 	deviceName,
@@ -28,7 +32,12 @@ import {
 	RateLimiter,
 } from "./guard.js";
 import { registerConnections } from "./routes_connections.js";
+import { registerField } from "./routes_field.js";
+import { registerLiveCalls } from "./routes_livecalls.js";
+import { registerOnboard } from "./routes_onboard.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
+import { registerQuotes } from "./routes_quotes.js";
+import { registerReviews } from "./routes_reviews.js";
 import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
@@ -88,6 +97,16 @@ export interface PhoneApiDeps {
 	readonly push?: PushNotifier | undefined;
 	/** Speech for the phone's hold-to-talk (PHONE_VOICE); absent: voice is off (D-158). */
 	readonly voice?: VoiceAdapter | undefined;
+	/** The business file facts are accepted into (OWNER_BUSINESS_CONFIG); absent: setup reads none (D-164). */
+	readonly business_file?: string | undefined;
+	/** Reads the owner's website for setup (D-164); absent: the import answers import_off. */
+	readonly website?: WebsiteFetcher | undefined;
+	/** A model's pointers to words on those pages (ONBOARD_MODEL_READ=on); absent: rules only. */
+	readonly fact_pointer?: FactPointer | undefined;
+	/** Practice calls in a child process (D-164); absent: practice answers practice_off. */
+	readonly practice?: PracticeRunner | undefined;
+	/** "Draft it for me" (OWNER_ESTIMATE_DRAFTER, lane quotes, D-166); absent: drafting is off. */
+	readonly drafter?: EstimateDrafter | undefined;
 }
 
 /**
@@ -343,11 +362,17 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 	const ctx: PhoneContext = deps;
 	app.register(
 		async (scoped) => {
+			// First: its replay hooks cover the safe actions registered below (lane field, D-168).
+			registerField(scoped, ctx);
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
 			registerStyle(scoped, ctx);
 			registerConnections(scoped, ctx);
 			registerPushVoice(scoped, ctx);
+			registerOnboard(scoped, ctx);
+			registerLiveCalls(scoped, ctx);
+			registerQuotes(scoped, ctx);
+			registerReviews(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

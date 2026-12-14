@@ -5,7 +5,7 @@ import type { PhotoUpload } from "../api/types";
 import { containsCardNumber } from "../lib/format";
 import { type PickResult, pickPhoto } from "../lib/photo";
 import { refusalWords } from "../lib/refusals";
-import { useSession } from "../session/SessionContext";
+import { QUEUED_WORDS, useField } from "../offline/FieldContext";
 import { Button, Card, Field, Notice, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { PhotoButtons } from "./parts/PhotoPicker";
@@ -13,7 +13,7 @@ import { PhotoButtons } from "./parts/PhotoPicker";
 export default function StockIntakeScreen({ pick = pickPhoto }: { pick?: (source: "camera" | "library") => Promise<PickResult> }) {
 	const t = useTheme();
 	const router = useRouter();
-	const { api } = useSession();
+	const field = useField();
 	const [photo, setPhoto] = useState<PhotoUpload | null>(null);
 	const [preview, setPreview] = useState<string | null>(null);
 	const [words, setWords] = useState("");
@@ -38,9 +38,13 @@ export default function StockIntakeScreen({ pick = pickPhoto }: { pick?: (source
 		setBusy(true);
 		setNotice(null);
 		try {
-			const r = await api.stockIntake(photo, words.trim());
-			setMade(r.item_id);
-			setNotice({ text: `Added as a proposal. ${r.note}`, tone: "good" });
+			// Lane field (D-168): taken in now, or saved on the phone and sent when the computer answers.
+			const out = await field.run({ kind: "stock_intake", words: words.trim(), photo });
+			if (out.sent) {
+				const r = out.result as { item_id: string; note: string };
+				setMade(r.item_id);
+				setNotice({ text: `Added as a proposal. ${r.note}`, tone: "good" });
+			} else setNotice({ text: QUEUED_WORDS, tone: "good" });
 			setPhoto(null);
 			setPreview(null);
 			setWords("");

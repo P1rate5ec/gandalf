@@ -70,6 +70,41 @@ export function parseDecimalMoney(
 		: ok(amount);
 }
 
+/**
+ * Lane quotes (D-166): a markup within the business's ceiling, if it set one (whole percent),
+ * and never above the domain's own. Refuses; never trims a markup down.
+ */
+export function checkMarkup(
+	markup_bps: number,
+	max_percent: number | undefined,
+): Result<number, PricingProblem> {
+	const ceiling =
+		max_percent === undefined
+			? MAX_MARKUP_BPS
+			: Math.min(MAX_MARKUP_BPS, max_percent * 100);
+	if (
+		!Number.isSafeInteger(markup_bps) ||
+		markup_bps < 0 ||
+		markup_bps > ceiling
+	)
+		return fail(
+			"invalid_markup",
+			`A markup is between 0 and ${ceiling / 100} percent.`,
+		);
+	return ok(markup_bps);
+}
+
+/** 1250 basis points is "12.5": the text a line's markup is written in. */
+export function markupPercentText(markup_bps: number): string | undefined {
+	if (!Number.isSafeInteger(markup_bps) || markup_bps < 0) return undefined;
+	const whole = Math.floor(markup_bps / 100);
+	const rest = (markup_bps % 100)
+		.toString()
+		.padStart(2, "0")
+		.replace(/0+$/, "");
+	return rest === "" ? String(whole) : `${whole}.${rest}`;
+}
+
 export interface LineInput {
 	readonly quantity: string;
 	readonly unit_minor: number;

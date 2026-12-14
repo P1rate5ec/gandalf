@@ -56,6 +56,21 @@ const SAID: readonly string[] = [
 	"result",
 	// a prepared draft's exact words as stored and hashed for the yes (connection_drafts.payload, D-157)
 	"payload",
+	// the owner's own website (D-164): the words on a page, the page's address, a page read, and the
+	// value made from those words, shown for his Accept
+	"quote",
+	"source_url",
+	"url",
+	"shown",
+	// the name on the contact a live call is matched to, as stored (contacts.full_name, D-165)
+	"contact",
+	// on an estimate link (D-166): the name the customer typed to accept, the question they asked,
+	// and the owner's terms the customer agrees to (estimates.terms)
+	"signer_name",
+	"question",
+	"terms",
+	// a Google review's words and the reply on Google, as the reviewer and the owner wrote them (D-167)
+	"comment",
 ];
 /** Names that are not a field: what they hold is said beside each. */
 const SAID_NAMES: Readonly<Record<string, string>> = {

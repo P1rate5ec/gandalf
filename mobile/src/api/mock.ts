@@ -3,14 +3,23 @@
 // It answers like the real API as built (same shapes, same refusals, same rules): simulation is
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
-import { amountText, minorDigits } from "../lib/format";
+import { amountText, containsCardNumber, minorDigits } from "../lib/format";
+import { JOB_NOTE_MAX, type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MockConnections } from "./mockConnections";
+import { MockReviews } from "./mockReviews";
+import type { ReportPeriod } from "./reviews";
 import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockOnboard } from "./mockOnboard";
 import { MockStyle } from "./mockStyle";
+import type { WebsiteFact } from "./onboard";
 import type { StyleOverrides } from "./style";
+import { MockQuotes } from "./mockQuotes";
 import { MockRoutines } from "./mockRoutines";
+import { MockLiveCalls } from "./mockLiveCalls";
+import type { TextBackSending } from "./livecalls";
+import type { BuilderLine, NewQuote, QuoteRevision } from "./quotes";
 import type { RoutineProposal } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import type {
@@ -142,15 +151,144 @@ export class MockGandalf implements GandalfApi {
 	private readonly state: MockState;
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
+	private readonly quotes: MockQuotes;
 	private readonly links: MockConnections;
+	private readonly onboard: MockOnboard;
+	private readonly liveDesk: MockLiveCalls;
+	private readonly reviewDesk: MockReviews;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
 		this.links = new MockConnections(this.now);
+		this.reviewDesk = new MockReviews(this.now, this.links);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
+		this.onboard = new MockOnboard(this.now);
+		this.liveDesk = new MockLiveCalls(this.now);
+		this.quotes = new MockQuotes(
+			this.now,
+			this.state.estimates,
+			(id) => {
+				const c = this.state.contacts.find((x) => x.id === id);
+				return c === undefined ? undefined : c.name;
+			},
+			() => this.event(),
+		);
+	}
+
+	// onboard (D-164): src/api/mockOnboard.ts
+	async setup() {
+		return this.wait(this.onboard.setup());
+	}
+	async websiteImport() {
+		return this.wait(this.onboard.view());
+	}
+	async importWebsite(address: string) {
+		await this.wait(null);
+		return this.onboard.read(address);
+	}
+	async acceptFact(fact: WebsiteFact) {
+		await this.wait(null);
+		return this.onboard.accept(fact);
+	}
+	async rejectFact(id: string) {
+		await this.wait(null);
+		return this.onboard.reject(id);
+	}
+	async practiceQuestions() {
+		return this.wait(this.onboard.questions());
+	}
+	async practiceCall(name: string) {
+		await this.wait(null);
+		return this.onboard.call(name);
+	}
+
+	// livecalls (D-165)
+	async live() {
+		return this.wait(this.liveDesk.live());
+	}
+	async liveCall(id: string, after?: number) {
+		return this.wait(this.liveDesk.one(id, after));
+	}
+	async liveCallback(id: string) {
+		return this.wait(this.liveDesk.callback(id));
+	}
+	async liveSay(id: string, text: string) {
+		return this.wait(this.liveDesk.say(id, text));
+	}
+	async liveTakeOver(id: string) {
+		return this.wait(this.liveDesk.hold(id, "take_over"));
+	}
+	async liveHandBack(id: string) {
+		return this.wait(this.liveDesk.hold(id, "hand_back"));
+	}
+	async textBack() {
+		return this.wait(this.liveDesk.textBack(0));
+	}
+	async setTextBack(change: { on?: boolean; sending?: TextBackSending }) {
+		this.liveDesk.setTextBack(change);
+		return this.textBack();
+	}
+	async saveTextBackWords(body: string) {
+		this.liveDesk.saveWords(body);
+		return this.textBack();
+	}
+	/** As the computer: only in reply to a text they sent; the draft waits in Approve. */
+	async replyInThread(contactId: string, body: string) {
+		const th = this.state.threads.find((x) => x.contact.id === contactId);
+		const c = this.state.contacts.find((x) => x.id === contactId);
+		if (!th && !c) refuse(404, "not_found", "There is no such contact.");
+		const lastIn = [...(th?.items ?? [])].reverse().find((it) => it.direction === "in" && it.channel === "sms");
+		if (!lastIn) refuse(409, "nothing_to_reply_to", "They haven't texted. Use Write a message instead.");
+		const drafted = await this.draftMessage(contactId, "sms", body.trim());
+		const m = this.state.messages.find((x) => `message:${x.id}` === drafted.approval_id);
+		return { ...drafted, body: m?.body ?? body.trim(), in_reply_to: lastIn.id };
+	}
+
+	// quotes (D-166)
+	async quotePriceBook(q: string) {
+		return this.wait(this.quotes.priceBook(q));
+	}
+	async quoteSubjects(contactId: string) {
+		return this.wait(this.quotes.subjects(contactId));
+	}
+	async priceQuote(lines: BuilderLine[]) {
+		return this.wait(this.quotes.price(lines));
+	}
+	async createQuote(q: NewQuote) {
+		return this.wait(this.quotes.create(q));
+	}
+	async reviseQuote(id: string, r: QuoteRevision) {
+		return this.wait(this.quotes.revise(id, r));
+	}
+	async quoteForEdit(id: string) {
+		return this.wait(this.quotes.forEdit(id));
+	}
+	async quotePreview(id: string) {
+		return this.wait(this.quotes.preview(id));
+	}
+	async quoteTemplates() {
+		return this.wait(this.quotes.listTemplates());
+	}
+	async quoteTemplate(id: string) {
+		return this.wait(this.quotes.template(id));
+	}
+	async saveQuoteTemplate(estimateId: string, name: string) {
+		return this.wait(this.quotes.saveTemplate(estimateId, name));
+	}
+	async archiveQuoteTemplate(id: string) {
+		return this.wait(this.quotes.archiveTemplate(id));
+	}
+	async draftQuote(words: string) {
+		return this.wait(this.quotes.draft(words));
+	}
+	async quoteAnswers(which: { unseen: true } | { estimate_id: string }) {
+		return this.wait(this.quotes.listAnswers(which));
+	}
+	async markQuoteAnswersSeen(ids: string[]) {
+		return this.wait(this.quotes.markSeen(ids));
 	}
 
 	// recurring (D-156)
@@ -177,6 +315,60 @@ export class MockGandalf implements GandalfApi {
 	}
 	async deleteRoutine(id: string) {
 		return this.wait(this.desk.remove(id));
+	}
+
+	// --- field (D-168): job notes, and replay keys on the safe actions, as the computer keeps them.
+	private readonly replays = new Map<string, { what: string; answer: unknown }>();
+	private readonly notes = new Map<string, JobNote[]>();
+
+	/** Answers a safe action once per key: the same key and words get the first answer back. */
+	private async replayed<T>(opts: Replay | undefined, what: string, work: () => Promise<T>): Promise<T> {
+		const key = opts?.key;
+		if (key === undefined) return work();
+		if (!REPLAY_KEY.test(key)) refuse(400, "bad_request", "The Idempotency-Key must be 16 to 64 letters, digits, - or _.");
+		const kept = this.replays.get(key);
+		if (kept) {
+			if (kept.what !== what) refuse(422, "key_reused", "This key was already used for something else. Nothing was done.");
+			return this.wait(kept.answer as T);
+		}
+		const answer = await work();
+		this.replays.set(key, { what, answer });
+		return answer;
+	}
+	/** How many safe actions were done (tests: a replay does nothing again). */
+	get replayKeys(): number {
+		return this.replays.size;
+	}
+
+	closeTask(id: string, seen: SeenTask, opts?: Replay) {
+		return this.replayed(opts, `close:${id}:${seen?.updated_at}`, () => this.closeTaskNow(id, seen));
+	}
+	ackAlert(id: string, opts?: Replay) {
+		return this.replayed(opts, `ack:${id}`, () => this.ackAlertNow(id));
+	}
+	draftMessage(contactId: string, channel: WrittenChannel, body: string, opts?: Replay) {
+		return this.replayed(opts, `draft:${contactId}:${channel}:${body}`, () => this.draftMessageNow(contactId, channel, body));
+	}
+	addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string, opts?: Replay) {
+		return this.replayed(opts, `job_photo:${id}:${photo.name}:${photo.size}:${stage}:${caption}`, () => this.addJobPhotoNow(id, photo, stage, caption));
+	}
+	stockIntake(photo: PhotoUpload, words: string, opts?: Replay) {
+		return this.replayed(opts, `intake:${photo.name}:${photo.size}:${words}`, () => this.stockIntakeNow(photo, words));
+	}
+	async jobNotes(jobId: string): Promise<{ notes: JobNote[] }> {
+		return this.wait({ notes: [...(this.notes.get(jobId) ?? [])].reverse() });
+	}
+	addJobNote(jobId: string, text: string, source: NoteSource, opts?: Replay): Promise<JobNoteAdded> {
+		return this.replayed(opts, `note:${jobId}:${source}:${text}`, async () => {
+			if (!JOBS(this.now()).some((j) => j.id === jobId)) refuse(404, "not_found", "There is no such job.");
+			const words = text.trim();
+			if (words.length === 0 || words.length > JOB_NOTE_MAX) refuse(422, "bad_words", `A note is 1 to ${JOB_NOTE_MAX} characters.`);
+			if (containsCardNumber(words)) refuse(422, "bad_words", "A card number or a control character is never kept. Change the words.");
+			const note: JobNote = { id: U(1500 + ++this.state.seq), job_id: jobId, text: words, source, at: this.now().toISOString() };
+			this.notes.set(jobId, [...(this.notes.get(jobId) ?? []), note]);
+			this.event();
+			return this.wait({ note_id: note.id, job_id: jobId, at: note.at });
+		});
 	}
 
 	private async wait<T>(value: T): Promise<T> {
@@ -270,7 +462,7 @@ export class MockGandalf implements GandalfApi {
 			}),
 		);
 		for (const a of this.state.others) if (!a.payload_sha256) a.payload_sha256 = await sha256Hex(a.payload);
-		return [...fromMessages, ...this.state.others];
+		return [...fromMessages, ...this.state.others, ...(await this.reviewDesk.approvals())];
 	}
 
 	async today(): Promise<Today> {
@@ -353,6 +545,11 @@ export class MockGandalf implements GandalfApi {
 		if (!a) refuse(404, "not_found", "There is no such approval.");
 		if (a.payload_sha256 !== shownSha256) return this.wait({ outcome: "changed" as const });
 		if (a.expires_at !== null && a.expires_at <= this.now().toISOString()) return this.wait({ outcome: "expired" as const });
+		if (a.kind === "review") {
+			const outcome = this.reviewDesk.decide(id, answer);
+			this.event();
+			return this.wait({ outcome });
+		}
 		if (a.kind === "message") {
 			const mid = id.slice("message:".length);
 			this.state.messages = this.state.messages.filter((m) => m.id !== mid);
@@ -549,7 +746,7 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ tasks: [...this.state.ownerTasks].sort((a, b) => order(a) - order(b)) });
 	}
 
-	async closeTask(id: string, seen: SeenTask) {
+	private async closeTaskNow(id: string, seen: SeenTask) {
 		if (!seen || typeof seen.updated_at !== "string") refuse(400, "bad_request", "Say which version of the task you saw.");
 		const t = this.state.ownerTasks.find((x) => x.id === id);
 		if (!t) refuse(404, "not_found", "There is no such task.");
@@ -578,7 +775,7 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ alerts: this.state.alerts });
 	}
 
-	async ackAlert(id: string) {
+	private async ackAlertNow(id: string) {
 		const a = this.state.alerts.find((x) => x.id === id);
 		if (!a) refuse(404, "not_found", "There is no such alert.");
 		const first = a.acknowledged_at === null;
@@ -587,7 +784,7 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ acknowledged: true as const, first });
 	}
 
-	async draftMessage(contactId: string, channel: WrittenChannel, body: string) {
+	private async draftMessageNow(contactId: string, channel: WrittenChannel, body: string) {
 		const th = this.state.threads.find((x) => x.contact.id === contactId);
 		const c = this.state.contacts.find((x) => x.id === contactId);
 		if (!th && !c) refuse(404, "not_found", "There is no such contact.");
@@ -804,7 +1001,7 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ uri: `data:image/png;base64,${b64}`, type: "image/png" as const, bytes: Math.floor((b64.length * 3) / 4) });
 	}
 
-	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+	private async addJobPhotoNow(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
 		this.checkPhoto(photo);
 		if (!JOBS(this.now()).some((j) => j.id === id)) refuse(404, "not_found", "There is no such job.");
 		if (!["before", "during", "after", "issue", "delivery"].includes(stage) || caption.length > MAX_CAPTION) refuse(422, "invalid_input", "Say before, during, after, issue or delivery, and keep the caption to 300 characters.");
@@ -816,7 +1013,7 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ job_id: id, photo_id });
 	}
 
-	async stockIntake(photo: PhotoUpload, words: string) {
+	private async stockIntakeNow(photo: PhotoUpload, words: string) {
 		this.checkPhoto(photo);
 		const id = U(1100 + ++this.state.seq);
 		const photo_id = U(1200 + this.state.seq);
@@ -949,6 +1146,28 @@ export class MockGandalf implements GandalfApi {
 	}
 	async quickBooksInvoices() {
 		return this.wait(this.links.quickBooks());
+	}
+	// reviews (D-167): src/api/mockReviews.ts
+	async reviews() {
+		return this.wait(await this.reviewDesk.view());
+	}
+	async reviewSeen(id: string) {
+		return this.wait(this.reviewDesk.seen(id));
+	}
+	async writeReview(id: string) {
+		return this.wait(await this.reviewDesk.write(id));
+	}
+	async replyReview(id: string, text: string, replacing: { approval_id: string; shown_sha256: string } | null) {
+		return this.wait(await this.reviewDesk.reply(id, text, replacing));
+	}
+	async reports(period: ReportPeriod, count?: number) {
+		return this.wait(this.reviewDesk.report(period, count));
+	}
+	async weeklyBrief() {
+		return this.wait(this.reviewDesk.weeklyBrief());
+	}
+	async setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
+		return this.wait(this.reviewDesk.setWeeklyBrief(s));
 	}
 }
 

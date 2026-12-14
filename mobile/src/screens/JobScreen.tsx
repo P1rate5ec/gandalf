@@ -8,11 +8,15 @@ import { useResource } from "../hooks/useResource";
 import { containsCardNumber, formatDay, formatMoney, formatWhen, plainWord, redactCards } from "../lib/format";
 import { type PickResult, pickPhoto } from "../lib/photo";
 import { refusalWords } from "../lib/refusals";
-import { useSession } from "../session/SessionContext";
+import { JOB_NOTE_MAX, type NoteSource } from "../api/field";
+import { QUEUED_WORDS, useField } from "../offline/FieldContext";
+import { cachedAt } from "../offline/offlineApi";
+import { OfflineNote, QueueBar } from "../offline/ui";
 import { AuthPhoto } from "../ui/AuthPhoto";
 import { Button, Card, Chips, ErrorView, Field, LoadingView, Notice, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { stageTone } from "./JobsScreen";
+import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
 import { PhotoButtons } from "./parts/PhotoPicker";
 
 const STAGES: { value: JobPhotoStage; label: string }[] = [
@@ -22,6 +26,14 @@ const STAGES: { value: JobPhotoStage; label: string }[] = [
 	{ value: "issue", label: "Issue" },
 	{ value: "delivery", label: "Delivery" },
 ];
+
+/** Lane field (D-168): what the owner is told about voice notes. */
+export const NOTE_WORDS = {
+	check: "Check the words. Change anything that's wrong, then save the note.",
+	offline: "Voice notes need your computer to hear them. Type the note instead; it's saved on this phone and sent later.",
+	saved: "Note added to the job.",
+	card: "A card number is never kept.",
+} as const;
 
 /** As built, a job note is "<event kind> <ISO time>": shown as "Job started · Fri, Dec 12, 9:00 a.m.". */
 export function noteWords(note: string, tz: string): string {
@@ -37,9 +49,20 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 	const t = useTheme();
 	const router = useRouter();
 	const tz = useBusinessTz();
-	const { api } = useSession();
+	const field = useField();
 	const r = useResource((x) => x.job(jobId), jobId);
+	const notes = useResource((x) => x.jobNotes(jobId), jobId);
 	const j = r.data;
+	const [note, setNote] = useState("");
+	const [source, setSource] = useState<NoteSource>("typed");
+	const [voiceNote, setVoiceNote] = useState<string | null>(null);
+	const [talk, setTalk] = useState<{ state: TalkState; seconds: number }>({ state: "idle", seconds: 0 });
+	const [saving, setSaving] = useState(false);
+	const noteCard = containsCardNumber(note);
+	// The computer can't be reached (seen by the app's own calls, or this job came from the cache).
+	const offline = field.net.reachable === false || cachedAt(j) !== undefined;
+	const waitingNotes = field.items.filter((i) => i.kind === "job_note" && i.job_id === jobId);
+	const waitingPhotos = field.items.filter((i) => i.kind === "job_photo" && i.job_id === jobId);
 	const [photo, setPhoto] = useState<PhotoUpload | null>(null);
 	const [preview, setPreview] = useState<string | null>(null);
 	const [stage, setStage] = useState<JobPhotoStage>("during");
@@ -64,8 +87,8 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 		setBusy(true);
 		setNotice(null);
 		try {
-			await api.addJobPhoto(jobId, photo, stage, caption);
-			setNotice({ text: "Photo added to the job.", tone: "good" });
+			const out = await field.run({ kind: "job_photo", job_id: jobId, job_title: j?.title ?? "this job", stage, caption, photo });
+			setNotice(out.sent ? { text: "Photo added to the job.", tone: "good" } : { text: QUEUED_WORDS, tone: "good" });
 			setPhoto(null);
 			setPreview(null);
 			setCaption("");
@@ -77,9 +100,37 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 		}
 	};
 
+	// The words heard come back here; nothing is saved until the owner reads them and taps Save.
+	const heard = (words: string) => {
+		setNote((prev) => (prev.trim() ? `${prev.trim()} ${words}` : words).slice(0, JOB_NOTE_MAX));
+		setSource("voice");
+		setVoiceNote(NOTE_WORDS.check);
+	};
+
+	const saveNote = async () => {
+		const words = note.trim();
+		if (!words || noteCard) return;
+		setSaving(true);
+		setNotice(null);
+		try {
+			const out = await field.run({ kind: "job_note", job_id: jobId, job_title: j?.title ?? "this job", text: words, source });
+			setNote("");
+			setSource("typed");
+			setVoiceNote(null);
+			setNotice(out.sent ? { text: NOTE_WORDS.saved, tone: "good" } : { text: QUEUED_WORDS, tone: "good" });
+			if (out.sent) void notes.refresh();
+		} catch (e) {
+			setNotice({ text: refusalWords(e), tone: "danger" });
+		} finally {
+			setSaving(false);
+		}
+	};
+
 	return (
 		<Screen>
 			<ScreenHeader title={j?.title ?? "Job"} back subtitle={j?.contact ?? undefined} />
+			<OfflineNote data={j} />
+			<QueueBar />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="job-notice" /> : null}
 			{r.loading ? (
 				<LoadingView />
@@ -88,7 +139,7 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>
@@ -101,10 +152,78 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 						</Card>
 					</View>
 
-					<SectionTitle>Notes</SectionTitle>
+					<SectionTitle>Your notes</SectionTitle>
+					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
+						<Card>
+							{waitingNotes.map((w) =>
+								w.kind === "job_note" ? (
+									<View key={w.key} style={{ gap: 2 }} testID={`job-note-waiting-${w.key}`}>
+										<Txt>{redactCards(w.text)}</Txt>
+										<Txt variant="tiny" muted>
+											{w.state === "stopped" ? "Not sent: open the waiting list" : "Saved on this phone, waiting to send"}
+										</Txt>
+									</View>
+								) : null,
+							)}
+							{(notes.data?.notes ?? []).map((n) => (
+								<View key={n.id} style={{ gap: 2 }} testID={`job-note-${n.id}`}>
+									<Txt>{redactCards(n.text)}</Txt>
+									<Txt variant="tiny" muted>
+										{`${n.source === "voice" ? "Said" : "Typed"} · ${formatWhen(n.at, tz)}`}
+									</Txt>
+								</View>
+							))}
+							{waitingNotes.length === 0 && (notes.data?.notes ?? []).length === 0 ? <Txt muted>{notes.loading ? "Loading notes…" : notes.error && !notes.data ? "Notes can't be shown right now." : "No notes yet."}</Txt> : null}
+						</Card>
+						<Field
+							label="Add a note"
+							value={note}
+							onChangeText={(v) => {
+								setNote(v);
+								if (!v.trim()) {
+									setSource("typed");
+									setVoiceNote(null);
+								}
+							}}
+							multiline
+							maxLength={JOB_NOTE_MAX}
+							placeholder={offline ? "Type the note" : "Type, or hold the mic and say it"}
+							testID="job-note-input"
+						/>
+						{noteCard ? <Txt color={t.danger}>{NOTE_WORDS.card}</Txt> : null}
+						{talk.state === "recording" ? (
+							<Txt color={t.danger} testID="job-note-recording">{`Listening… ${talk.seconds}s. Let go when you're done.`}</Txt>
+						) : talk.state === "hearing" ? (
+							<Txt muted testID="job-note-hearing">
+								Your computer is writing down what you said…
+							</Txt>
+						) : voiceNote ? (
+							<Txt muted testID="job-note-voice-note">
+								{voiceNote}
+							</Txt>
+						) : null}
+						<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
+							{offline ? null : (
+								<HoldToTalk
+									onHeard={heard}
+									onProblem={(m) => setVoiceNote(/reach your computer/i.test(m) ? NOTE_WORDS.offline : m)}
+									onState={(state, seconds) => setTalk({ state, seconds })}
+									testID="job-note-voice"
+								/>
+							)}
+							<Button label={source === "voice" ? "Save these words" : "Save note"} icon="create-outline" onPress={() => void saveNote()} busy={saving} disabled={!note.trim() || noteCard || talk.state !== "idle"} style={{ flex: 1 }} testID="job-note-save" />
+						</View>
+						{offline ? (
+							<Txt variant="small" muted testID="job-note-offline">
+								{NOTE_WORDS.offline}
+							</Txt>
+						) : null}
+					</View>
+
+					<SectionTitle>Job history</SectionTitle>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>
-							{j.notes.length === 0 ? <Txt muted>No notes yet.</Txt> : j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {noteWords(n, tz)}</Txt>)}
+							{j.notes.length === 0 ? <Txt muted>Nothing recorded yet.</Txt> : j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {noteWords(n, tz)}</Txt>)}
 						</Card>
 					</View>
 
@@ -155,6 +274,11 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 					</View>
 
 					<SectionTitle>{`Photos (${j.photos.length})`}</SectionTitle>
+					{waitingPhotos.length > 0 ? (
+						<Txt variant="small" muted style={{ paddingHorizontal: space.l, marginBottom: space.s }} testID="job-photos-waiting">
+							{waitingPhotos.length === 1 ? "1 more photo is saved on this phone, waiting to send." : `${waitingPhotos.length} more photos are saved on this phone, waiting to send.`}
+						</Txt>
+					) : null}
 					<View style={styles.photos}>
 						{j.photos.length === 0 ? (
 							<Txt muted>No photos yet.</Txt>

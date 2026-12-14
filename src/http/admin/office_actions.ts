@@ -71,6 +71,8 @@ const seenEstimate = z.strictObject({
 const estimateText = {
 	title: text,
 	notes: z.string().trim().max(2000),
+	/** D-166: the terms the customer agrees to; a form without the field keeps them. */
+	terms: z.string().trim().max(4000).optional(),
 	valid_until: open,
 	lines: linesText,
 };

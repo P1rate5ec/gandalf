@@ -10,7 +10,7 @@ export default function MoreScreen() {
 	const { me, versions } = useSession();
 	return (
 		<Screen>
-			<ScreenHeader title="More" subtitle={me?.business.name ?? undefined} />
+			<ScreenHeader title="More" back subtitle={me?.business.name ?? undefined} />
 			<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }}>
 				{!speaksCore(versions) ? (
 					<View style={{ paddingHorizontal: space.l, paddingTop: space.l }}>

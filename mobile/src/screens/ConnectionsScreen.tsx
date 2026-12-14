@@ -9,10 +9,9 @@ import { useAct } from "../lib/guard";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, ErrorView, LoadingView, Notice, Pill, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
-import { space, TAP, useTheme } from "../ui/theme";
+import { space, TAP, useTheme, webThumb } from "../ui/theme";
 
 // react-native-web colours the "on" thumb itself; keep it white like the phones.
-const WEB_THUMB: Record<string, string> = Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : {};
 
 /** The words and tone of each state; the words always say it, the colour only repeats it. */
 export const STATE_WORDS: Record<ConnectionState, { label: string; tone: "plain" | "good" | "accent" | "danger" }> = {
@@ -25,7 +24,7 @@ export const STATE_WORDS: Record<ConnectionState, { label: string; tone: "plain"
 type Data = { list: ConnectionsList; invoices: QuickBooksInvoice[] };
 
 /**
- * More > Connections (D-157): Gmail, Google Calendar and QuickBooks, each switchable, narrowed to the
+ * More > Connections (D-157): Gmail, Google Calendar, QuickBooks and Google reviews (D-167), each switchable, narrowed to the
  * uses the owner picks, and disconnectable. Connecting happens on the computer; the phone shows how.
  */
 export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
@@ -82,7 +81,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 			detail:
 				c.name === "quickbooks"
 					? `Gandalf's access is taken back at Intuit, and what was read through it is deleted from the computer. To use it again, connect it on the computer: ${c.connect_command}`
-					: `What was read through it is deleted from the computer. Gmail and Google Calendar share one Google permission: while the other one is connected, Google is not told, so the other keeps working; the last of the two to go ends Google's permission. To use it again, connect it on the computer: ${c.connect_command}`,
+					: `What was read through it is deleted from the computer. Gmail and Google Calendar share one Google permission with Google reviews: while another of them is connected, Google is not told, so the others keep working; the last of them to go ends Google's permission. To use it again, connect it on the computer: ${c.connect_command}`,
 			confirmLabel: "Disconnect",
 			faceId: true,
 			danger: true,
@@ -106,7 +105,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl, gap: space.m }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Txt variant="small" muted testID="connections-how">
@@ -134,9 +133,9 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 												value={c.state === "on"}
 												onValueChange={(v) => void flip(c, v)}
 												disabled={busy !== null}
-												trackColor={{ true: t.primary, false: t.border }}
-												thumbColor="#FFFFFF"
-												{...WEB_THUMB}
+												trackColor={{ true: t.good, false: t.border }}
+												thumbColor={t.thumb}
+												{...webThumb(t)}
 												accessibilityLabel={`${c.title}, ${c.state === "on" ? "on" : "off"}`}
 												testID={`connection-switch-${c.name}`}
 											/>
@@ -153,7 +152,7 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 									{live && c.state !== "needs_reconnect" ? (
 										<>
 											{c.uses.map((u) => (
-												<View key={u.key} style={[styles.use, { borderTopColor: t.border }]}>
+												<View key={u.key} style={[styles.use, { borderTopColor: t.separator }]}>
 													<View style={{ flex: 1, gap: 2 }}>
 														<Txt>{u.title}</Txt>
 														<Txt variant="small" muted>
@@ -169,9 +168,9 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 														value={u.on}
 														onValueChange={(v) => void flipUse(c, u.key, v)}
 														disabled={!u.granted || busy !== null}
-														trackColor={{ true: t.primary, false: t.border }}
-														thumbColor="#FFFFFF"
-														{...WEB_THUMB}
+														trackColor={{ true: t.good, false: t.border }}
+														thumbColor={t.thumb}
+														{...webThumb(t)}
 														accessibilityLabel={`${u.title}, ${u.on ? "on" : "off"}${u.granted ? "" : ", not allowed"}`}
 														testID={`use-${c.name}-${u.key}`}
 													/>

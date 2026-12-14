@@ -1,4 +1,8 @@
-import type { ConnectionName } from "../../domain/connections/index.js";
+import { isVaultBusy } from "../../adapters/oauth/port.js";
+import {
+	CONNECTIONS,
+	type ConnectionName,
+} from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
 import { authOf, type ConnectionsKit, vendorOf } from "./kit.js";
 import { connectionRow, recordDisconnected } from "./records.js";
@@ -20,7 +24,16 @@ export type Revoked =
 
 export type DisconnectResult =
 	| { readonly ok: true; readonly revoked: Revoked; readonly note: string }
-	| { readonly ok: false; readonly code: "not_connected" | "no_kit" };
+	| { readonly ok: false; readonly code: "not_connected" | "no_kit" }
+	/**
+	 * Another program held the sign-in's lock (or Google's) longer than the wait (final check V-3,
+	 * D-168): nothing was revoked, removed or recorded. `message` says to try again in a minute.
+	 */
+	| { readonly ok: false; readonly code: "busy"; readonly message: string };
+
+/** What the owner is told when the lock could not be had in time (V-3). */
+export const DISCONNECT_BUSY =
+	"Another Gandalf program is using this sign-in right now (a refresh, or the other Google connection being disconnected). Nothing was changed. Try again in a minute.";
 
 const WHERE: Record<"google" | "intuit", string> = {
 	google:
@@ -38,16 +51,24 @@ export async function googleSibling(
 	deps: ServiceDeps,
 	name: ConnectionName,
 ): Promise<ConnectionName | undefined> {
-	if (vendorOf(name) !== "google") return undefined;
-	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
-	const row = await connectionRow(deps.db, other);
-	return row !== undefined && row.state !== "disconnected" ? other : undefined;
+	for (const other of googleOthers(name)) {
+		const row = await connectionRow(deps.db, other);
+		if (row !== undefined && row.state !== "disconnected") return other;
+	}
+	return undefined;
+}
+
+/** The other Google connections (Gmail, Calendar and, since D-167, Google reviews). */
+function googleOthers(name: ConnectionName): ConnectionName[] {
+	if (vendorOf(name) !== "google") return [];
+	return CONNECTIONS.filter((c) => c !== name && vendorOf(c) === "google");
 }
 
 const LABEL: Record<ConnectionName, string> = {
 	gmail: "Gmail",
 	calendar: "Google Calendar",
 	quickbooks: "QuickBooks",
+	google_business: "Google reviews",
 };
 
 /**
@@ -56,20 +77,25 @@ const LABEL: Record<ConnectionName, string> = {
  * reconnecting, or whose grant file is gone or unreadable, keeps nothing alive, so this one revokes.
  * Read under the Google-wide lock (see disconnectConnection).
  */
-async function liveGoogleSibling(
+export async function liveGoogleSibling(
 	deps: ServiceDeps,
 	kit: ConnectionsKit,
 	name: ConnectionName,
 ): Promise<ConnectionName | undefined> {
-	if (vendorOf(name) !== "google") return undefined;
-	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
-	const row = await connectionRow(deps.db, other);
-	if (row === undefined || row.state !== "connected") return undefined;
-	return (await kit.vault.read(other)).ok ? other : undefined;
+	for (const other of googleOthers(name)) {
+		const row = await connectionRow(deps.db, other);
+		if (row === undefined || row.state !== "connected") continue;
+		if ((await kit.vault.read(other)).ok) return other;
+	}
+	return undefined;
 }
 
-/** The vault lock that serializes both Google disconnects (re-review N-1); not a connection name. */
-const GOOGLE_LOCK = "google";
+/**
+ * The vault lock that serializes both Google disconnects (re-review N-1) and a Google connect's
+ * grant write and record (final check V-2, D-168); not a connection name. Always taken before a
+ * connection's own lock.
+ */
+export const GOOGLE_LOCK = "google";
 
 export async function disconnectConnection(
 	deps: ServiceDeps,
@@ -119,10 +145,19 @@ export async function disconnectConnection(
 	// take one Google-wide lock around the sibling check, the revoke, the remove and the record.
 	// The second to go then sees the first one disconnected and revokes. Always taken before the
 	// connection's own lock, and nothing takes them the other way round, so they cannot deadlock.
-	const revoked =
-		vendorOf(name) === "google"
-			? await kit.vault.exclusive(GOOGLE_LOCK, run)
-			: await run();
+	let revoked: Revoked | "not_connected";
+	try {
+		revoked =
+			vendorOf(name) === "google"
+				? await kit.vault.exclusive(GOOGLE_LOCK, run)
+				: await run();
+	} catch (error) {
+		// V-3 (D-168): a lock that could not be had in time is "busy", never a generic failure. The
+		// work had not started (the locks are taken before anything is read or revoked).
+		if (isVaultBusy(error))
+			return { ok: false, code: "busy", message: DISCONNECT_BUSY };
+		throw error;
+	}
 	if (revoked === "not_connected") return { ok: false, code: "not_connected" };
 	const where = WHERE[vendorOf(name)];
 	const note =

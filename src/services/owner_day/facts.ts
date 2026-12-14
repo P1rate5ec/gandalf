@@ -43,9 +43,13 @@ export async function proposeFact(
 		source: ProposalSource;
 		open_question?: string;
 		unanswered_id?: string;
+		/** From the website (D-164): the page the words were read on, and the import. */
+		website?: { source_url: string; import_id: string };
 	},
 ): Promise<Result<{ proposal_id: string; value_json: string }, ProposeError>> {
 	if (factKeys(input.path) === undefined) return err({ code: "not_a_fact" });
+	if ((input.source === "website") !== (input.website !== undefined))
+		return err({ code: "not_a_fact" });
 	let value_json: string;
 	try {
 		value_json = canonicalJson(input.value);
@@ -86,6 +90,8 @@ export async function proposeFact(
 			source: input.source,
 			openQuestion: input.open_question ?? null,
 			unansweredId: unanswered_id ?? null,
+			sourceUrl: input.website?.source_url.slice(0, 300) ?? null,
+			importId: input.website?.import_id ?? null,
 			createdAt: now,
 		});
 		if (unanswered_id !== undefined)

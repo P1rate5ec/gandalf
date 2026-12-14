@@ -7,6 +7,7 @@ import {
 	fireSchedule,
 } from "../services/owner/agent_schedules.js";
 import { routineTick } from "../services/owner/routine_runs.js";
+import { weeklyBriefTick } from "../services/owner/weekly_brief_send.js";
 import {
 	type BriefingKind,
 	buildBriefing,
@@ -79,6 +80,8 @@ export class OwnerDay {
 			await routineTick(this.o.deps, this.o.runner).catch(() => undefined);
 			await this.#briefing("briefing", this.o.briefing_at);
 			await this.#briefing("debrief", this.o.debrief_at);
+			// The weekly brief (D-167): on the owner's chosen day and time, whether a page is open or not.
+			await weeklyBriefTick(this.o.deps).catch(() => null);
 		} finally {
 			this.#busy = false;
 		}

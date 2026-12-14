@@ -669,3 +669,320 @@ Rules:
    token in the address. It is read only for a request made by voice, when the owner turned "Read
    answers aloud" on.
 5. `PHONE_VOICE=voicebox` reads WAV only: an Android recording gets `422 not_heard`.
+
+## onboard (2026-12-13, lane onboard, D-164)
+
+"Paste your website, live in minutes" and "test call from the app", without breaking invariant 2: the
+receptionist says only what is in the business file, and a fact gets there only by the owner's Accept of its
+exact value. Server: `src/owner/phone_api/routes_onboard.ts`, `src/services/onboarding/`,
+`src/adapters/website/`, `src/domain/onboarding/{site_address,robots,html,hours_text,extract,setup}.ts`,
+migration 0025. App: `mobile/src/screens/{SetupScreen,ImportWebsiteScreen,PracticeCallScreen}.tsx`,
+`mobile/src/api/onboard.ts`. Built and tested in simulation (`tests/integration/phone_api/onboard.test.ts`;
+the website is a table, nothing is fetched in tests). `/healthz` versions are unchanged (`[1, 2]`): an older
+computer answers these routes `404 not_found`, shown as an error with a retry.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /onboard/setup` | | `SetupView` |
+| `GET /onboard/import` | | `ImportView` with `on` (the newest reading and its facts; `import: null` before any) |
+| `POST /onboard/import` | `{ "address": string }` (3 to 300 characters) | `ImportView` with `skipped`; `422` with a plain `message` and `error` one of `bad_address`, `blocked_address`, `dns_failed`, `robots_refused`, `robots_unreachable`, `nothing_read`, `file_unreadable`; `503 import_off` (reading websites is off on the computer: `ONBOARD_WEBSITE=on` turns it on); `409 busy`. Up to a minute: the app waits 75 s |
+| `POST /onboard/facts/:id/accept` | `{ "path": string, "value_json": string }` exactly as shown | `{ fact: WebsiteFact, note: string }` (`note`: the receptionist uses it after its next restart); `409 changed` (not the bytes shown), `409 not_open`, `404 not_found`, `409 client_file` (the computer names the client's own file, which only `pnpm onboard --client-file` writes), `422 invalid` (the whole business file would not load with it), `409 busy`, `409 missing` |
+| `POST /onboard/facts/:id/reject` | | `{ fact: WebsiteFact }`; `409 not_open`, `404 not_found` |
+| `GET /onboard/practice` | | `{ on: boolean, questions: { name, question }[], note: string }` |
+| `POST /onboard/practice` | `{ "name": string }` (a name from the list) | `PracticeCall`; `404 not_found`, `503 practice_off`, `409 busy`, `502 practice_failed`. Several seconds: the app waits 150 s |
+
+```ts
+type SetupStep = {
+  key: "business" | "hours" | "service_area" | "phone_line" | "connections" | "pairing" | "alerts";
+  title: string;
+  state: "done" | "todo" | "unknown";   // "unknown": the source could not be read; never shown as done
+  detail: string;                        // plain words
+  optional: boolean;                     // connections only; complete ignores it
+  action: "import" | "practice" | "connections" | "pairing" | "alerts" | "none";
+};
+type SetupView = { steps: SetupStep[]; done: number; total: number; complete: boolean };
+type WebsiteFact = {
+  proposal_id: string; path: string; title: string;
+  value_json: string;        // canonical JSON: what Accept writes, byte for byte
+  shown: string;             // the value in plain words
+  now: string;               // what the business file says now; "Not known"
+  quote: string;             // the words on the page (or in its structured data) it was read from
+  source_url: string;        // the page
+  state: "proposed" | "confirmed" | "declined" | "superseded";
+  created_at: string;
+};
+type WebsiteImport = {
+  import_id: string; address: string; state: "done" | "failed";
+  outcome: string | null; failure_words: string | null;
+  pages: { url: string; result: string }[];   // result: read, read_start_only, robots_refused, or a fetch refusal
+  facts: number; used_model: boolean; finished_at: string | null;
+};
+type ImportView = {
+  import: WebsiteImport | null; facts: WebsiteFact[];
+  on?: boolean;                                                   // GET
+  skipped?: { path: string; why: "already_in_file" | "waiting_on_you" | "not_valid" | "not_storable" }[]; // POST
+};
+type PracticeCall = {
+  practice: true; name: string; question: string;
+  lines: { who: "caller" | "receptionist"; text: string }[];   // in order; the app shows them one by one
+  wrong: number; note: string;                                  // note: "Practice only: ... Nothing reached a phone line or a customer ..."
+};
+## livecalls (2026-12-13, lane livecalls, D-165)
+
+The live call feed and the owner's word into a call or chat, missed-call text-back, and a reply by text from a
+thread. Served on the same base as v2 (`/healthz` still answers `versions: [1, 2]`); a computer from before this
+section answers `404 not_found` on every route below, and the app says so. Code:
+`src/owner/phone_api/routes_livecalls.ts` (the feed is `src/services/office/live_feed.ts`, text-back
+`src/services/owner/text_back.ts`).
+
+The owner's word never reaches a call directly. Each act is a row in `live_call_requests`; the receptionist reads
+it at the call's next turn (a voice call: when the caller next stops talking, or after the silence prompt; a web
+chat: at the visitor's next message, or the chat page's poll every 5 seconds), checks a line again with its own
+spoken-claims guard, and records the outcome. So every act answers `state: "waiting"`, and the call's view says
+later whether it was `said`, `refused` (with `reason`) or `not_reached` (the call ended first). Nothing here is
+a real call or text while the computer is in simulation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /live` | | `{ "calls": LiveCall[] }`: calls and chats in progress, newest first (a call with no new turn for 15 minutes, or older than 2 hours, is not listed) |
+| `GET /live/:id?after=<seq>` | | `LiveCallView` with only the turns after `after` (default 0); `400 bad_request`, `404 not_found` |
+| `POST /live/:id/callback` | | `{ "request_id", "task_id", "state": "waiting" }`: a callback task "You said you'd call them back now", and the receptionist tells them someone will call shortly, says goodbye and ends the call; `409 not_live`, `409 no_number`, `409 already_asked` |
+| `POST /live/:id/say` | `{ "text": string }` | `{ "request_id", "state": "waiting" }`; `400 bad_request`; `422 bad_words` with `reason` (`empty`, `too_long` (over 300), `bad_characters`, `holds_card`, `unconfirmed_figure`); `409 not_live` |
+| `POST /live/:id/take-over` | | web chat only: the receptionist says someone from the team has joined and stops answering; the owner's lines (`/say`) go to the chat; `409 not_chat`, `409 already_asked`, `409 not_live` |
+| `POST /live/:id/hand-back` | | web chat only: the receptionist answers again; `409 not_held`, `409 not_chat`, `409 not_live` |
+| `GET /text-back` | | `TextBack` |
+| `POST /text-back` | `{ "on"?: boolean, "sending"?: "owner_approves_each" \| "automatic" }` (at least one) | `TextBack`; `400 bad_request` |
+| `POST /text-back/words` | `{ "body": string }` (1 to 1000) | `TextBack` (saving is the owner's approval of these words); `422 bad_words` with `problems` and `message` (must name `{{business_name}}` and `STOP`, no card number); `409 not_saved` |
+| `POST /inbox/:contact_id/reply` | `{ "body": string }` (1 to 1000) | `{ "approval_id": "message:<id>", "state": "awaiting_approval", "body", "in_reply_to" }`: a text draft to the contact's number in reply to their last text, waiting in Approve like any message; `404 not_found`, `409 nothing_to_reply_to` (they never texted), `409 opted_out` (they replied STOP), `422 no_address`, `422 bad_words`, `503 opt_out_unknown` (nothing drafted) |
+
+Every refusal carries `error` and a plain `message` to show as it is.
+
+```ts
+type LiveCall = { id: string; channel: "call" | "web_chat" | "sms"; started_at: string; last_at: string;
+  from: string | null; contact_id: string | null; contact: string | null; urgent: boolean; simulated: boolean;
+  intent: string /* one line read by code from what the call stored: never a model's guess */;
+  taken_over: boolean /* the receptionist has put the owner in this web chat */ };
+type LiveCallView = LiveCall & { live: boolean; ended_at: string | null; intent_lines: string[];
+  turns: { seq: number; role: "caller" | "assistant"; text: string; at: string }[]; // card numbers masked
+  last_seq: number /* poll again with ?after=last_seq */;
+  requests: { id: string; kind: "say" | "wrap_up" | "take_over" | "hand_back"; text: string | null; at: string;
+    state: "waiting" | "said" | "refused" | "not_reached"; reason: string | null; reason_words: string | null }[];
+  can: { callback: boolean; say: boolean; take_over: boolean; hand_back: boolean } };
+type TextBack = { on: boolean; sending: "owner_approves_each" | "automatic";
+  words: { body: string; version: number } | null; starter: string /* suggested words, never sent unsaved */;
+  wait_minutes: number | null; quiet_hours: { start: "HH:MM"; end: "HH:MM" } | null;
+  waiting: number /* text-backs waiting for the owner's yes */; blockers: { code: string; words: string }[] };
+```
+
+Rules:
+
+- The paths an import may propose: `business.name`, `locale.default_country`, `website.contact.phone_e164`,
+  `website.contact.email`, `website.contact.address`, `hours.weekly`, and `topics.` `hours`, `services`,
+  `service_area`, `emergency_policy`, `estimate_process`, `payment_methods`, `delivery`, `returns`,
+  `warranty`. Never the transfer number, prices, limits or retention. A topic's value is
+  `{ answer, approved_by: "owner, from the website", approved_on }`.
+- What the pages do not state plainly is not proposed: it stays unknown. Hours that could be read two ways
+  ("9-5" with no am or pm, "by appointment", "24 hours", a day named but not read) are not proposed.
+- Reading: https on port 443 only, a public name (no IP literal, no local names), robots.txt first (a missing
+  file allows; one that cannot be reached allows nothing), same site only (`www.` aside), at most 8 pages,
+  1 MiB a page, 4 MiB and 60 s in all, 10 s and 3 redirects a page, no compressed answers. Every hop's name is
+  resolved once; every address it gives must be public or nothing is read; the connection goes to exactly that
+  address (DNS rebinding cannot swap it). The User-Agent names `GandalfSetup`.
+- A model reads nothing unless `ONBOARD_MODEL_READ=on` on the computer; then it may only point at words on a
+  page. A pointer is kept only when the words are on that page and the fixed rules read a value from them.
+- An import never replaces a fact the owner is answering elsewhere (an open proposal from `pnpm onboard`, the
+  assistant or the unanswered page); a newer import's fact replaces the older import's open fact at the same path.
+- A practice call is a scripted simulation in a child process with no database and no secrets, reading the
+  business file as it is on disk now (so a fact just accepted is heard at once); no real model, no carrier.
+- The phone polls: `GET /live` every few seconds while that screen is open, `GET /live/:id?after=` every 2
+  seconds while a live call is open, and stops when `live` is false. There is no server push for a live call.
+- The phone asks Face ID before the owner's first act into a call (the computer does not enforce it).
+- A line is text only, at most 300 characters, and never a price or figure the call has not confirmed: send
+  that in a quote. The computer checks it, and the receptionist checks it again before saying it.
+- Text-back is off until the owner turns it on, and each text waits for his yes unless `sending` is
+  `automatic`. Either way the follow-up engine keeps quiet hours, STOP and consent, sends at most one text per
+  missed call, never for an urgent call, and does not text a caller who spoke and left a lead or callback. A text is `sent` only when the carrier says so.
+## quotes (2026-12-13, lane quotes, D-166)
+
+The estimate builder, templates, draft-for-me and the customers' answers on the estimate link. Every
+total comes from the computer's pricing (`src/domain/pricing/`); the phone adds nothing up. Money is
+`{ minor, currency }`; a markup is basis points (`1250` is 12.5 percent).
+
+A `BuilderLine` is `{ item_code: string | null, description, quantity, unit, unit_price_minor: number |
+null, markup_bps: 0..100000, tax_class: "standard" | "exempt" }`. A price book line names its code and
+sends `unit_price_minor: null` (its price is the price book's; a price sent with a code is refused). An
+own line (`item_code: null`) needs a description and a price. A `DraftLine` is a `BuilderLine` plus
+`book_price: Money | null`, `status: "priced" | "needs_price"` and `note: string | null`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /quotes/price-book?q=` | | `{ currency, items: [{ code, description, unit, price: Money, tax_class }] }` (active items; never the cost) |
+| `GET /quotes/subjects/:contact_id` | | `{ leads: [{ id, job_type, status }], jobs: [{ id, lead_id, job_type, status }] }` (open leads, jobs not cancelled); `404 not_found` |
+| `POST /quotes/price` | `{ lines: BuilderLine[1..60] }` | `{ lines: [{ description, unit, quantity, unit_price, markup_bps, amount }], subtotal, tax_status, tax, total }`; `400 bad_request`, `404 not_found` (a code not in the price book), `422 invalid_input` (a line that needs a price, a markup past `pricing.max_markup_percent`, a bad quantity) |
+| `POST /quotes` | `{ contact_id, lead_id?, job_id?, product_request_id?, title, notes?, terms?, valid_until?: "YYYY-MM-DD" \| "", lines }` (one subject at most) | `{ estimate_id, number, version: 1, total, tax_status }` (a draft); the refusals of `/quotes/price`, and `404`/`409` for a subject that is not the contact's |
+| `POST /quotes/:id/revise` | `{ version, title, notes?, terms?, valid_until?, lines, reopen?: boolean }` | as `POST /quotes`, the new version; `409 changed` when `version` is not the newest. `reopen` makes a new draft version of an approved or sent estimate; terms left out are kept |
+| `GET /quotes/:id/edit` | | `{ estimate_id, number, version, state, contact_id, currency, title, notes, terms, valid_until, lines: DraftLine[] }` (price book lines at today's price) |
+| `GET /quotes/:id/preview` | | the customer's view: `{ business, number, version, title, notes, terms, lines: [{ description, unit, quantity, unit_price: Money \| null, amount }], subtotal, tax_status, tax, total, valid_until, version_hash, link: string \| null, link_state: "links_off" \| "ready" \| "not_sent" }`. A marked-up line has `unit_price: null` |
+| `GET /quotes/templates` | | `{ templates: [{ id, name, title, lines: number, updated_at }] }` |
+| `POST /quotes/templates` | `{ estimate_id, name: 1..80 }` | `{ template_id }`; `409 not_allowed` (the name is taken, case ignored) |
+| `GET /quotes/templates/:id` | | `{ id, name, title, terms, lines: DraftLine[] }` |
+| `POST /quotes/templates/:id/archive` | | `{ template_id }` |
+| `POST /quotes/draft` | `{ words: 3..2000 }` | `{ title, lines: DraftLine[], questions: string[], source, note }`; `400 bad_request`, `409 no_price_book`, `422 bad_words`, `502`/`504 draft_failed`, `503 drafter_off` |
+| `GET /quotes/answers?unseen=1` or `?estimate_id=` | | `{ answers: [{ id, estimate_id, estimate_number, estimate_title, version, kind: "accepted" \| "question", signer_name, question, answered_at, outcome: "applied" \| "stale" \| "question" \| null, detail, seen }] }` |
+| `POST /quotes/answers/seen` | `{ ids: uuid[1..100] }` | `{ seen: number }` |
+
+Rules:
+
+1. Nothing is saved by `/quotes/price`, `/quotes/draft` or a template read. Sending stays
+   `POST /estimates/:id/send` (approval, Face ID, Approve for text and email).
+2. Draft-for-me sends the model only the price book's codes, descriptions and units and the owner's
+   words (card numbers removed): never a price, a cost or a customer. A proposed code that is in the
+   price book becomes a priced line at the price book's price with no markup; anything else comes back
+   `needs_price` with no price. A proposal is never saved until the owner creates the estimate.
+   `OWNER_ESTIMATE_DRAFTER=anthropic` with `ANTHROPIC_API_KEY` turns it on; off by default.
+3. The estimate link: once an estimate is sent, its message carries
+   `<website.address>/e/<token>`. The token names one version of one estimate and an end time
+   (`website.estimate_link_days`, default 30, and never past the estimate's last day), signed with
+   `SITE_LINK_SECRET`. The customer types their name and ticks that they agree, or asks a question.
+   The record keeps the name, the time, a keyed hash of the address and the SHA-256 of the exact
+   version shown. A changed, expired, closed or altered link is refused.
+4. The site writes the answer only. The computer applies it the next time the owner's lists or the
+   estimate are read (`GET /estimates`, `GET /estimates/:id`, `GET /quotes/answers`, the admin pages):
+   `applied` when the version is still the newest, still sent and in date, with the same hash;
+   otherwise `stale` with the reason. The lead is not marked won by this (that step is the owner's).
+5. `GET /estimates/:id` gains `terms: string | null`. Push links gain the tab `quotes`
+   (`id`: the estimate) for a new answer; body "A customer answered an estimate."
+6. D5: a typed name, a tick and the recorded time are enough for now. Ask counsel before the first real
+   customer accepts this way.
+## reviews (2026-12-13, lane reviews, D-167)
+
+Same base, token, error shape, time and money rules as v1 (money is `Money`, integer minor units with
+a currency; times are UTC ISO strings; the business zone only decides where a week or month begins).
+Built and tested in simulation only (`tests/integration/phone_api/reviews.test.ts`, a fake Google
+Business Profile). A server older than this section answers `404` for these routes; the app then shows
+its error view on Reviews and Reports.
+
+**Google reviews** are a fourth connection, `google_business` ("Google reviews"), in `GET /connections`
+with uses `read_reviews` and `reply_reviews` (both need Google's one scope `business.manage`).
+`Connection.settings` gains `business: string | null` (the business whose reviews are read; set by
+`pnpm connect locations`). Connecting is done on the computer (`pnpm connect google_business`), never
+from the phone, and it starts off. **Gandalf never replies by itself**: every reply waits in
+`/approvals` as kind `review` (id `review:<uuid>`, `needs_face_id: true`, `payload` = exactly the words
+that are posted), and a yes posts only while `reply_reviews` is on.
+
+```ts
+type ReviewWaiting = {
+  approval_id: string;            // "review:<uuid>": answer it with POST /approvals/:id
+  payload: string; payload_sha256: string;   // identical to the /approvals entry
+  written_by: "code" | "owner"; styled: boolean;   // styled: his writing style changed code's words
+  expires_at: string;
+};
+type Review = {
+  id: string; reviewer: string | null; rating: 1 | 2 | 3 | 4 | 5 | null; comment: string | null;
+  written_at: string;
+  reply: { comment: string; at: string | null; state: "PENDING" | "APPROVED" | "REJECTED" | null } | null;
+  needs_you: boolean;             // 1 or 2 stars, not yet seen and not answered: also pushed
+  waiting: ReviewWaiting | null;
+};
+type ReviewsView = {
+  connection: { state: ConnectionState; reading: boolean; can_reply: boolean;
+                business: string | null; connect_command: string };
+  summary: { total: number; average_tenths: number | null;   // 43 = 4.3 stars
+             low_waiting: number; replies_waiting: number; unanswered: number; last_read_at: string | null };
+  reviews: Review[];              // newest first, at most 100
+  can_reach_providers: boolean;
+};
+type ReportRow = {
+  key: string;                    // the period's first local day, YYYY-MM-DD
+  label: string;                  // "Week of Mon 7 Jan", "January 2030"
+  starts_at: string; ends_at: string; partial: boolean;   // partial: the current one, counted to now
+  calls: { answered: number; missed: number; simulated: number };
+  leads: { total: number; phone: number; website: number; email: number; other: number;
+           estimate_sent: number; became_job: number;
+           to_estimate_pct: number | null; to_job_pct: number | null };
+  estimates: { sent: number; accepted: number };
+  money: { invoiced: Money[]; paid: Money[] };   // one per currency; empty when none
+  response: { median_minutes: number | null; answered: number; waiting: number; words: string | null };
+};
+type Report = { period: "week" | "month"; timezone: string; rows: ReportRow[];   // oldest first
+                overdue: { count: number; sums: Money[] }; as_of: string };
+type WeeklyBrief = { enabled: boolean; weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6;   // 0 is Sunday
+                     at: string;   // "HH:MM", business time
+                     timezone: string; when_words: string; next_at: string | null; last_sent_at: string | null };
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /reviews` | | `ReviewsView` |
+| `POST /reviews/:id/seen` | `{}` | `{ seen: true, already: boolean }`; `404 not_found` |
+| `POST /reviews/:id/write` | `{}` | `{ review: Review }` with code's reply waiting; `409 already_waiting`, `404 not_found` |
+| `POST /reviews/:id/reply` | `{ "text": string, "replacing": { "approval_id", "shown_sha256" } \| null }` | `{ review: Review }` with the owner's words waiting (the old reply is withdrawn); `409 changed` (the reply shown is not the one waiting), `422 bad_reply` (empty, over 4096 bytes, a card number, control characters) |
+| `GET /reports?period=week\|month&count=1..26` | | `Report` (8 weeks or 6 months by default); `400 bad_request`, `409 bad_timezone` |
+| `GET /reports/weekly-brief` | | `{ settings: WeeklyBrief, preview: string \| null }` (the words it would send now) |
+| `POST /reports/weekly-brief` | `{ "enabled": boolean, "weekday": 0..6, "at": "HH:MM" }` | `{ settings: WeeklyBrief }`; `422 bad_day \| bad_time \| bad_timezone` |
+
+Rules:
+
+1. A reply is answered only through `POST /approvals/:id` with the digest of the words shown; the phone asks
+   for Face ID first. `approved` means Google took it; Google moderates replies, so `reply.state` is
+   `PENDING` until Google says otherwise. `refused` with Google reviews off or "Post replies" off.
+2. Changing the words makes a new reply with a new `approval_id` and hash; the old one can no longer be
+   approved. Code writes one reply per review by itself (in his style when on); `write` asks for another.
+3. A low rating (1 or 2 stars) with no reply is `needs_you` until `seen` or a reply is posted; it is pushed
+   once as "A low Google review needs you." (link tab `reviews`, id the review's id).
+4. Report figures are counted on the computer by SQL, never by a model. Demo (seeded) records are left out.
+   `calls` are inbound phone calls (a website form is not a call); `answered` is ended by either side,
+   transferred or at the length limit, `missed` is voicemail or a failure; a call under way is in neither.
+   `response` is minutes from a lead that did not come by phone to the first message sent to that person
+   (the median; `waiting` have none yet). `overdue` is as of now.
+5. The weekly brief is off until set. It is sent once at the chosen business day and time as a `briefing`
+   event (so it shows in the app's events and is pushed as "Your brief is ready." when push is on), with
+   last week's figures and counts of what waits; no names, no customer's words. Weeks missed while the
+   computer was off send one brief, not one each.
+
+## field (2026-12-13, lane field, D-168; written at integration 2026-12-14)
+
+The owner's job notes, and a replay key on the safe actions the phone may queue while the computer
+can't be reached. Server: `src/owner/phone_api/routes_field.ts`, `src/services/owner/job_notes.ts`,
+`src/services/owner/phone_idempotency.ts`; migration 0029 (`owner_job_notes`,
+`owner_agent_phone_idempotency`). Phone: `mobile/src/api/field.ts`, `mobile/src/offline/`.
+
+```ts
+type JobNote = { id: string; job_id: string; text: string; source: "typed" | "voice"; at: string };
+type JobNoteAdded = { note_id: string; job_id: string; at: string };   // ids and the time, never the words
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /jobs/:id/notes` | | `{ notes: JobNote[] }` (newest first, at most 200) |
+| `POST /jobs/:id/notes` | `{ "text": string, "source"?: "typed" \| "voice" }` (`typed` by default) | `201 JobNoteAdded`; `400 bad_request`, `404 not_found` (no such job), `422 bad_words` (a card number, a control character, or not 1 to 2000 characters after trimming) |
+
+The header `Idempotency-Key: <16 to 64 of A-Z a-z 0-9 - _>` is accepted on these six safe actions only:
+`POST /jobs/:id/notes`, `POST /jobs/:id/photos`, `POST /tasks/:id/close`, `POST /stock/intake`,
+`POST /inbox/:contact_id/draft` (the draft still waits in Approve) and `POST /alerts/:id/ack`.
+
+Rules:
+
+1. The first request with a key claims it for this phone. A 2xx answer is kept for seven days and given
+   back to a later request with the same key, route, parameters and body, with the header
+   `idempotent-replay: true`; nothing is done again. A multipart body is compared without its random
+   boundary.
+2. A 4xx or 5xx answer is not kept: nothing was done, so the key is free and a retry is judged afresh.
+3. The same key with anything else different: `422 key_reused`. While the first request is still running:
+   `409 in_progress` with `retry-after: 5`. A claim whose request never finished (the computer stopped in
+   the middle, over two minutes ago): `409 unsure`, and the action is not done again; the owner looks.
+4. A key on any other route: `400 not_replayable` ("Do it while connected"). Money, approvals and
+   anything behind Face ID are never queued. A malformed key: `400 bad_request`.
+5. The kept answer leaves out word fields (`body`, `text`, `caption`, `words`, `owner_words`), so the
+   replay record holds ids and fixed words only; a replayed answer is the first one without them.
+6. A voice note is heard by `POST /voice/hear` first and sent here only after the owner read and
+   confirmed the words (`source: "voice"`). Notes are never shown to a customer and are erased with the
+   job's contact.
+7. On the phone: the read cache keeps the last answers for Today, Inbox and threads, Jobs and each job
+   with its notes, Contacts, Tasks and Alerts (and photos already seen), sealed with AES-256-GCM under a
+   key in the Keychain / Keystore, shown only while the computer can't be reached, always with "Offline,
+   last updated ...", and cleared on unpair. The queue sends in order and stops at the first refusal for
+   the owner to retry or remove it.
+8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
+   `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
+   removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).

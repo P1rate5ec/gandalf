@@ -23,6 +23,7 @@ import {
 	photosOfJob,
 	readPhoto as readJobPhoto,
 } from "../../services/office/photos.js";
+import { settleAnswers } from "../../services/office/quote_answers.js";
 import { type PhoneContext, send } from "./app.js";
 import { formOf, sendPhoto } from "./routes_v2_stock.js";
 import {
@@ -102,6 +103,11 @@ export function registerV2Office(
 	ctx: PhoneContext,
 ): void {
 	const { services } = ctx;
+	/** Settles customers' answers first, then reads (D-166). */
+	const settled = async <T>(read: () => Promise<T>) => {
+		await settleAnswers(services);
+		return read();
+	};
 
 	// --- job photos: upload from the phone (cleaned first), bytes of one photo ------------------
 	app.post<{ Params: { id: string } }>(
@@ -163,7 +169,8 @@ export function registerV2Office(
 	);
 
 	app.get("/estimates", async () => ({
-		estimates: (await listEstimates(services)).map((e) => ({
+		// D-166: customers' answers on estimate links are applied before the list is read.
+		estimates: (await settled(() => listEstimates(services))).map((e) => ({
 			id: e.id,
 			number: e.number,
 			version: e.version,
@@ -177,7 +184,7 @@ export function registerV2Office(
 		})),
 	}));
 	app.get<{ Params: { id: string } }>("/estimates/:id", async (req, reply) => {
-		const e = await getEstimate(services, req.params.id);
+		const e = await settled(() => getEstimate(services, req.params.id));
 		if (e === undefined)
 			return send(reply, 404, "not_found", "There is no such estimate.");
 		return {
@@ -187,6 +194,7 @@ export function registerV2Office(
 			state: e.state,
 			title: clean(e.title),
 			notes: cleanOrNull(e.notes),
+			terms: cleanOrNull(e.terms),
 			contact_id: e.contact_id,
 			contact: cleanOrNull(e.contact_name),
 			job_id: e.job_id,

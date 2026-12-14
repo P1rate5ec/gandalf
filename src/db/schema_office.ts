@@ -126,6 +126,8 @@ export const estimates = pgTable(
 		version: integer("version").notNull().default(1),
 		title: text("title").notNull(),
 		notes: text("notes"),
+		/** The terms the customer agrees to (migration 0027, D-166); null for none. */
+		terms: text("terms"),
 		...totals(),
 		/** The outbox row that carries it, when it goes by message. */
 		messageId: uuid("message_id").references(() => outboundMessages.id),
@@ -169,6 +171,7 @@ export const estimateVersions = pgTable(
 		version: integer("version").notNull(),
 		title: text("title").notNull(),
 		notes: text("notes"),
+		terms: text("terms"),
 		...totals(),
 		createdAt: createdAt(),
 	},

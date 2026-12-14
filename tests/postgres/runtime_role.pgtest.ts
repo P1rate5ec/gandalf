@@ -227,8 +227,8 @@ test("the server refuses the runtime role every write on every owner-only table"
 
 // Review M1 (2026-12-13): no pairing-code or device-token digest is readable by the public role.
 test("the server refuses the runtime role any read of the phone tables", async () => {
-	// Two phone tables (0019) and three push tables (0024, D-158).
-	expect(NO_ACCESS_TABLES.length).toBe(5);
+	// Two phone tables (0019), three push tables (0024, D-158) and the replay keys (0029, D-168).
+	expect(NO_ACCESS_TABLES.length).toBe(6);
 	for (const read of [
 		"SELECT code_sha256 FROM owner_agent_phone_pairing_codes",
 		"SELECT token_sha256 FROM owner_agent_phone_devices",
@@ -254,7 +254,7 @@ test("the server refuses the runtime role any read of the phone tables", async (
 // Review F-2 (2026-12-13, D-161): the owner's drafts, invoices, routines and style are not the
 // public role's to read; booking's calendar tables are.
 test("the server refuses the runtime role any read of the owner's records, not of booking's calendar", async () => {
-	expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+	expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(11); // seven, three of D-167, the job notes (D-168)
 	for (const table of PUBLIC_NO_ACCESS_TABLES)
 		expect(
 			await sqlState(runtime, `SELECT count(*) FROM "${table}"`),

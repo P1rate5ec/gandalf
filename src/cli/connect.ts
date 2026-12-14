@@ -14,7 +14,11 @@ import {
 	type ConnectionName,
 	isConnectionName,
 } from "../domain/connections/index.js";
-import { ALL_USES, connect } from "../services/connections/connect.js";
+import {
+	ALL_USES,
+	allLocations,
+	connect,
+} from "../services/connections/connect.js";
 import { disconnectConnection } from "../services/connections/disconnect.js";
 import type { ConnectionsKit } from "../services/connections/kit.js";
 import {
@@ -50,12 +54,13 @@ import { runCli } from "./run_cli.js";
 
 export const USAGE = `usage:
   pnpm connect status
-  pnpm connect gmail | calendar | quickbooks [--uses a,b] [--production]
+  pnpm connect gmail | calendar | quickbooks | google_business [--uses a,b] [--production]
   pnpm connect google                       (Gmail, then Google Calendar)
   pnpm connect on | off <name>
   pnpm connect uses <name> <use,use>        (narrow or widen within what was granted; "none" turns it off)
   pnpm connect label <gmail label name>     (the one label whose mail is read; default: a label named "Gandalf"; none means nothing is read)
   pnpm connect calendars [<id,id>] [--visits <id>]   (list, or pick busy-time calendars and the visits calendar)
+  pnpm connect locations [<accounts/../locations/..>]   (Google reviews: list your businesses, or pick the one whose reviews are read)
   pnpm connect sync [<name>]
   pnpm connect disconnect <name>            (revokes at the provider and deletes what was read)
 `;
@@ -172,6 +177,7 @@ async function connectOne(
 				"the provider gave no lasting sign-in. Nothing was connected",
 			nothing_granted:
 				"none of the permissions asked for were granted. Nothing was connected",
+			busy: "another Gandalf program was using the Google sign-in (a disconnect or a refresh). Nothing was saved; run this again in a minute",
 		};
 		ctx.stderr(`connect: ${words[done.code] ?? "nothing was connected"}.\n`);
 		return 1;
@@ -337,6 +343,44 @@ export async function runConnect(
 		ctx.stdout("Google Calendar: saved.\n");
 		return 0;
 	}
+	if (command === "locations") {
+		if (args.length > 1) return usage(ctx);
+		const list = await withToken(
+			ctx.deps,
+			ctx.kit,
+			"google_business",
+			(token) => allLocations(ctx.kit, token),
+		);
+		if (!list.ok) {
+			ctx.stderr(`connect: ${problemWords(list.code)}\n`);
+			return 1;
+		}
+		const row = await connectionRow(ctx.deps.db, "google_business");
+		if (args.length === 0) {
+			if (list.value.length === 0)
+				ctx.stdout(
+					"This Google account manages no business profile. Connect with the account that does.\n",
+				);
+			for (const l of list.value)
+				ctx.stdout(
+					`${l.name}  ${l.title}${row?.settings.business_location === l.name ? " [picked]" : ""}\n`,
+				);
+			return 0;
+		}
+		const found = list.value.find((l) => l.name === args[0]);
+		if (found === undefined) {
+			ctx.stderr(
+				`connect: there is no business "${args[0]}". See: pnpm connect locations\n`,
+			);
+			return 1;
+		}
+		await setSettings(ctx.deps, "google_business", {
+			business_location: found.name,
+			business_location_name: found.title,
+		});
+		ctx.stdout(`Google reviews: the reviews of "${found.title}" are read.\n`);
+		return 0;
+	}
 	if (command === "sync") {
 		const names = args.length === 0 ? [...CONNECTIONS] : [nameArg(args[0])];
 		if (names.some((n) => n === undefined)) return usage(ctx);
@@ -350,6 +394,10 @@ export async function runConnect(
 		const name = nameArg(args[0]);
 		if (name === undefined || args.length !== 1) return usage(ctx);
 		const done = await disconnectConnection(ctx.deps, ctx.kit, name);
+		if (!done.ok && done.code === "busy") {
+			ctx.stderr(`connect: ${done.message}\n`);
+			return 1;
+		}
 		if (!done.ok) {
 			ctx.stderr("connect: it is not connected.\n");
 			return 1;

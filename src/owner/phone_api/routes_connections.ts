@@ -55,6 +55,7 @@ function shape(v: ConnectionView) {
 			calendars: v.settings.calendars.length,
 			write_calendar: cleanOrNull(v.settings.write_calendar),
 			environment: v.settings.environment,
+			business: cleanOrNull(v.settings.business),
 		},
 		connected_at: isoOrNull(v.connected_at),
 		last_sync_at: isoOrNull(v.last_sync_at),
@@ -193,6 +194,11 @@ export function registerConnections(
 			const name = named(reply, req.params.name);
 			if (name === undefined) return reply;
 			const done = await disconnectConnection(services, ctx.connections, name);
+			// V-3 (D-168): another program holds the sign-in; nothing changed. 409 with retry words.
+			if (!done.ok && done.code === "busy") {
+				reply.header("retry-after", "60");
+				return send(reply, 409, "busy", done.message);
+			}
 			if (!done.ok)
 				return done.code === "not_connected"
 					? send(

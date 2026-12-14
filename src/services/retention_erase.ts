@@ -7,6 +7,7 @@ import {
 	contacts,
 	jobSites,
 	leads,
+	liveCallRequests,
 	outboundMessages,
 	pendingActions,
 	productRequests,
@@ -170,6 +171,13 @@ export async function eraseLocked(
 					.set({ text: DELETED, metrics: null })
 					.where(turnCondition)
 					.returning({ id: callTurns.id });
+	// The owner's lines into those calls (D-165) go with their transcript.
+	const ownerLines = inCalls(liveCallRequests.callId);
+	if (ownerLines !== undefined)
+		await tx
+			.update(liveCallRequests)
+			.set({ text: DELETED })
+			.where(and(ownerLines, eq(liveCallRequests.kind, "say")));
 	const callCond = inCalls(calls.id);
 	if (callCond !== undefined) {
 		await tx

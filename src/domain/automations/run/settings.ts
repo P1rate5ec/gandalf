@@ -53,6 +53,11 @@ export const SETTING_SCHEMAS = {
 	owner_alert_addresses: z.array(e164).min(1).max(3),
 	owner_alert_interval_minutes: minutes,
 	missed_call_wait_minutes: minutes,
+	/**
+	 * D-165: whether a missed-call text-back waits for the owner's yes to each one (the default,
+	 * also when unset or unreadable) or goes by itself within the switch, quiet hours and STOP.
+	 */
+	missed_call_text_back_sending: z.enum(["owner_approves_each", "automatic"]),
 	booking_link: httpsUrl,
 	reminder_offsets_minutes: z.partialRecord(
 		z.enum(APPOINTMENT_TYPES),

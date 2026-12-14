@@ -122,6 +122,18 @@ Its first line says `push alerts on|off, voice off|voicebox|elevenlabs`. A wrong
 the setting's name (never its value). Run `pnpm db:migrate` first (migration 0024), then re-run
 `pnpm db:grant-runtime` for both roles so the new push tables are closed to them.
 
+## 5b. Setup: website import and practice calls (D-164)
+
+More > Setup shows what is left to do. **Import from website** is off until you start the phone API
+(or `pnpm admin`) with `ONBOARD_WEBSITE=on`; it then reads a few pages of the owner's own public site
+(https only, public addresses only, robots.txt kept) and lists each fact with its page and words. Each
+Accept writes that exact value into the file `OWNER_BUSINESS_CONFIG` names (the desktop page uses
+`ADMIN_BUSINESS_CONFIG`); if that is the client's own `config/business/business.yaml`, Accept is refused
+and only `pnpm onboard --website <address> --client-file` writes it. `ONBOARD_MODEL_READ=on` (also needs
+the owner's model) lets a model point at words too; off by default. **Practice call** needs nothing
+turned on: it is a scripted simulation on this computer. Run `pnpm db:migrate` first (migration 0025).
+The receptionist uses accepted facts after its next restart; a practice call hears them at once.
+
 ## 6. If something is wrong
 
 | Sign | Cause and fix |
@@ -140,3 +152,5 @@ the setting's name (never its value). Run `pnpm db:migrate` first (migration 002
 | Test alert `push_failed` | The push service refused: check the access token and the APNs or FCM key in `eas credentials`. |
 | Hold-to-talk says voice is off | `PHONE_VOICE` is not set for the phone API. |
 | Android: "could not hear that recording" | `PHONE_VOICE=voicebox` reads WAV only; use ElevenLabs for Android, or an iPhone. |
+| Import from website: "not set up on your computer" | Start the phone API with `ONBOARD_WEBSITE=on`. |
+| Accept says the client's own file | `OWNER_BUSINESS_CONFIG` is unset or names `config/business/business.yaml`. Name a working copy, or run `pnpm onboard --website <address> --client-file` yourself. |

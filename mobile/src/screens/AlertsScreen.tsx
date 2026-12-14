@@ -6,15 +6,17 @@ import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatWhen, plainWord } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
-import { useSession } from "../session/SessionContext";
 import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
+import { OfflineNote, QueueBar } from "../offline/ui";
+import { QUEUED_WORDS, useField } from "../offline/FieldContext";
+import { stillKept } from "../offline/offlineApi";
 
 export default function AlertsScreen() {
 	const t = useTheme();
 	const tz = useBusinessTz();
 	const router = useRouter();
-	const { api } = useSession();
+	const field = useField();
 	const r = useResource((x) => x.alerts());
 	const [busy, setBusy] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
@@ -23,10 +25,11 @@ export default function AlertsScreen() {
 		setBusy(a.id);
 		setNotice(null);
 		try {
-			const res = await api.ackAlert(a.id);
+			const out = await field.run({ kind: "alert_ack", alert_id: a.id });
 			const at = new Date().toISOString();
-			r.setData((prev) => (prev ? { alerts: prev.alerts.map((x) => (x.id === a.id ? { ...x, acknowledged_at: x.acknowledged_at ?? at } : x)) } : prev));
-			setNotice({ text: res.first ? "Marked as seen." : "It was already marked as seen.", tone: "good" });
+			r.setData((prev) => (prev ? stillKept(prev, { alerts: prev.alerts.map((x) => (x.id === a.id ? { ...x, acknowledged_at: x.acknowledged_at ?? at } : x)) }) : prev));
+			const first = out.sent ? (out.result as { first?: boolean }).first !== false : true;
+			setNotice({ text: !out.sent ? `${QUEUED_WORDS} Marked as seen here.` : first ? "Marked as seen." : "It was already marked as seen.", tone: "good" });
 		} catch (e) {
 			setNotice({ text: refusalWords(e), tone: "danger" });
 		} finally {
@@ -37,6 +40,8 @@ export default function AlertsScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title="Alerts" back subtitle="Urgent calls and other things Gandalf flagged for you" />
+			<OfflineNote data={r.data} />
+			<QueueBar />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="alerts-notice" /> : null}
 			<Loaded r={r}>
 				{(d) => (
@@ -44,7 +49,7 @@ export default function AlertsScreen() {
 						data={[...d.alerts].sort((a, b) => Number(a.acknowledged_at !== null) - Number(b.acknowledged_at !== null))}
 						keyExtractor={(a) => a.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
-						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 						ListEmptyComponent={<EmptyView title="No alerts" />}
 						renderItem={({ item: a }) => {
 							const seen = a.acknowledged_at !== null;

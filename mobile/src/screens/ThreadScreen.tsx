@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { isApiError } from "../api/client";
 import type { Approval, ThreadItem } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
@@ -15,6 +16,7 @@ import { Button, Card, ConfirmSheet, ErrorView, Field, Icon, LoadingView, Notice
 import { ComposeSheet } from "./parts/ComposeSheet";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CHANNEL_ICON } from "./InboxScreen";
+import { OfflineNote } from "../offline/ui";
 
 const STATE_TONE = { draft: "plain", awaiting_approval: "accent", sent: "good", simulated: "sim", failed: "danger" } as const;
 
@@ -46,7 +48,7 @@ export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove
 					styles.bubble,
 					out
 						? { backgroundColor: pending ? t.card : t.bubbleOut, borderColor: pending ? t.accent : t.bubbleOut, borderStyle: pending ? "dashed" : "solid" }
-						: { backgroundColor: t.bubbleIn, borderColor: t.border },
+						: { backgroundColor: t.bubbleIn, borderColor: t.separator },
 				]}
 			>
 				<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -80,6 +82,22 @@ export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove
 	);
 }
 
+type DraftAct = "edit" | "approve" | "decline";
+
+/**
+ * One message with its draft actions. Memoised with stable callbacks (D-172): typing a reply renders
+ * the reply box, not every message of a long conversation.
+ */
+const ThreadBubble = memo(function ThreadBubble({ item, approval, busy, onApprove, onAct }: { item: ThreadItem; approval: Approval | undefined; busy: boolean; onApprove: () => void; onAct: (act: DraftAct, item: ThreadItem, approval: Approval) => void }) {
+	return (
+		<Bubble
+			item={item}
+			onApprove={onApprove}
+			draft={approval ? { approval, busy, onEdit: () => onAct("edit", item, approval), onRelease: () => onAct("approve", item, approval), onDrop: () => onAct("decline", item, approval) } : undefined}
+		/>
+	);
+});
+
 const mono = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
 export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
@@ -100,7 +118,16 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 	const [asking, setAsking] = useState<{ item: ThreadItem; approval: Approval; answer: "approve" | "decline" } | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
+	const [reply, setReply] = useState("");
+	const [replying, setReplying] = useState(false);
 	const approvalOf = (item: ThreadItem) => r.data?.waiting.find((a) => a.id === `message:${item.id}`);
+	const openApprove = useCallback(() => router.push("/approve" as never), [router]);
+	const act = useCallback((what: DraftAct, item: ThreadItem, approval: Approval) => {
+		if (what === "edit") {
+			setWords(item.text);
+			setEditing({ item, approval });
+		} else setAsking({ item, approval, answer: what });
+	}, []);
 
 	const answer = async (item: ThreadItem, a: Approval, ans: "approve" | "decline") => {
 		setBusy(item.id);
@@ -142,6 +169,25 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 			void r.refresh();
 		}
 	};
+	/** A text reply to their last text: a draft that waits for the owner's yes, like any message. */
+	const sendReply = async () => {
+		const body = reply.trim();
+		if (!body) return;
+		setReplying(true);
+		setNotice(null);
+		try {
+			await api.replyInThread(id, body);
+			setReply("");
+			setNotice({ text: "Reply drafted. Send it from here or from Approve; nothing goes out until you do.", tone: "good" });
+			void r.refresh();
+			void live.refreshApprovals();
+		} catch (e) {
+			setNotice({ text: isApiError(e) && e.kind === "server" && e.message && e.status !== 404 ? e.message : refusalWords(e), tone: "danger" });
+		} finally {
+			setReplying(false);
+		}
+	};
+	const theyTexted = !!r.data?.items.some((it) => it.direction === "in" && it.channel === "sms");
 	const title = r.data ? displayName(r.data.contact.name, r.data.contact.phone) : "Conversation";
 	const phone = r.data?.contact.phone ?? null;
 	const tel = phone ? telUrl(phone) : null;
@@ -164,6 +210,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 					) : null
 				}
 			/>
+			<OfflineNote data={r.data} />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="thread-notice" /> : null}
 			{r.loading ? (
 				<LoadingView />
@@ -172,7 +219,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 			) : (
 				<ScrollView
 					contentContainerStyle={{ paddingBottom: space.xxl }}
-					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card style={{ padding: 0, gap: 0 }}>
@@ -215,32 +262,24 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 						{r.data.items.length === 0 ? (
 							<Txt muted>Nothing here yet.</Txt>
 						) : (
-							r.data.items.map((it) => {
-								const a = it.state === "awaiting_approval" ? approvalOf(it) : undefined;
-								return (
-									<Bubble
-										key={it.id}
-										item={it}
-										onApprove={() => router.push("/approve" as never)}
-										draft={
-											a
-												? {
-														approval: a,
-														busy: busy === it.id,
-														onEdit: () => {
-															setWords(it.text);
-															setEditing({ item: it, approval: a });
-														},
-														onRelease: () => setAsking({ item: it, approval: a, answer: "approve" }),
-														onDrop: () => setAsking({ item: it, approval: a, answer: "decline" }),
-													}
-												: undefined
-										}
-									/>
-								);
-							})
+							r.data.items.map((it) => (
+								<ThreadBubble
+									key={it.id}
+									item={it}
+									approval={it.state === "awaiting_approval" ? approvalOf(it) : undefined}
+									busy={busy === it.id}
+									onApprove={openApprove}
+									onAct={act}
+								/>
+							))
 						)}
 					</View>
+					{theyTexted && r.data.contact.phone ? (
+						<View style={{ paddingHorizontal: space.l, paddingTop: space.l, gap: space.s }} testID="thread-reply">
+							<Field label="Reply by text" value={reply} onChangeText={setReply} multiline maxLength={1000} testID="thread-reply-words" />
+							<Button label="Draft the reply" icon="chatbubble-outline" onPress={() => void sendReply()} disabled={!reply.trim()} busy={replying} testID="thread-reply-send" />
+						</View>
+					) : null}
 					<View style={{ padding: space.l }}>
 						<Button label="Write a message" kind="secondary" icon="create-outline" onPress={() => setComposing(true)} testID="thread-compose" />
 					</View>
@@ -293,7 +332,7 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 const styles = StyleSheet.create({
 	small: { flex: 1, minHeight: 44, paddingHorizontal: space.s },
 	payload: { borderRadius: radius.s, borderWidth: StyleSheet.hairlineWidth, padding: space.m },
-	bubble: { maxWidth: "88%", borderRadius: radius.m, padding: space.m, borderWidth: 1.5, gap: 4 },
+	bubble: { maxWidth: "88%", borderRadius: radius.l, padding: space.m, paddingHorizontal: space.l, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
 	note: { flexDirection: "row", gap: space.s, padding: space.m, borderRadius: radius.s, alignItems: "flex-start" },
 	callBtn: { width: TAP, height: TAP, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
 });

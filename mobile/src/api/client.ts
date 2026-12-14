@@ -57,9 +57,28 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type {
+	BuilderLine,
+	NewQuote,
+	PriceBookItem,
+	Priced,
+	QuoteAnswer,
+	QuoteDraft,
+	QuoteForEdit,
+	QuoteMade,
+	QuotePreview,
+	QuoteRevision,
+	QuoteSubjects,
+	QuoteTemplate,
+	QuoteTemplateDetail,
+} from "./quotes";
+import type { Report, ReportPeriod, Review, ReviewsView, WeeklyBrief } from "./reviews";
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
+import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
+import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
 
@@ -162,8 +181,8 @@ export class GandalfClient implements GandalfApi {
 		this.timeoutMs = opts.timeoutMs ?? 15_000;
 	}
 
-	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-		const res = await this.send(method, path, body, "application/json", timeoutMs);
+	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number, replay?: Replay): Promise<T> {
+		const res = await this.send(method, path, body, "application/json", timeoutMs, replay);
 		const parsed = await readJson(res);
 		if (!res.ok) throw this.refusal(res, parsed);
 		if (parsed === null || typeof parsed !== "object") {
@@ -178,9 +197,14 @@ export class GandalfClient implements GandalfApi {
 	 * follows a 30x before this code sees it, so an answer whose final address is on another origin
 	 * is refused as well (re-review R2); whether the platform sent the token there is FL-169.
 	 */
-	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number): Promise<Response> {
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number, replay?: Replay): Promise<Response> {
 		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
 		const headers: Record<string, string> = { Accept: accept };
+		// Lane field (D-168): a safe action's replay key, so sending it again never does it twice.
+		if (replay?.key !== undefined) {
+			if (!REPLAY_KEY.test(replay.key)) throw new ApiError("local", "bad_key", "The phone made a bad replay key. Nothing was sent.", null);
+			headers["Idempotency-Key"] = replay.key;
+		}
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
 		// A form sets its own multipart boundary.
 		if (body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -331,8 +355,8 @@ export class GandalfClient implements GandalfApi {
 	tasks() {
 		return this.request<{ tasks: Task[] }>("GET", "/tasks");
 	}
-	closeTask(id: string, seen: SeenTask) {
-		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } });
+	closeTask(id: string, seen: SeenTask, opts?: Replay) {
+		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } }, undefined, opts);
 	}
 	unanswered() {
 		return this.request<{ questions: UnansweredQuestion[] }>("GET", "/unanswered");
@@ -340,11 +364,11 @@ export class GandalfClient implements GandalfApi {
 	alerts() {
 		return this.request<{ alerts: OwnerAlert[] }>("GET", "/alerts");
 	}
-	ackAlert(id: string) {
-		return this.request<{ acknowledged: true; first: boolean }>("POST", `/alerts/${enc(id)}/ack`);
+	ackAlert(id: string, opts?: Replay) {
+		return this.request<{ acknowledged: true; first: boolean }>("POST", `/alerts/${enc(id)}/ack`, undefined, undefined, opts);
 	}
-	draftMessage(contactId: string, channel: WrittenChannel, body: string) {
-		return this.request<DraftResult>("POST", `/inbox/${enc(contactId)}/draft`, { channel, body });
+	draftMessage(contactId: string, channel: WrittenChannel, body: string, opts?: Replay) {
+		return this.request<DraftResult>("POST", `/inbox/${enc(contactId)}/draft`, { channel, body }, undefined, opts);
 	}
 	changeMessage(messageId: string, shownSha256: string, body: string) {
 		return this.request<ChangeResult>("POST", `/messages/${enc(messageId)}/change`, { shown_sha256: shownSha256, body });
@@ -408,10 +432,10 @@ export class GandalfClient implements GandalfApi {
 	stockItem(id: string) {
 		return this.request<StockDetail>("GET", `/stock/${enc(id)}`);
 	}
-	async stockIntake(photo: PhotoUpload, words: string) {
+	async stockIntake(photo: PhotoUpload, words: string, opts?: Replay) {
 		const form = photoForm(photo);
 		form.append("words", words);
-		return this.request<{ item_id: string; photo_id: string; state: "proposed"; note: string }>("POST", "/stock/intake", form);
+		return this.request<{ item_id: string; photo_id: string; state: "proposed"; note: string }>("POST", "/stock/intake", form, undefined, opts);
 	}
 	async addStockPhoto(id: string, photo: PhotoUpload) {
 		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
@@ -435,12 +459,19 @@ export class GandalfClient implements GandalfApi {
 		if (!type) throw new ApiError("bad_answer", "not_a_photo", "The computer sent something that isn't a photo.", res.status);
 		return { uri: `data:${type};base64,${bytesToBase64(bytes)}`, type, bytes: bytes.length };
 	}
-	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string, opts?: Replay) {
 		const form = photoForm(photo);
 		form.append("stage", stage);
 		const words = caption.trim();
 		if (words) form.append("caption", words.slice(0, MAX_CAPTION));
-		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form);
+		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form, undefined, opts);
+	}
+	// --- field (D-168) ----------------------------------------------------------------------
+	jobNotes(jobId: string) {
+		return this.request<{ notes: JobNote[] }>("GET", `/jobs/${enc(jobId)}/notes`);
+	}
+	addJobNote(jobId: string, text: string, source: NoteSource, opts?: Replay) {
+		return this.request<JobNoteAdded>("POST", `/jobs/${enc(jobId)}/notes`, { text, source }, undefined, opts);
 	}
 	stockRequests(status?: StockRequestStatus) {
 		const q = status ? `?status=${enc(status)}` : "";
@@ -465,6 +496,28 @@ export class GandalfClient implements GandalfApi {
 	}
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
+	}
+	// onboard (D-164): reading a website and a practice call can take a while on the computer.
+	setup() {
+		return this.request<SetupView>("GET", "/onboard/setup");
+	}
+	websiteImport() {
+		return this.request<ImportView>("GET", "/onboard/import");
+	}
+	importWebsite(address: string) {
+		return this.request<ImportView>("POST", "/onboard/import", { address }, ONBOARD_TIMEOUT_MS);
+	}
+	acceptFact(fact: WebsiteFact) {
+		return this.request<{ fact: WebsiteFact | null; note: string }>("POST", `/onboard/facts/${enc(fact.proposal_id)}/accept`, { path: fact.path, value_json: fact.value_json });
+	}
+	rejectFact(id: string) {
+		return this.request<{ fact: WebsiteFact | null }>("POST", `/onboard/facts/${enc(id)}/reject`);
+	}
+	practiceQuestions() {
+		return this.request<PracticeList>("GET", "/onboard/practice");
+	}
+	practiceCall(name: string) {
+		return this.request<PracticeCall>("POST", "/onboard/practice", { name }, ONBOARD_TIMEOUT_MS * 2);
 	}
 	style() {
 		return this.request<StyleView>("GET", "/style");
@@ -514,6 +567,52 @@ export class GandalfClient implements GandalfApi {
 		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
 	}
 
+	// quotes (D-166): the estimate builder; every total is the computer's.
+	quotePriceBook(q: string) {
+		return this.request<{ currency: string; items: PriceBookItem[] }>("GET", `/quotes/price-book?q=${enc(q.slice(0, 60))}`);
+	}
+	quoteSubjects(contactId: string) {
+		return this.request<QuoteSubjects>("GET", `/quotes/subjects/${enc(contactId)}`);
+	}
+	priceQuote(lines: BuilderLine[]) {
+		return this.request<Priced>("POST", "/quotes/price", { lines });
+	}
+	createQuote(q: NewQuote) {
+		return this.request<QuoteMade>("POST", "/quotes", q);
+	}
+	reviseQuote(id: string, r: QuoteRevision) {
+		return this.request<QuoteMade>("POST", `/quotes/${enc(id)}/revise`, r);
+	}
+	quoteForEdit(id: string) {
+		return this.request<QuoteForEdit>("GET", `/quotes/${enc(id)}/edit`);
+	}
+	quotePreview(id: string) {
+		return this.request<QuotePreview>("GET", `/quotes/${enc(id)}/preview`);
+	}
+	quoteTemplates() {
+		return this.request<{ templates: QuoteTemplate[] }>("GET", "/quotes/templates");
+	}
+	quoteTemplate(id: string) {
+		return this.request<QuoteTemplateDetail>("GET", `/quotes/templates/${enc(id)}`);
+	}
+	saveQuoteTemplate(estimateId: string, name: string) {
+		return this.request<{ template_id: string }>("POST", "/quotes/templates", { estimate_id: estimateId, name });
+	}
+	archiveQuoteTemplate(id: string) {
+		return this.request<{ template_id: string }>("POST", `/quotes/templates/${enc(id)}/archive`);
+	}
+	draftQuote(words: string) {
+		// The drafting help can take a while; the computer stops it at 60 seconds.
+		return this.request<QuoteDraft>("POST", "/quotes/draft", { words }, 70_000);
+	}
+	quoteAnswers(which: { unseen: true } | { estimate_id: string }) {
+		const query = "unseen" in which ? "unseen=1" : `estimate_id=${enc(which.estimate_id)}`;
+		return this.request<{ answers: QuoteAnswer[] }>("GET", `/quotes/answers?${query}`);
+	}
+	markQuoteAnswersSeen(ids: string[]) {
+		return this.request<{ seen: number }>("POST", "/quotes/answers/seen", { ids });
+	}
+
 	// connections (D-157)
 	connections() {
 		return this.request<ConnectionsList>("GET", "/connections");
@@ -532,6 +631,30 @@ export class GandalfClient implements GandalfApi {
 	}
 	quickBooksInvoices() {
 		return this.request<{ invoices: QuickBooksInvoice[]; as_of: string | null }>("GET", "/connections/quickbooks/invoices");
+	}
+
+	// reviews (D-167)
+	reviews() {
+		return this.request<ReviewsView>("GET", "/reviews");
+	}
+	reviewSeen(id: string) {
+		return this.request<{ seen: true; already: boolean }>("POST", `/reviews/${enc(id)}/seen`, {});
+	}
+	writeReview(id: string) {
+		return this.request<{ review: Review }>("POST", `/reviews/${enc(id)}/write`, {});
+	}
+	replyReview(id: string, text: string, replacing: { approval_id: string; shown_sha256: string } | null) {
+		return this.request<{ review: Review }>("POST", `/reviews/${enc(id)}/reply`, { text, replacing });
+	}
+	reports(period: ReportPeriod, count?: number) {
+		const q = count === undefined ? "" : `&count=${String(count)}`;
+		return this.request<Report>("GET", `/reports?period=${enc(period)}${q}`);
+	}
+	weeklyBrief() {
+		return this.request<{ settings: WeeklyBrief; preview: string | null }>("GET", "/reports/weekly-brief");
+	}
+	setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
+		return this.request<{ settings: WeeklyBrief }>("POST", "/reports/weekly-brief", { enabled: s.enabled, weekday: s.weekday, at: s.at });
 	}
 
 	// --- pushvoice (D-158) ------------------------------------------------------------------
@@ -553,6 +676,39 @@ export class GandalfClient implements GandalfApi {
 	voiceStatus() {
 		return this.request<VoiceStatus>("GET", "/voice");
 	}
+
+	// --- livecalls (D-165) ------------------------------------------------------------------
+	live() {
+		return this.request<{ calls: LiveCallSummary[] }>("GET", "/live");
+	}
+	liveCall(id: string, after?: number) {
+		const q = after === undefined ? "" : `?after=${after}`;
+		return this.request<LiveCallView>("GET", `/live/${enc(id)}${q}`);
+	}
+	liveCallback(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/callback`);
+	}
+	liveSay(id: string, text: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/say`, { text });
+	}
+	liveTakeOver(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/take-over`);
+	}
+	liveHandBack(id: string) {
+		return this.request<LiveAsked>("POST", `/live/${enc(id)}/hand-back`);
+	}
+	textBack() {
+		return this.request<TextBackView>("GET", "/text-back");
+	}
+	setTextBack(change: { on?: boolean; sending?: TextBackSending }) {
+		return this.request<TextBackView>("POST", "/text-back", change);
+	}
+	saveTextBackWords(body: string) {
+		return this.request<TextBackView>("POST", "/text-back/words", { body });
+	}
+	replyInThread(contactId: string, body: string) {
+		return this.request<ReplyDrafted>("POST", `/inbox/${enc(contactId)}/reply`, { body });
+	}
 	/** Hearing can take the computer up to 30 seconds: this call waits 40. */
 	hear(clip: AudioUpload) {
 		const form = new FormData();
@@ -572,6 +728,8 @@ export class GandalfClient implements GandalfApi {
 
 /** How long the phone waits for the computer to hear a recording. */
 export const HEAR_TIMEOUT_MS = 40_000;
+/** Reading a website takes up to a minute on the computer (D-164). */
+export const ONBOARD_TIMEOUT_MS = 75_000;
 
 async function readJson(res: Response): Promise<unknown> {
 	const text = await res.text().catch(() => "");

@@ -32,6 +32,8 @@ const messageBody = z.strictObject({
 	in_reply_to: z.string().max(64).nullable(),
 });
 
+const updatesBody = z.strictObject({ token: z.string().max(200) });
+
 const answer = z.object({
 	turn_id: z.string().nullable(),
 	replies: z.array(z.string()),
@@ -78,6 +80,46 @@ export function registerChatRoutes(
 			token: ctx.visitors.formToken(visitor, FORM),
 			disclosure: config.disclosure.ai_disclosure_text,
 		};
+	});
+
+	// D-165: what someone from the team wrote into this visitor's chat since the last message.
+	app.post("/chat/updates", async (request, reply) => {
+		const body = updatesBody.safeParse(request.body);
+		const visitor = ctx.visitors.of(request);
+		if (
+			!body.success ||
+			visitor === undefined ||
+			ctx.visitors.checkForm(visitor, FORM, body.data.token) === "not_ours"
+		)
+			return reply.code(403).send({ code: "reopen" });
+		if (ctx.limiter.isOver("chat_update", request.ip))
+			return reply.code(429).send({ words: SLOW_DOWN });
+		ctx.limiter.count("chat_update", request.ip);
+		try {
+			const res = await fetchImpl(`${chat.brain_url}/v1/text/updates`, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					authorization: `Bearer ${chat.token}`,
+				},
+				body: JSON.stringify({
+					channel: "web_chat",
+					conversation_id: visitorId(visitor, "chat"),
+				}),
+				signal: AbortSignal.timeout(chat.timeout_ms ?? TIMEOUT_MS),
+				redirect: "error",
+			});
+			const parsed = answer.safeParse(await res.json());
+			if (res.status !== 200 || !parsed.success)
+				return reply.code(502).send({ words: DOWN });
+			return {
+				turn_id: parsed.data.turn_id,
+				replies: parsed.data.replies,
+				ended: parsed.data.ended,
+			};
+		} catch {
+			return reply.code(502).send({ words: DOWN });
+		}
 	});
 
 	app.post("/chat/messages", async (request, reply) => {

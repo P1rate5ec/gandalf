@@ -25,6 +25,13 @@ const textMessageBody = z.strictObject({
 });
 
 export const TEXT_MESSAGES_PATH = "/v1/text/messages";
+/** D-165: what the owner said into a web chat since the visitor's last message. */
+export const TEXT_UPDATES_PATH = "/v1/text/updates";
+
+const textUpdatesBody = z.strictObject({
+	channel: z.literal("web_chat"),
+	conversation_id: z.string().min(1).max(128),
+});
 
 export function registerTextRoutes(
 	app: FastifyInstance,
@@ -53,5 +60,11 @@ export function registerTextRoutes(
 			text: body.text,
 			in_reply_to: body.in_reply_to ?? null,
 		});
+	});
+	// D-165: a web chat's poll for the owner's word: {turn_id, replies, ended}; nothing is made.
+	app.post(TEXT_UPDATES_PATH, async (request) => {
+		const body = parseBody(textUpdatesBody, request.body);
+		deps.calls();
+		return conversations.updates(body.channel, body.conversation_id);
 	});
 }

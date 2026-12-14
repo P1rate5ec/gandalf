@@ -48,8 +48,8 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | SMS/text conversations with customers | Most | Two-way text inbox | Partial: text channel, no provider | **P0** (inbox) |
 | Spam filtering, spam not billed | Rosie, Upfirst, Smith.ai | Screen robocalls | Partial: not-an-inquiry handling | P1 |
 | Multilingual (English + Spanish, some French) | Most | Caller's language | Partial: other-language handling | P1 |
-| Train from website URL, live in minutes | Rosie, Upfirst, Marlie | Paste URL, agent learns | Gap (onboarding CLI exists) | **P0** onboarding pattern |
-| Test call from the app | Quo | Call your own agent to try it | Partial: practice/simulator | **P0** |
+| Train from website URL, live in minutes | Rosie, Upfirst, Marlie | Paste URL, agent learns | Built, tested in simulation (D-164, 2026-12-13): the owner gives his URL (phone, desktop Setup page, `pnpm onboard --website`); a few pages are read safely and each fact is shown with its page and words for him to accept or reject; nothing is learned without his yes. Off on a computer until `ONBOARD_WEBSITE=on` | **P0** onboarding pattern |
+| Test call from the app | Quo | Call your own agent to try it | Built, tested in simulation (D-164): More > Setup > Practice call runs a scripted practice conversation on the computer and shows it line by line, labelled practice. Not a phone call: no carrier is involved | **P0** |
 | Caller memory (knows repeat customers) | Allo, Avoca | Recognises returning callers | Have: caller id + contacts | P1 |
 | Service-area check, trip-fee quote | Marlie | Checks address, quotes fee | Partial: service area in config, pricing in domain | P1 |
 | Human answering-service backup | Smith.ai, Ruby, Abby | Live agent when AI can't | Gap (fallback is callback/voicemail) | P2 |
