@@ -11,6 +11,18 @@ import { LIST_TUNING } from "../ui/listPerf";
 import { PAIRING } from "./helpers";
 
 describe("shareEqual", () => {
+	it("never matches a number id to a string id, or an id to a contact_id of the same value", () => {
+		const prev = [{ id: 1, n: "a" }, { contact_id: "2", n: "b" }];
+		const next = [{ id: "1", n: "a" }, { id: "2", n: "b" }];
+		const out = shareEqual(prev, next);
+		expect(out).toEqual(next);
+		expect(out[0]).not.toBe(prev[0]);
+		expect(out[1]).not.toBe(prev[1]);
+		// The same id of the same kind still keeps its object.
+		const again = shareEqual(out, [{ id: "1", n: "a" }, { id: "2", n: "b" }]);
+		expect(again).toBe(out);
+	});
+
 	it("gives back the old value itself when nothing changed", () => {
 		const prev = { jobs: [{ id: "a", v: { minor: 1, currency: "CAD" } }, { id: "b", v: null }], n: 2 };
 		const next = JSON.parse(JSON.stringify(prev));

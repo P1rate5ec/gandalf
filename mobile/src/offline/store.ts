@@ -96,10 +96,16 @@ export class SealedStore {
 		await this.raw.remove(fileNameOf(name));
 	}
 
-	/** Every entry gone, and the key forgotten. */
+	/**
+	 * Every entry gone, and the key forgotten. The key is forgotten even when removing the files
+	 * fails (FL-334): whatever is left can then never be opened, and is dropped when read.
+	 */
 	async clear(): Promise<void> {
-		await this.raw.clear();
-		await this.cipher.forget();
+		try {
+			await this.raw.clear();
+		} finally {
+			await this.cipher.forget();
+		}
 	}
 }
 

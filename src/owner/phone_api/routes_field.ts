@@ -7,6 +7,7 @@ import {
 	claimKey,
 	finishKey,
 	IDEMPOTENCY_KEY,
+	type Written,
 } from "../../services/owner/phone_idempotency.js";
 import { type PhoneContext, PREFIX, send } from "./app.js";
 import { iso } from "./shapes.js";
@@ -45,9 +46,26 @@ declare module "fastify" {
 	interface FastifyRequest {
 		/** Set when this request claimed an Idempotency-Key (lane field). */
 		idempotency?:
-			| { readonly device_id: string; readonly key: string }
+			| {
+					readonly device_id: string;
+					readonly key: string;
+					/** What the route knows it did, when an error answer would hide it (FL-332). */
+					written?: Written;
+			  }
 			| undefined;
 	}
+}
+
+/**
+ * A route that answers an error says what it knows (FL-332): "nothing" frees the replay key even on
+ * a 5xx (refused before any write, e.g. no photo folder yet), "some" keeps it claimed even on a 4xx
+ * (a row was written before the refusal), so a retry is never done twice.
+ */
+export function noteWritten(
+	req: { idempotency?: { written?: Written } | undefined },
+	written: Written,
+): void {
+	if (req.idempotency !== undefined) req.idempotency.written = written;
 }
 
 /**
@@ -174,7 +192,9 @@ export function registerField(app: FastifyInstance, ctx: PhoneContext): void {
 		req.idempotency = undefined;
 		try {
 			await finishKey(services, {
-				...claimed,
+				device_id: claimed.device_id,
+				key: claimed.key,
+				...(claimed.written === undefined ? {} : { written: claimed.written }),
 				status: reply.statusCode,
 				body: replayRecord(payload),
 			});

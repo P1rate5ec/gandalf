@@ -1637,3 +1637,15 @@ still his to check.
   (5) Reduce Motion is asked at app start and followed; until the phone answers, and while it is on,
   nothing moves (FL-323). (6) Haptics: a light tap on send and on Approve (before Face ID), a selection tick
   on chips and opening the drawer, as before for the rest. Limits FL-320 to FL-324.
+
+- **D-173 Hardening pass after the fast-track merge (2026-12-15).** bobby approved hardening the items
+  deferred from PR 4. (1) A web chat's poll is not activity unless the owner's turn says or does something,
+  so an open tab can't hold an idle call forever. (2) A call that ends just before the owner's turn tells the
+  visitor the chat ended, not that the service is down. (3) An error answer frees the phone's replay key
+  only when nothing was written: a route can say "nothing" (job photo, no folder yet) or "some" (stock
+  intake after its item is written); otherwise a 4xx frees it and a 5xx keeps it, like a request that never
+  finished, so a retry is never done twice. The sealed offline store forgets its key even if removing its
+  files fails. A web chat whose call ended elsewhere is told so on its next poll. (4) An expired review
+  reply is judged expired before its hash is compared (withdrawing posts nothing). (5) Unpair resets the
+  phone's screen even if clearing the offline store fails. (6) Approve gives a selection tick, not an
+  impact buzz, before Face ID. Records: FL-330 to FL-336 closed in simulation; FL-337 and FL-338 open.

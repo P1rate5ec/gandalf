@@ -2315,3 +2315,37 @@ Independent review: `stages/07_review/output/2026-12-14-app-today-review.md`. Bo
 - **FL-335** Unused `deps.calls()` result in `src/http/brain/text_routes.ts`.
 - **FL-336** The erased estimate-answer address hash (64 zeros) is not documented as a reserved value.
 - **FL-337** The mobile code is outside the root biome config, so `pnpm lint` does not format or lint `mobile/` (see FL-322).
+
+### 2026-12-15 hardening pass (D-173): FL-330 to FL-336 closed in simulation
+
+Each closed item has a test that fails on the old code and passes now (session log
+`docs/sessions/2026-12-15-harden.md`).
+
+- **FL-330** closed in simulation: a call ending between the check and the owner's turn answers the web
+  visitor `ended: true`. Proof: `tests/integration/livecalls/chat_takeover.test.ts` "FL-330".
+- **FL-331** closed in simulation: an owner-request poll that says nothing is not activity; a poll that
+  carries the owner's words still is. Proof: the two "FL-331" tests in the same file.
+- **FL-332** closed in simulation: an error answer frees the replay key only when nothing was written. A
+  route says what it knows: the job photo's "no folder yet" 503 frees it (so Retry works once the folder is
+  set up), and stock intake, which writes the proposed item before the photo, keeps it even on a 4xx (so a
+  retry never proposes a second item). Otherwise a 4xx frees it and a 5xx keeps it (`in_progress`, then
+  `unsure`). Proof: `tests/integration/phone_api/field.test.ts` "FL-332" and "finishKey". Contract updated.
+- **FL-333** closed in simulation: expiry is judged before the hash, so an expired reply answers `expired`.
+  Withdrawing posts nothing. Proof: `tests/integration/reviews/reviews.test.ts` "FL-333".
+- **FL-334** closed in simulation: the sealed store forgets its key even when removing its files fails, so
+  nothing left can be opened (it is dropped when read) and the next pairing never sees the old queue or
+  reads. Proof: `mobile/src/__tests__/field.test.tsx` "FL-334" (fails on the old code). Unpair also resets
+  the screen if the clear throws (`align.test.tsx` "FL-334"); if removing the stored pairing fails, nothing
+  changes and the error reaches Settings.
+- **FL-335** closed: the `deps.calls()` line is the 503 guard used by the message route too; it now says so.
+- **FL-336** closed: the all-zeros hash is documented as the reserved erased value (`retention_office.ts`).
+- Palette/perf review items: the drawer's interpolations are memoised; Approve gives a selection tick
+  instead of an impact buzz before Face ID; `shareEqual` keys ids by field and type (proof:
+  `mobile/src/__tests__/perf.test.tsx`).
+- After the idle sweep or the office ends a web chat's call, the visitor's next poll answers `ended: true`
+  once (review D2; proof in `chat_takeover.test.ts` "only polls").
+- **FL-338** open: a chat the owner has taken over, where neither side writes for 15 minutes, is ended by the
+  idle sweep (the lead is kept and the visitor is told). Counting a takeover as activity needs the hold
+  state inside the brain's session list; not done yet.
+- **FL-337 stays open**: adding `mobile/` to the root biome config reformats 88 files and raises about 20
+  lint errors (non-null assertions, raw text, hook factories in tests). That is a separate clean-up PR.

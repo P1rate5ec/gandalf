@@ -1,7 +1,8 @@
 // The 2026-12-13 alignment with the computer's fixes (contract v1 as built 17-19, v2 updates) and
 // the review's app findings (m2, m5, n4, n5).
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
 import { createHash } from "node:crypto";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { ApiError } from "../api/client";
 import { MockGandalf } from "../api/mock";
@@ -9,6 +10,7 @@ import type { Approval } from "../api/types";
 import { decide, holdsCard } from "../lib/approve";
 import { groupsFor, servedVersions, speaksCore } from "../lib/moreMenu";
 import { REFUSAL_WORDS } from "../lib/refusals";
+import { memoryKit } from "../offline/kit";
 import ApproveScreen from "../screens/ApproveScreen";
 import { stopWords } from "../screens/AskScreen";
 import MoreScreen from "../screens/MoreScreen";
@@ -157,6 +159,24 @@ describe("Settings > Unpair revokes on the computer first (review n4)", () => {
 		await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("unpaired"));
 		expect(screen.getByTestId("note")).toHaveTextContent(UNPAIR_NOT_TOLD);
 		expect(UNPAIR_NOT_TOLD).toMatch(/pnpm phone:unpair/);
+	});
+
+	it("FL-334: still shows unpaired when clearing the offline store fails", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const kit = memoryKit();
+		kit.clear = jest.fn().mockRejectedValue(new Error("disk said no"));
+		await renderScreen(
+			<>
+				<Status />
+				<SettingsScreen />
+			</>,
+			api,
+			kit,
+		);
+		await fireEvent.press(await screen.findByTestId("unpair"));
+		await fireEvent.press(await screen.findByTestId("confirm-sheet-yes"));
+		await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("unpaired"));
+		expect(kit.clear).toHaveBeenCalled();
 	});
 
 	it("an already revoked token (401 unpaired) needs no note", async () => {

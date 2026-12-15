@@ -320,16 +320,18 @@ export async function decideReply(
 	const r = row.reply;
 	if (r.state !== "waiting" || r.decidedAt !== null)
 		return { outcome: "already_answered" };
-	if (
-		r.commentSha256 !== input.shown_sha256 ||
-		sha256(r.comment) !== r.commentSha256
-	)
-		return { outcome: "changed" };
+	// FL-333: expiry is judged first. A reply that expired while the owner looked is "expired", not
+	// "changed"; withdrawing it posts nothing, so it needs no matching hash.
 	if (r.expiresAt <= deps.clock.now()) {
 		if (await claim(deps, r.id))
 			await settle(deps, r.id, "withdrawn", "It waited too long.");
 		return { outcome: "expired" };
 	}
+	if (
+		r.commentSha256 !== input.shown_sha256 ||
+		sha256(r.comment) !== r.commentSha256
+	)
+		return { outcome: "changed" };
 	if (input.answer === "decline") {
 		if (!(await claim(deps, r.id))) return { outcome: "already_answered" };
 		await settle(deps, r.id, "declined", "You said no. Nothing was posted.");

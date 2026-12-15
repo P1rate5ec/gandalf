@@ -200,18 +200,20 @@ describe("haptics", () => {
 		expect(Haptics.selectionAsync).toHaveBeenCalled();
 	});
 
-	it("a light tap on Approve, before Face ID is asked", async () => {
+	it("a selection tick on Approve, before Face ID is asked; no impact buzz until the answer", async () => {
 		const confirm = jest.fn(async () => {
-			expect(Haptics.impactAsync).toHaveBeenCalledWith("light");
+			expect(Haptics.selectionAsync).toHaveBeenCalled();
+			expect(Haptics.impactAsync).not.toHaveBeenCalled();
 			return { ok: true as const };
 		});
 		await prime();
 		await renderScreen(<HomeScreen pollMs={60_000} confirm={confirm} />, new MockGandalf({ delayMs: 0 }));
 		await fireEvent.press(await screen.findByTestId(`review-${DEPOSIT}`));
 		Haptics.impactAsync.mockClear();
+		Haptics.selectionAsync.mockClear();
 		await fireEvent.press(screen.getByTestId(`approve-${DEPOSIT}`));
 		await waitFor(() => expect(confirm).toHaveBeenCalled());
-		expect(Haptics.impactAsync).toHaveBeenCalledWith("light");
+		expect(Haptics.selectionAsync).toHaveBeenCalled();
 		// And the result is felt too.
 		await waitFor(() => expect(Haptics.notificationAsync).toHaveBeenCalledWith("success"));
 	});

@@ -14,8 +14,11 @@ import type { ServiceDeps } from "../deps.js";
  * - A claim whose request never finished (the computer stopped in the middle) is past the running
  *   age: the computer cannot tell whether it was done, so it says so (`unsure`) and does not do it
  *   again. The owner looks and decides.
- * - A 4xx or 5xx answer is not kept: nothing was done, so the claim is dropped and a retry is judged
- *   afresh.
+ * - A 4xx answer is not kept: the request was refused before anything was done, so the claim is
+ *   dropped and a retry is judged afresh.
+ * - A 5xx answer may have come after part of the work was written (FL-332), so the claim stays
+ *   "running", exactly like a request that never finished: a retry is told to wait, then `unsure`,
+ *   and is never done a second time.
  * - Keys older than seven days are deleted as new ones are claimed.
  */
 
@@ -79,7 +82,14 @@ export async function claimKey(
 		: { kind: "unsure" };
 }
 
-/** Keeps a 2xx answer for replays; any other answer drops the claim (nothing was done). */
+/** What a route knows it wrote before an error answer (FL-332). */
+export type Written = "nothing" | "some";
+
+/**
+ * Keeps a 2xx answer for replays. Otherwise: a route that said "nothing" was written frees the key;
+ * one that said "some" leaves it running (unsure); when the route said neither, a 4xx frees it and a
+ * 5xx leaves it running.
+ */
 export async function finishKey(
 	deps: ServiceDeps,
 	input: {
@@ -87,6 +97,7 @@ export async function finishKey(
 		readonly key: string;
 		readonly status: number;
 		readonly body: string;
+		readonly written?: Written;
 	},
 ): Promise<void> {
 	const where = and(
@@ -94,7 +105,10 @@ export async function finishKey(
 		eq(ownerAgentPhoneIdempotency.state, "running"),
 	);
 	if (input.status < 200 || input.status > 299) {
-		await deps.db.delete(ownerAgentPhoneIdempotency).where(where);
+		const free =
+			input.written === "nothing" ||
+			(input.written === undefined && input.status < 500);
+		if (free) await deps.db.delete(ownerAgentPhoneIdempotency).where(where);
 		return;
 	}
 	await deps.db

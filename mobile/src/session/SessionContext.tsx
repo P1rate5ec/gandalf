@@ -3,12 +3,12 @@ import { GandalfClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { MockGandalf } from "../api/mock";
 import { withManyRows } from "../api/mockBulk";
 import { behindSwitch } from "../api/mockNetwork";
-import { memoryKit, type OfflineKit } from "../offline/kit";
-import { platformKit } from "../offline/native";
-import { withOffline } from "../offline/offlineApi";
 import type { GandalfApi, Me } from "../api/types";
 import { servedVersions } from "../lib/moreMenu";
 import { forgetPhotos } from "../lib/photoCache";
+import { memoryKit, type OfflineKit } from "../offline/kit";
+import { platformKit } from "../offline/native";
+import { withOffline } from "../offline/offlineApi";
 import { clearPairing, loadPairing, type StoredPairing, savePairing } from "./storage";
 
 export const MOCK_MODE = process.env.EXPO_PUBLIC_GANDALF_MOCK === "1";
@@ -84,10 +84,16 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	const kit = kitRef.current;
 
 	const unpair = useCallback(async () => {
+		// If the stored pairing can't be removed, nothing changes and the caller hears why.
 		await clearPairing();
 		forgetPhotos();
-		// Lane field (D-168): the read cache, the queue and their key go with the pairing.
-		await kit.clear();
+		try {
+			// Lane field (D-168): the read cache, the queue and their key go with the pairing.
+			await kit.clear();
+		} catch {
+			// FL-334: the pairing is already gone, so a failed clear must not leave the screen
+			// half-paired. Whatever the clear left stays sealed at rest (docs/limitations.md FL-334).
+		}
 		setPairing(null);
 		setMe(null);
 		setVersions(null);
@@ -165,8 +171,7 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 	const pair = useCallback(
 		async (url: string, code: string, deviceName: string) => {
 			const baseUrl = normalizeBaseUrl(url);
-			const client: GandalfApi =
-				injected ?? (mock && mockApi.current ? mockApi.current : new GandalfClient({ baseUrl, token: null }));
+			const client: GandalfApi = injected ?? (mock && mockApi.current ? mockApi.current : new GandalfClient({ baseUrl, token: null }));
 			const res = await client.pair(code, deviceName.slice(0, DEVICE_NAME_MAX));
 			const p: StoredPairing = { baseUrl, token: res.token, deviceId: res.device_id };
 			if (!mock) await savePairing(p);

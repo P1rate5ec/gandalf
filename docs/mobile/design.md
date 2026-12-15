@@ -72,8 +72,8 @@ better in `mobile/src/__tests__/a11y.test.tsx`, and graphics (chart bars, the sw
 - Radii: 12 (fields, code blocks), 18 (cards, grouped lists), 26 (sheets, composer), pill (buttons,
   chips, badges).
 - Tap targets 44 pt at least, 52 pt for main buttons (gloves, one hand).
-- Haptics (`mobile/src/lib/haptics.ts`): a light tap on send, on Approve (before Face ID) and on the mic
-  starting; a selection tick on suggestion chips, choice chips, drawer items and opening the drawer;
+- Haptics (`mobile/src/lib/haptics.ts`): a light tap on send and on the mic starting; a selection tick on
+  Approve (before Face ID; D-173, so nothing feels "done" before the computer answers), on suggestion chips, choice chips, drawer items and opening the drawer;
   success or warning after an approval or a finished answer. Never on the web preview; never able to
   throw into a screen.
 

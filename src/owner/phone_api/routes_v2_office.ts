@@ -25,6 +25,7 @@ import {
 } from "../../services/office/photos.js";
 import { settleAnswers } from "../../services/office/quote_answers.js";
 import { type PhoneContext, send } from "./app.js";
+import { noteWritten } from "./routes_field.js";
 import { formOf, sendPhoto } from "./routes_v2_stock.js";
 import {
 	clean,
@@ -121,13 +122,15 @@ export function registerV2Office(
 					"bad_request",
 					"Send one photo, and if you like a stage and a caption.",
 				);
-			if (ctx.job_photos === undefined)
+			if (ctx.job_photos === undefined) {
+				noteWritten(req, "nothing"); // FL-332: Retry works once the folder is set up
 				return send(
 					reply,
 					503,
 					"photos_off",
 					"There is no job photo folder on the computer.",
 				);
+			}
 			if (form.photo === undefined)
 				return send(
 					reply,

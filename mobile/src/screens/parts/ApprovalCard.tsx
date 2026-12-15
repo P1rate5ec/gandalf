@@ -72,7 +72,8 @@ export function ApprovalBody({ a, busy, onAnswer }: { a: Approval; busy: boolean
 					kind="primary"
 					icon={a.needs_face_id ? "scan" : "checkmark"}
 					onPress={() => {
-						haptic("tap");
+						// A selection tick, not a "done" buzz: the outcome buzz waits for the computer's answer.
+						haptic("select");
 						onAnswer("approve");
 					}}
 					busy={busy}

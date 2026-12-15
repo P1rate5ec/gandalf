@@ -360,6 +360,22 @@ describe("replying, only with the owner's yes to the exact words", () => {
 		expect(w.business.replies).toEqual([]);
 	});
 
+	test("FL-333: a reply that expired while the owner looked is 'expired', even with the list's stale hash", async () => {
+		const reply = await oneWaiting();
+		deps.clock.set(new Date(START.getTime() + 15 * 86_400_000));
+		// The phone's route passes zeros when the reply is no longer in the waiting list.
+		expect(
+			(
+				await decideReply(deps, w.kit, {
+					id: reply.id,
+					answer: "approve",
+					shown_sha256: "0".repeat(64),
+				})
+			).outcome,
+		).toBe("expired");
+		expect(w.business.replies).toEqual([]);
+	});
+
 	test("the owner closes a low-rating alert himself", async () => {
 		const reply = await oneWaiting();
 		expect(await closeReviewAlert(deps, reply.review_id)).toBe("closed");
