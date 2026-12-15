@@ -121,12 +121,30 @@ export class TextConversations {
 		if (conversation === undefined) return Promise.resolve(nothing);
 		const run = conversation.tail.then(async () => {
 			const session = conversation.session;
-			if (session === undefined || !this.isLive(conversation)) return nothing;
+			if (session === undefined) return nothing;
+			if (!this.isLive(conversation)) {
+				// Review D2: the call ended without this chat hearing (the idle sweep, the office):
+				// the visitor's tab is told once, then the next message starts afresh.
+				conversation.session = undefined;
+				return { turn_id: null, replies: [], ended: true };
+			}
 			const calls = this.deps.calls();
-			const events = calls.ownerTurn(session.call_id);
-			if (events === undefined) return nothing;
 			const actions: CallAction[] = [];
-			const replies = await this.collect(session, events, actions);
+			let replies: string[];
+			try {
+				// FL-330: the call can end between the isLive check and the turn (or during it); the
+				// visitor is told the chat ended, not that the service is down.
+				const events = calls.ownerTurn(session.call_id);
+				if (events === undefined) return nothing;
+				replies = await this.collect(session, events, actions);
+			} catch (e) {
+				if (e instanceof BrainHttpError && e.status === 404) {
+					if (conversation.session === session)
+						conversation.session = undefined;
+					return { turn_id: null, replies: [], ended: true };
+				}
+				throw e;
+			}
 			const ended = actions.some(
 				(a) => a.kind === "hangup" || a.kind === "voicemail",
 			);

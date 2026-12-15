@@ -1,11 +1,17 @@
 import type { AddressInfo } from "node:net";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { ManualClock } from "../../../src/adapters/clock/manual.js";
 import {
 	ScriptedLlmClient,
 	type ScriptedStep,
 	say,
 } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
+import { BrainHttpError } from "../../../src/http/brain/errors.js";
+import {
+	DEFAULT_IDLE_SESSION_MS,
+	LiveCalls,
+} from "../../../src/http/brain/live_calls.js";
 import { liveRequestsOf } from "../../../src/services/live_requests.js";
 import {
 	askCallback,
@@ -81,7 +87,7 @@ async function setUp(steps: ScriptedStep[]) {
 			in_reply_to: null,
 		});
 	const updates = () => post("/chat/updates", { token });
-	return { services, write, updates, post };
+	return { services, write, updates, post, brain };
 }
 
 describe("taking a web chat over", () => {
@@ -163,5 +169,51 @@ describe("taking a web chat over", () => {
 		expect(
 			(await post("/chat/updates", { token: "not-the-token" })).status,
 		).toBe(403);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	test("FL-330: a chat whose call ends just before the owner's turn is told it ended, not that we're down", async () => {
+		const { write, updates } = await setUp([words("Hello.")]);
+		await write("Hi");
+		vi.spyOn(LiveCalls.prototype, "ownerTurn").mockImplementationOnce(() => {
+			throw new BrainHttpError(404, "call_not_found");
+		});
+		const polled = await updates();
+		expect(polled.status).toBe(200);
+		expect(polled.body).toMatchObject({ replies: [], ended: true });
+	});
+
+	test("FL-331: an open chat tab that only polls does not keep an idle call alive", async () => {
+		const { services, write, updates, brain } = await setUp([words("Hello.")]);
+		await write("Hi");
+		expect(brain.brain.activeCalls()).toBe(1);
+		const clock = services.clock as ManualClock;
+		for (let i = 0; i < 4; i++) {
+			clock.advance(DEFAULT_IDLE_SESSION_MS / 4 + 1);
+			expect((await updates()).status).toBe(200);
+		}
+		await brain.brain.sweepIdle();
+		// The office feed has its own window; the brain's own session count is what the sweep ends.
+		expect(brain.brain.activeCalls()).toBe(0);
+		// Review D2: the open tab is told the chat ended, once.
+		expect((await updates()).body).toMatchObject({ ended: true });
+		expect((await updates()).body).toMatchObject({ ended: false });
+	});
+
+	test("FL-331: a poll that carries the owner's words still counts as activity", async () => {
+		const { services, write, updates, brain } = await setUp([words("Hello.")]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		const clock = services.clock as ManualClock;
+		await askHold(services, id, "take_over", "owner_phone");
+		clock.advance(DEFAULT_IDLE_SESSION_MS - 1000);
+		expect((await updates()).body.replies).toHaveLength(1);
+		clock.advance(2000);
+		await brain.brain.sweepIdle();
+		expect(brain.brain.activeCalls()).toBe(1);
 	});
 });

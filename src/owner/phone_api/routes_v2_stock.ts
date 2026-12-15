@@ -15,6 +15,7 @@ import {
 } from "../../services/resale/requests.js";
 import { stockRecord } from "../../services/resale/stock.js";
 import { MAX_PHOTO_BYTES, type PhoneContext, send } from "./app.js";
+import { noteWritten } from "./routes_field.js";
 import {
 	clean,
 	cleanOrNull,
@@ -246,6 +247,8 @@ export function registerV2Stock(app: FastifyInstance, ctx: PhoneContext): void {
 			return send(reply, 422, "bad_words", "A card number is never kept.");
 		const made = await proposeItem(services, { owner_words: words });
 		if (!made.ok) return resale(reply, made, () => undefined);
+		// FL-332 / review D1: the item exists now; a later refusal must not let a retry propose another.
+		noteWritten(req, "some");
 		const photo = await addPhoto(services, {
 			item_id: made.value.item_id,
 			bytes: form.photo.bytes,

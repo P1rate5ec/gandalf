@@ -19,6 +19,8 @@ import {
 	tasks,
 } from "../../../src/db/schema.js";
 import {
+	claimKey,
+	finishKey,
 	KEEP_MS,
 	RUNNING_MS,
 } from "../../../src/services/owner/phone_idempotency.js";
@@ -91,16 +93,17 @@ async function keyedForm(
 	key: string,
 	photo: Uint8Array,
 	fields: Record<string, string> = {},
+	on: Harness = h,
 ) {
 	const form = new FormData();
 	for (const [name, value] of Object.entries(fields)) form.append(name, value);
 	form.append("photo", new Blob([new Uint8Array(photo)]), "photo");
 	const req = new Request("http://x/", { method: "POST", body: form });
-	const res = await h.app.inject({
+	const res = await on.app.inject({
 		method: "POST",
 		url: `/m/v1${path}`,
 		headers: {
-			authorization: `Bearer ${h.token}`,
+			authorization: `Bearer ${on.token}`,
 			"idempotency-key": key,
 			"content-type": req.headers.get("content-type") ?? "",
 		},
@@ -418,6 +421,140 @@ describe("Idempotency-Key", () => {
 		});
 		expect(unsure).toMatchObject({ status: 409, body: { error: "unsure" } });
 		expect(await rows(ownerJobNotes)).toBe(0);
+	});
+
+	test("FL-332: a 5xx keeps the claim (part may be written), so a retry is never done twice; a 4xx drops it", async () => {
+		const at = {
+			device_id: "",
+			route: "POST /m/v1/jobs/:id/notes",
+			request_sha256: "a".repeat(64),
+		};
+		await keyed(`/jobs/${JOB}/notes`, KEY_B, { text: "seed a device" });
+		const [seeded] = await h.deps.db.select().from(ownerAgentPhoneIdempotency);
+		if (seeded === undefined) throw new Error("no row");
+		at.device_id = seeded.deviceId;
+		expect(await claimKey(h.deps, { ...at, key: KEY_A })).toEqual({
+			kind: "claimed",
+		});
+		await finishKey(h.deps, {
+			device_id: at.device_id,
+			key: KEY_A,
+			status: 500,
+			body: "{}",
+		});
+		expect(await claimKey(h.deps, { ...at, key: KEY_A })).toEqual({
+			kind: "in_progress",
+		});
+		h.deps.clock.set(new Date(h.deps.clock.now().getTime() + RUNNING_MS + 1));
+		expect(await claimKey(h.deps, { ...at, key: KEY_A })).toEqual({
+			kind: "unsure",
+		});
+
+		const refused = { ...at, key: "refused-key-0123456789" };
+		expect(await claimKey(h.deps, refused)).toEqual({ kind: "claimed" });
+		await finishKey(h.deps, {
+			device_id: at.device_id,
+			key: refused.key,
+			status: 422,
+			body: "{}",
+		});
+		expect(await claimKey(h.deps, refused)).toEqual({ kind: "claimed" });
+	});
+
+	test("FL-332 / review B1: a job photo refused before any write (no folder yet) frees its key, so Retry works", async () => {
+		const off = await harness({ photos: new FsPhotoStore(folder) });
+		try {
+			await seed(off.deps);
+			const first = await keyedForm(
+				`/jobs/${JOB}/photos`,
+				KEY_A,
+				JPEG,
+				{},
+				off,
+			);
+			expect(first.status).toBe(503);
+			expect(first.body).toMatchObject({ error: "photos_off" });
+			expect(
+				await off.deps.db.select().from(ownerAgentPhoneIdempotency),
+			).toHaveLength(0);
+			// The same key again is judged afresh (here: still no folder), never "in_progress" or "unsure".
+			const again = await keyedForm(
+				`/jobs/${JOB}/photos`,
+				KEY_A,
+				JPEG,
+				{},
+				off,
+			);
+			expect(again.status).toBe(503);
+		} finally {
+			await off.close();
+		}
+	});
+
+	test("FL-332 / review D1: a stock intake refused after its item was written keeps the key, so a retry never proposes a second item", async () => {
+		// No stock photo folder: the item is proposed, then the photo is refused.
+		const off = await harness({ job_photos: new FolderPhotoStore(jobFolder) });
+		try {
+			await seed(off.deps);
+			const itemCount = async () =>
+				(await off.deps.db.select({ n: count() }).from(stockItems))[0]?.n ?? 0;
+			const before = await itemCount();
+			const first = await keyedForm(
+				"/stock/intake",
+				KEY_A,
+				JPEG,
+				{ words: "Oak door" },
+				off,
+			);
+			expect(first.status).toBeGreaterThanOrEqual(400);
+			expect(await itemCount()).toBe(before + 1);
+			const again = await keyedForm(
+				"/stock/intake",
+				KEY_A,
+				JPEG,
+				{ words: "Oak door" },
+				off,
+			);
+			expect(again.status).toBe(409);
+			expect(await itemCount()).toBe(before + 1);
+		} finally {
+			await off.close();
+		}
+	});
+
+	test("finishKey: 'nothing' frees even a 5xx; 'some' keeps even a 4xx", async () => {
+		await keyed(`/jobs/${JOB}/notes`, KEY_B, { text: "seed a device" });
+		const [seeded] = await h.deps.db.select().from(ownerAgentPhoneIdempotency);
+		if (seeded === undefined) throw new Error("no row");
+		const at = {
+			device_id: seeded.deviceId,
+			route: "POST /m/v1/jobs/:id/notes",
+			request_sha256: "b".repeat(64),
+		};
+		const k1 = "finish-key-nothing-000001";
+		await claimKey(h.deps, { ...at, key: k1 });
+		await finishKey(h.deps, {
+			device_id: at.device_id,
+			key: k1,
+			status: 503,
+			body: "{}",
+			written: "nothing",
+		});
+		expect(await claimKey(h.deps, { ...at, key: k1 })).toEqual({
+			kind: "claimed",
+		});
+		const k2 = "finish-key-some-00000002";
+		await claimKey(h.deps, { ...at, key: k2 });
+		await finishKey(h.deps, {
+			device_id: at.device_id,
+			key: k2,
+			status: 422,
+			body: "{}",
+			written: "some",
+		});
+		expect(await claimKey(h.deps, { ...at, key: k2 })).toEqual({
+			kind: "in_progress",
+		});
 	});
 
 	test("keys are forgotten after seven days", async () => {

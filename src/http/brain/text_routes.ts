@@ -64,7 +64,7 @@ export function registerTextRoutes(
 	// D-165: a web chat's poll for the owner's word: {turn_id, replies, ended}; nothing is made.
 	app.post(TEXT_UPDATES_PATH, async (request) => {
 		const body = parseBody(textUpdatesBody, request.body);
-		deps.calls();
+		deps.calls(); // 503 before anything is read when no model is configured (as for messages)
 		return conversations.updates(body.channel, body.conversation_id);
 	});
 }

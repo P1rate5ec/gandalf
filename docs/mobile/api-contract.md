@@ -967,7 +967,7 @@ Rules:
    back to a later request with the same key, route, parameters and body, with the header
    `idempotent-replay: true`; nothing is done again. A multipart body is compared without its random
    boundary.
-2. A 4xx or 5xx answer is not kept: nothing was done, so the key is free and a retry is judged afresh.
+2. An error answer is not kept. The key is freed only when nothing was written: a 4xx frees it, except from `POST /stock/intake` after its item was written; a 5xx keeps it claimed (a retry gets `in_progress`, then `unsure`, never a second run), except the job photo's `503 photos_off`, which is refused before any write and frees it (FL-332).
 3. The same key with anything else different: `422 key_reused`. While the first request is still running:
    `409 in_progress` with `retry-after: 5`. A claim whose request never finished (the computer stopped in
    the middle, over two minutes ago): `409 unsure`, and the action is not done again; the owner looks.

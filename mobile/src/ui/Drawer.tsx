@@ -90,8 +90,8 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 		}
 	}, [visible, shown, x, panelWidth, reduceMotion]);
 	// The spring may overshoot past 0; never show a gap at the left edge.
-	const panelX = x.interpolate({ inputRange: [-panelWidth, 0, 40], outputRange: [-panelWidth, 0, 0], extrapolate: "clamp" });
-	const scrimOpacity = x.interpolate({ inputRange: [-panelWidth, 0], outputRange: [0, 1], extrapolate: "clamp" });
+	const panelX = useMemo(() => x.interpolate({ inputRange: [-panelWidth, 0, 40], outputRange: [-panelWidth, 0, 0], extrapolate: "clamp" }), [x, panelWidth]);
+	const scrimOpacity = useMemo(() => x.interpolate({ inputRange: [-panelWidth, 0], outputRange: [0, 1], extrapolate: "clamp" }), [x, panelWidth]);
 
 	const pan = useRef(
 		PanResponder.create({

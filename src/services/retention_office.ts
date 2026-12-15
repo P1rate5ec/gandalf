@@ -37,7 +37,11 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
  * are the business's books. Reads the schema only; retention*.ts alone import this.
  */
 
-/** A hash of nothing in particular, for an erased address hash (the column must stay 64 hex). */
+/**
+ * FL-336: the reserved "erased" value for a 64-hex hash column (the column must stay 64 hex). No
+ * real SHA-256 is all zeros, so it never matches a live comparison: an erased row's hash can't be
+ * mistaken for anything shown or sent. Don't use it for any other meaning.
+ */
 const ERASED_HASH = "0".repeat(64);
 
 const OPEN_ESTIMATES = [

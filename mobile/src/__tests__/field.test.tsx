@@ -73,6 +73,21 @@ describe("the sealed store", () => {
 	});
 });
 
+describe("FL-334: a clear that fails still forgets the key", () => {
+	it("leaves nothing that can be opened, so the next pairing never sees the old queue or reads", async () => {
+		const { raw, store } = sealed();
+		await store.putJson("queue:1", { kind: "job_note", text: "old pairing's note" });
+		await store.putJson("read:today", { brief: "old pairing's brief" });
+		const clearFiles = jest.spyOn(raw, "clear").mockRejectedValueOnce(new Error("disk said no"));
+		await expect(store.clear()).rejects.toThrow("disk said no");
+		expect(clearFiles).toHaveBeenCalled();
+		expect(raw.files.size).toBeGreaterThan(0);
+		expect(await store.getJson("queue:1")).toBeNull();
+		expect(await store.getJson("read:today")).toBeNull();
+		expect(raw.files.size).toBe(0);
+	});
+});
+
 describe("the read cache behind the app's calls", () => {
 	it("keeps the field's reads; offline it answers them from the cache with the time they were kept", async () => {
 		const net: NetworkSwitch = { offline: false };

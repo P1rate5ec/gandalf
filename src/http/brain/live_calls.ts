@@ -222,12 +222,12 @@ export class LiveCalls {
 	}
 
 	/** A live session that can take work, or a 404 for anything else (unknown, ended, ending). */
-	private liveOrNotFound(id: string): Live {
+	private liveOrNotFound(id: string, opts: { touch?: boolean } = {}): Live {
 		const live = this.byId.get(id);
 		if (live === undefined || live.ending !== undefined) {
 			throw new BrainHttpError(404, "call_not_found");
 		}
-		live.lastActivityMs = this.nowMs();
+		if (opts.touch !== false) live.lastActivityMs = this.nowMs();
 		return live;
 	}
 
@@ -246,8 +246,12 @@ export class LiveCalls {
 			signal: AbortSignal,
 		) => AsyncIterable<OutputEvent>,
 		afterEnd?: (live: Live) => Promise<never> | undefined,
+		opts: { quiet?: boolean } = {},
 	): AsyncGenerator<OutputEvent> {
-		const live = this.liveOrNotFound(id);
+		// A quiet turn (an owner-request poll) counts as activity only if it says or does something
+		// (a bare turn_end is not).
+		const quiet = opts.quiet === true;
+		const live = this.liveOrNotFound(id, { touch: !quiet });
 		const claimed = live.lock.acquireTurn();
 		const nowMs = (): number => this.nowMs();
 		const gone = new AbortController();
@@ -258,6 +262,7 @@ export class LiveCalls {
 				gone.abort();
 			},
 		};
+		let said = false;
 		async function* events(): AsyncGenerator<OutputEvent> {
 			const release = await claimed;
 			if (release === undefined)
@@ -271,12 +276,13 @@ export class LiveCalls {
 				live.running = running;
 				for await (const event of run(live.session, gone.signal)) {
 					if (event.type === "say") running.turn_id = event.turn_id;
+					if (event.type !== "turn_end") said = true;
 					yield event;
 				}
 			} finally {
 				if (live.running === running) live.running = undefined;
 				release();
-				live.lastActivityMs = nowMs();
+				if (!quiet || said) live.lastActivityMs = nowMs();
 			}
 		}
 		return turnStream(events(), running.cut);
@@ -354,12 +360,19 @@ export class LiveCalls {
 	 * or ended call is a 404.
 	 */
 	ownerTurn(id: string): AsyncGenerator<OutputEvent> | undefined {
-		const live = this.liveOrNotFound(id);
+		// FL-331: a poll is not activity. Only a turn that says something keeps the call alive, so
+		// a chat tab left open does not hold an idle session forever.
+		const live = this.liveOrNotFound(id, { touch: false });
 		if (live.lock.busy || live.session.ownerTurn === undefined)
 			return undefined;
-		return this.turn(id, async function* (session, signal) {
-			if (session.ownerTurn !== undefined) yield* session.ownerTurn(signal);
-		});
+		return this.turn(
+			id,
+			async function* (session, signal) {
+				if (session.ownerTurn !== undefined) yield* session.ownerTurn(signal);
+			},
+			undefined,
+			{ quiet: true },
+		);
 	}
 
 	/** A /spoken report: it waits behind the running turn and earlier reports of the call. */
