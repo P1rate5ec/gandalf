@@ -2349,3 +2349,19 @@ Each closed item has a test that fails on the old code and passes now (session l
   state inside the brain's session list; not done yet.
 - **FL-337 stays open**: adding `mobile/` to the root biome config reformats 88 files and raises about 20
   lint errors (non-null assertions, raw text, hook factories in tests). That is a separate clean-up PR.
+
+## 2026-12-17: m-1 and REG-GREEN ported from lane/k1-int (branch fix/approvals-card-masking), tested in simulation only
+
+Implemented and tested in simulation (PGlite) only; not run on PostgreSQL, not in staging. Proofs:
+`tests/unit/delivery/card_address.test.ts`, `tests/integration/phone_api/approvals_cards.test.ts`,
+`tests/integration/http/admin_approvals_cards.test.ts`, `tests/integration/delivery/cli_cards.test.ts`,
+`tests/unit/automations/registry_status.test.ts` (each run alone with `npx vitest run <file>`; the full `pnpm check`
+gate was not run on this branch). FL numbers below may collide with other open branches; renumber at merge.
+
+- **FL-339** open: the delivery worker does not look for a card number once more before it sends (the lane's
+  `card_check.ts`, ruling (e)). A message approved before this branch, or approved by code that does not go
+  through `approveOutboundMessage`, `approveShownFollowUp` or the campaign run's yes, is not re-checked.
+- **FL-340** open: a waiting message that may hold a card number offers no change-words box (the lane's
+  `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
+- **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
+  whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
