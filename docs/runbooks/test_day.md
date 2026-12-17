@@ -14,7 +14,9 @@ and the lane logs in `docs/sessions/2026-11-24-*.md`.
    Security, Accessibility, allow the helper that `pnpm testdrive` builds (`var/bin/mac_computer`). Until
    you do, the assistant uses its own Chrome window. `OWNER_AGENT_COMPUTER=` (empty) keeps it on the
    browser. The file `var/owner_computer_off` stops all Mac control while it exists.
-4. The test PostgreSQL under `var/pg17` (the command starts it).
+4. The test PostgreSQL under `var/pg17` (the command starts it). On a new computer, `scripts/setup/setup.sh`
+   (Windows: `setup.ps1`) makes it once; see `docs/runbooks/setup.md`. `pnpm testdrive --check` tests the
+   setup without a key.
 5. Run `pnpm testdrive` in that same terminal. It asks for the Anthropic key, hidden; paste it. It is held
    in memory and given to the brain and the owner assistant only. Use `--fresh` to reset the test
    database, `--no-voice` to type instead of talk, `--no-open` to not open Chrome.

@@ -77,6 +77,14 @@ rebuilt" and "2026-11-18: wave 2 closed". Nothing here is fit for a real caller 
 
 ## Bootstrap
 
+**New computer, to try the test drive:** run `scripts/setup/setup.sh` (macOS, Linux) or
+`scripts\setup\setup.ps1` (Windows), or double-click `scripts/setup/Gandalf Setup.command` /
+`Gandalf Setup.cmd`. It installs Node 26 and pnpm into `var/` if needed, the packages, and the throwaway
+PostgreSQL under `var/pg17`, then prints the two steps that are yours (`pnpm admin:set-login`,
+`pnpm testdrive`). Details, a Mac disk image and what has been run where: `docs/runbooks/setup.md`.
+
+For development only:
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm db:setup        # create or migrate the local database (var/pglite)

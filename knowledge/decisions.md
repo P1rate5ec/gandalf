@@ -1649,3 +1649,13 @@ still his to check.
   reply is judged expired before its hash is compared (withdrawing posts nothing). (5) Unpair resets the
   phone's screen even if clearing the offline store fails. (6) Approve gives a selection tick, not an
   impact buzz, before Face ID. Records: FL-330 to FL-336 closed in simulation; FL-337 and FL-338 open.
+
+- **D-174 The test drive finds PostgreSQL and is set up by one script per platform (2026-12-16).** Bobby asked
+  for a one-click setup for Mac, Linux and Windows. (1) `findPgBin` replaces the fixed Homebrew folder:
+  `GANDALF_PG_BIN` (used as given or refused by name), `pg_config`, PATH, Homebrew (`postgresql@17` first),
+  the distribution folders, Program Files on Windows; an existing `var/pg17` takes its own major version,
+  a new one needs 15 or later. (2) `pnpm testdrive --check` makes the database ready and reports the parts
+  without a key. (3) `scripts/setup/` installs Node 26 and pnpm only into `var/` (checksum-verified
+  download, after asking), never a system package without asking, never a login or a key; the cluster is
+  the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
+  (`docs/runbooks/setup.md`).
