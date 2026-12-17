@@ -7,7 +7,7 @@ import {
 	kindClass,
 	roleClass,
 } from "../../../src/http/admin/classes.js";
-import { stack } from "../../../src/http/admin/components.js";
+import { col, stack, table } from "../../../src/http/admin/components.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 
 /*
@@ -92,5 +92,23 @@ describe("the shipped stylesheet (UR-9)", () => {
 	test("carries no comments", () => {
 		expect(STYLESHEET).not.toContain("/*");
 		expect(STYLESHEET).not.toContain("*/");
+	});
+});
+
+describe("a column with no visible heading (e2e walk, axe empty-table-header)", () => {
+	test("its header still names it for screen readers, hidden from sight", () => {
+		const out = table(
+			"Payments recorded",
+			[col("Amount", "num"), col("", "label")],
+			[{ cells: ["$10.00", "Take it back"] }],
+		).value;
+		const headers = [...out.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(
+			(m) => m[1] ?? "",
+		);
+		expect(headers).toHaveLength(2);
+		for (const inner of headers)
+			expect(inner.replace(/<[^>]+>/g, "").trim()).not.toBe("");
+		expect(headers[1]).toBe('<span class="th-hidden">Actions</span>');
+		expect(STYLESHEET).toMatch(/\.th-hidden\s*\{[^}]*clip-path: inset\(50%\)/);
 	});
 });
