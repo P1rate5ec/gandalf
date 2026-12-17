@@ -2,8 +2,9 @@ import {
 	CANNOT_APPROVE,
 	cardlessPair,
 	holdsCardNumber,
+	mayBeCardAddress,
 	mayHoldCard,
-	shownAddress,
+	NOT_SHOWN,
 	withoutCardNumbers,
 } from "../../domain/delivery/card_address.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
@@ -139,7 +140,7 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 		title: label(item.template),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(shownAddress(item.to))],
+			["To", addressShown(item)],
 			...person(shown.name, item.contact_id),
 			...(item.document === null
 				? []
@@ -167,7 +168,7 @@ function followUp(item: FollowUpItem): Shown {
 		title: label(item.trigger_id),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(shownAddress(item.to))],
+			["To", addressShown(item)],
 			...person(shown.name, item.contact_id),
 			[
 				"Words",
@@ -377,7 +378,7 @@ function lately({ rows, deliveries }: Lately, fmt: Formatter): SafeHtml {
 					fmt.time(row.at),
 					label(row.what),
 					// An address, or an automatic message's person: neither shows a card (m-1).
-					said(withoutCardNumbers(shownAddress(row.to))),
+					addressShown(row),
 					row.yes ? "Yes" : "No",
 					became(row, deliveries),
 				],
@@ -463,4 +464,15 @@ export function changePage(
 				html`<input type="hidden" name="${name}" value="${value}">`,
 		)}<label class="field"><span>Words</span><textarea name="body" rows="10" cols="60">${message.body}</textarea></label><button type="submit" class="btn-primary">Keep these words</button></form>${links(["/approvals", "Back without a change"])}`,
 	});
+}
+
+/*
+ * An address as it was stored, set apart as somebody's words, or, where it may be a card number,
+ * the page's own words saying it is not shown (m-1). Those words are the page's, so they stay out
+ * of `said` and the words check reads them. A name with a card number inside keeps the rest.
+ */
+function addressShown(item: { to: string | null }): SafeHtml | string {
+	return item.to !== null && mayBeCardAddress(item.to)
+		? NOT_SHOWN
+		: said(withoutCardNumbers(item.to));
 }
