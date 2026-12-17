@@ -331,6 +331,8 @@ const ofMessage = (
 			return { refused: "already_answered" };
 		case "changed":
 			return { outcome: "changed" };
+		case "holds_card":
+			return { refused: "holds_card" };
 		default:
 			return { outcome: "refused" };
 	}
