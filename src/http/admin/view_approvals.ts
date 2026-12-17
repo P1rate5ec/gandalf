@@ -1,3 +1,11 @@
+import {
+	CANNOT_APPROVE,
+	cardlessPair,
+	holdsCardNumber,
+	mayHoldCard,
+	shownAddress,
+	withoutCardNumbers,
+} from "../../domain/delivery/card_address.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
 	type Running,
@@ -35,7 +43,9 @@ import { buttonForm } from "./view_functions.js";
 
 /*
  * What waits for the owner's yes, all of it on one page. Each card shows everything a yes would
- * cover: the exact words, the whole address, the document, who else it goes to.
+ * cover: the exact words, the whole address, the document, who else it goes to. A card number is
+ * never shown (invariant 6, m-1): an address that may be one is D-116's line, one in the words or
+ * the name is the mark, and such a card offers no Approve and no Change, only Decline.
  */
 
 const TITLE = "Approvals";
@@ -115,46 +125,66 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 		content_sha256: item.content_sha256,
 		document: documentField(item.document),
 	};
+	const card = mayHoldCard({
+		address: item.to,
+		name: item.recipient_name,
+		words: item.body,
+	});
 	const change =
-		item.document === null
+		item.document === null && !card
 			? html`<a class="btn" href="/approvals/message/${item.id}">Change</a>`
 			: "";
+	const shown = cardlessPair(item.recipient_name, item.body);
 	return {
 		title: label(item.template),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(item.to)],
-			...person(item.recipient_name, item.contact_id),
+			["To", said(shownAddress(item.to))],
+			...person(shown.name, item.contact_id),
 			...(item.document === null
 				? []
 				: [["Goes with", documentShown(item.document, fmt)] as const]),
-			["Words", said(item.body)],
+			["Words", said(shown.words)],
 		],
-		notes: item.about_visit && item.document === null ? [VISIT] : [],
-		answers: html`${ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
-		yes: true,
+		notes: [
+			...(item.about_visit && item.document === null ? [VISIT] : []),
+			...(card ? [CANNOT_APPROVE] : []),
+		],
+		answers: html`${card ? "" : ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
+		yes: !card,
 	};
 }
 
 function followUp(item: FollowUpItem): Shown {
-	const yes = item.can_approve && item.payload_sha256 !== null;
+	const card = mayHoldCard({
+		address: item.to,
+		name: item.recipient_name,
+		words: item.body,
+	});
+	const yes = item.can_approve && item.payload_sha256 !== null && !card;
+	const shown = cardlessPair(item.recipient_name, item.body);
 	return {
 		title: label(item.trigger_id),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(item.to)],
-			...person(item.recipient_name, item.contact_id),
-			["Words", item.body === null ? "Cannot be made now" : said(item.body)],
+			["To", said(shownAddress(item.to))],
+			...person(shown.name, item.contact_id),
+			[
+				"Words",
+				shown.words === null ? "Cannot be made now" : said(shown.words),
+			],
 		],
 		notes: yes
 			? []
-			: [
-					item.body === null
-						? "It cannot be made as it stands, so it cannot go."
-						: item.shown_sha256 === item.payload_sha256
-							? "Its last moment has passed, so it cannot go."
-							: "Its words have changed since it was prepared, so it cannot go.",
-				],
+			: card
+				? [CANNOT_APPROVE]
+				: [
+						item.body === null
+							? "It cannot be made as it stands, so it cannot go."
+							: item.shown_sha256 === item.payload_sha256
+								? "Its last moment has passed, so it cannot go."
+								: "Its words have changed since it was prepared, so it cannot go.",
+					],
 		answers: html`${
 			yes
 				? ask("follow-up/approve", "Approve", {
@@ -170,8 +200,17 @@ function followUp(item: FollowUpItem): Shown {
 	};
 }
 
+/** A campaign's words or names that hold a card number (m-1): shown as the mark, no yes. */
+const campaignHoldsCard = (item: CampaignItem): boolean =>
+	[
+		item.subject,
+		...item.first_names,
+		...item.templates.map((t) => t.body),
+	].some((text) => holdsCardNumber(text, null));
+
 function campaign(item: CampaignItem): Shown {
 	const fields = { id: item.id, content_sha256: item.content_sha256 };
+	const card = campaignHoldsCard(item);
 	const more = item.audience_count - item.first_names.length;
 	const people =
 		item.audience_count === 1 ? "1 person" : `${item.audience_count} people`;
@@ -180,21 +219,22 @@ function campaign(item: CampaignItem): Shown {
 		facts: [
 			...(item.subject === null
 				? []
-				: [["About", said(item.subject)] as const]),
+				: [["About", said(withoutCardNumbers(item.subject))] as const]),
 			[
 				"To",
-				html`${people}: ${item.first_names.map((name, i) => html`${i === 0 ? "" : ", "}${said(name)}`)}${more > 0 ? ` and ${more} more` : ""}`,
+				html`${people}: ${item.first_names.map((name, i) => html`${i === 0 ? "" : ", "}${said(withoutCardNumbers(name))}`)}${more > 0 ? ` and ${more} more` : ""}`,
 			],
 			...item.templates.map(
 				(one) =>
 					[
 						`Words, ${label(one.channel).toLowerCase()}`,
-						said(one.body),
+						said(withoutCardNumbers(one.body)),
 					] as const,
 			),
 		],
-		answers: html`${ask("campaign/approve", "Approve", fields)}${ask("campaign/cancel", "Decline", fields)}`,
-		yes: true,
+		notes: card ? [CANNOT_APPROVE] : [],
+		answers: html`${card ? "" : ask("campaign/approve", "Approve", fields)}${ask("campaign/cancel", "Decline", fields)}`,
+		yes: !card,
 	};
 }
 
@@ -213,7 +253,7 @@ function shown(item: ApprovalItem, fmt: Formatter): Shown {
 			return {
 				title: "A buyer asks",
 				facts: [
-					["Product", said(item.product)],
+					["Product", said(withoutCardNumbers(item.product))],
 					["Asks for", label(item.asks_for)],
 					["How many", item.quantity],
 					...(item.unit_price_minor === null
@@ -231,14 +271,14 @@ function shown(item: ApprovalItem, fmt: Formatter): Shown {
 		case "proposed_fact":
 			return {
 				title: "A new fact about the business",
-				facts: [["Words", said(item.words)]],
+				facts: [["Words", said(withoutCardNumbers(item.words))]],
 				answers: elsewhere("/unanswered", "See where it is confirmed"),
 				yes: false,
 			};
 		case "assistant":
 			return {
 				title: "Your assistant asks",
-				facts: [["To do", said(item.summary)]],
+				facts: [["To do", said(withoutCardNumbers(item.summary))]],
 				answers: elsewhere("/assistant", "Answer it with your assistant"),
 				yes: false,
 			};
@@ -336,7 +376,8 @@ function lately({ rows, deliveries }: Lately, fmt: Formatter): SafeHtml {
 				cells: [
 					fmt.time(row.at),
 					label(row.what),
-					said(row.to),
+					// An address, or an automatic message's person: neither shows a card (m-1).
+					said(withoutCardNumbers(shownAddress(row.to))),
 					row.yes ? "Yes" : "No",
 					became(row, deliveries),
 				],
@@ -388,6 +429,22 @@ export function changePage(
 	fmt: Formatter,
 ): SafeHtml {
 	const title = "Change the words";
+	// m-1: a box never holds a card number, and words that hold one are not changed here.
+	if (
+		mayHoldCard({
+			address: message.to,
+			name: message.recipient_name,
+			words: message.body,
+		})
+	)
+		return page({
+			title,
+			active: "/approvals",
+			detail: true,
+			fmt,
+			sending: running.sending,
+			body: html`${pagehead({ title, lede: CANNOT_APPROVE })}${links(["/approvals", "Back to the approvals"])}`,
+		});
 	return page({
 		title,
 		active: "/approvals",
