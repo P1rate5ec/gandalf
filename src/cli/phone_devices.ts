@@ -1,7 +1,9 @@
 /**
  * `pnpm phone:pair [--url <base url>]`, `pnpm phone:devices`, `pnpm phone:unpair <device id>`: the
- * owner's paired phones. Only these commands, which Bobby runs, make a pairing code (CLAUDE.md
- * invariant 12). The code is printed once, with its QR, and is stored only as an HMAC under the
+ * owner's paired phones. A pairing code is made only by Bobby (CLAUDE.md invariant 12): by
+ * `pnpm phone:pair`, which he runs, or by the "Pair a phone" button on his own assistant page
+ * (`makePairingOffer`, wired by `pnpm owner:server`, behind that page's token; D-175). The code is
+ * shown once, with its QR, and is stored only as an HMAC under the
  * owner's pairing key (PHONE_PAIRING_KEY_FILE, default var/phone_pairing.key, made 0600 on the first
  * pair; never printed); a device token is never printed or stored. The database is
  * OWNER_DATABASE_URL (or DATABASE_URL).
@@ -9,7 +11,7 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { parseArgs } from "node:util";
-import { renderUnicodeCompact } from "uqr";
+import { encode, renderUnicodeCompact } from "uqr";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import {
@@ -129,6 +131,47 @@ const KEY_WORDS: Readonly<Record<PairingKeyFailure, string>> = {
 
 export function pairingText(url: string, code: string): string {
 	return `gandalf-pair:v1?url=${encodeURIComponent(url)}&code=${code}`;
+}
+
+/** A fresh pairing code as the owner's page shows it: the QR's modules, the code to type, the address. */
+export type PairingOffer =
+	| {
+			readonly ok: true;
+			readonly url: string;
+			/** `ABCD-EFGH`, as the app takes it typed. */
+			readonly code: string;
+			readonly expires_at: string;
+			/** The QR of `pairingText(url, code)`: rows of dark (true) and light modules, no quiet zone. */
+			readonly qr: readonly (readonly boolean[])[];
+	  }
+	| { readonly ok: false; readonly problem: string };
+
+/**
+ * Makes one pairing code for the owner's page (the same code, key and address rules as
+ * `pnpm phone:pair`). The address is PHONE_API_PUBLIC_URL, else this machine's phone API.
+ */
+export async function makePairingOffer(
+	deps: ServiceDeps,
+	random: RandomBytes,
+	env: PhoneDevicesContext["env"],
+): Promise<PairingOffer> {
+	const url = pairingUrl(undefined, env);
+	if (url === undefined)
+		return {
+			ok: false,
+			problem:
+				"PHONE_API_PUBLIC_URL must be https, or http on this machine or your own network, and end in /m/v1.",
+		};
+	const key = ensurePairingKey(pairingKeyPath(env), random);
+	if (!key.ok) return { ok: false, problem: KEY_WORDS[key.reason] };
+	const { code, expires_at } = await createPairingCode(deps, random, key.key);
+	return {
+		ok: true,
+		url,
+		code: `${code.slice(0, 4)}-${code.slice(4)}`,
+		expires_at: expires_at.toISOString(),
+		qr: encode(pairingText(url, code), { border: 0 }).data,
+	};
 }
 
 export async function runPhoneDevices(

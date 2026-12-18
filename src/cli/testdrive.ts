@@ -267,6 +267,10 @@ export function planEnvironments(
 			OWNER_DATABASE_URL: base.DATABASE_URL,
 			OWNER_API_TOKEN: options.owner_token,
 			OWNER_PORT: String(PORTS.owner),
+			// The address the "Pair a phone" button puts in its QR: the phone API's, as phoneHelp prints it.
+			PHONE_API_PUBLIC_URL:
+				shellValue(source, "PHONE_API_PUBLIC_URL") ??
+				phoneApiBase(shellValue(source, "PHONE_API_HOST") || "127.0.0.1"),
 			SITE_LINK_SECRET: options.link_secret,
 			OWNER_BUSINESS_CONFIG: BUSINESS_FILE,
 			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
@@ -305,15 +309,20 @@ export function planEnvironments(
 	};
 }
 
+/** The phone API's address as the app uses it. */
+export function phoneApiBase(host: string): string {
+	return `http://${host}:${PORTS.phone_api}/m/v1`;
+}
+
 /**
  * How to pair the phone app with this test drive. The pairing code is Bobby's to make (CLAUDE.md
  * invariant 12): the test drive prints the command, it never makes one.
  */
 export function phoneHelp(host: string, database_url: string): string {
-	const base = `http://${host}:${PORTS.phone_api}/m/v1`;
+	const base = phoneApiBase(host);
 	return [
 		`  The phone API (SIMULATED, nothing real is sent): ${base}`,
-		"  To pair the Gandalf app, run this in another terminal and scan the code:",
+		'  To pair the Gandalf app, press "Pair a phone" on your assistant page, or run this in another terminal:',
 		`    OWNER_DATABASE_URL=${database_url} pnpm phone:pair --url ${base}`,
 		host === "127.0.0.1"
 			? "  (127.0.0.1 reaches it from a simulator on this computer; for a real phone see docs/runbooks/phone.md.)"

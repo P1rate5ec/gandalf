@@ -153,6 +153,19 @@ describe("the phone API's process in the test drive", () => {
 				.PHONE_API_HOST,
 		).toBe("192.168.1.20");
 	});
+	test("the owner's Pair a phone button uses the phone API's address", () => {
+		expect(plan.owner.PHONE_API_PUBLIC_URL).toBe("http://127.0.0.1:4340/m/v1");
+		expect(
+			planEnvironments({ PHONE_API_HOST: "192.168.1.20" }, OPTIONS).owner
+				.PHONE_API_PUBLIC_URL,
+		).toBe("http://192.168.1.20:4340/m/v1");
+		expect(
+			planEnvironments(
+				{ PHONE_API_PUBLIC_URL: "https://mac.tail1234.ts.net/m/v1" },
+				OPTIONS,
+			).owner.PHONE_API_PUBLIC_URL,
+		).toBe("https://mac.tail1234.ts.net/m/v1");
+	});
 	test("the help prints the command to pair, never a code", () => {
 		const help = phoneHelp(
 			"127.0.0.1",

@@ -1659,3 +1659,12 @@ still his to check.
   download, after asking), never a system package without asking, never a login or a key; the cluster is
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
+
+- **D-175 Pairing a phone is a button on the owner's assistant page (2026-12-18).** Bobby asked that
+  pairing normally be a QR on the computer rather than a terminal command. The owner server (owner world,
+  owner database role, 127.0.0.1 only, bearer token from the page's fragment, same-origin POST) gets
+  `POST /api/phone/pair`, wired by `pnpm owner:server` to `makePairingOffer`: the same code, key and
+  address rules as `pnpm phone:pair`, which stays. The page draws the QR from its modules (no image, so
+  the CSP is unchanged) on a light square and shows the code to type and the address. Not on the
+  inspection UI (`pnpm admin`): it runs as the office role, which by design cannot touch the phone tables
+  (statement 9). Invariant 12 holds: a code is made only when Bobby presses the button on his own page.

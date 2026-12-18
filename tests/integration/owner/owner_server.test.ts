@@ -70,7 +70,10 @@ afterEach(async () => {
 	await runner?.close();
 	await deps.close();
 });
-async function serve(llm: RoleLlm): Promise<void> {
+async function serve(
+	llm: RoleLlm,
+	pair?: Parameters<typeof buildOwnerApp>[0]["pair"],
+): Promise<void> {
 	const port = await freePort();
 	origin = `http://127.0.0.1:${port}`;
 	runner = createRunner(deps, llm);
@@ -82,6 +85,7 @@ async function serve(llm: RoleLlm): Promise<void> {
 		voice,
 		ready: async () => true,
 		poll_ms: 20,
+		...(pair === undefined ? {} : { pair }),
 	});
 	await app.listen({ host: "127.0.0.1", port });
 }
@@ -301,4 +305,66 @@ test("the workspace is never a home, a repository, a hidden folder or their pare
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
+});
+
+test("Pair a phone: only with the token and from the page, and only when wired (D-175)", async () => {
+	let made = 0;
+	await serve(new RoleLlm({}), async () => {
+		made++;
+		return {
+			ok: true,
+			url: "http://192.168.1.20:4340/m/v1",
+			code: "ABCD-EFGH",
+			expires_at: "2030-01-01T00:10:00.000Z",
+			qr: [
+				[true, false],
+				[false, true],
+			],
+		};
+	});
+	expect(
+		((await (await send("/api/config")).json()) as { pair: boolean }).pair,
+	).toBe(true);
+	const answer = await send("/api/phone/pair", {});
+	expect(answer.status).toBe(200);
+	expect(answer.headers.get("cache-control")).toBe("no-store");
+	expect(await answer.json()).toEqual({
+		url: "http://192.168.1.20:4340/m/v1",
+		code: "ABCD-EFGH",
+		expires_at: "2030-01-01T00:10:00.000Z",
+		qr: [
+			[true, false],
+			[false, true],
+		],
+	});
+	expect(
+		(await send("/api/phone/pair", {}, { authorization: "" })).status,
+	).toBe(401);
+	expect(
+		(await send("/api/phone/pair", {}, { origin: "http://evil.example" }))
+			.status,
+	).toBe(403);
+	expect((await send("/api/phone/pair", { url: "x" })).status).toBe(400);
+	expect(made).toBe(1);
+});
+
+test("Pair a phone: a refusal says why; no button when not wired", async () => {
+	await serve(new RoleLlm({}), async () => ({
+		ok: false,
+		problem: "bad address",
+	}));
+	const refused = await send("/api/phone/pair", {});
+	expect(refused.status).toBe(409);
+	expect(await refused.json()).toEqual({
+		code: "refused",
+		problem: "bad address",
+	});
+	await app?.close();
+	await runner?.close();
+	await serve(new RoleLlm({}));
+	expect((await send("/api/phone/pair", {})).status).toBe(404);
+	const config = (await (await send("/api/config")).json()) as {
+		pair: boolean;
+	};
+	expect(config.pair).toBe(false);
 });
