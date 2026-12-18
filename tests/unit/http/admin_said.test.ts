@@ -132,9 +132,13 @@ const PERSONS = new RegExp(
 const isPersons = (arg: string): boolean =>
 	PERSONS.test(arg.replace(/"[^"]*"/g, '""'));
 
+/** What changes nothing in a person's words but each card number, which becomes the fixed
+ * mark (m-1): what it is given is what is checked. */
+const UNCHANGED = /^withoutCardNumbers\((.*)\)$/s;
+
 const isSaid = (arg: string): boolean =>
 	arg.split("??").every((part) => {
-		const one = part.trim();
+		const one = part.trim().replace(UNCHANGED, "$1").trim();
 		if (Object.hasOwn(SAID_NAMES, one)) return true;
 		if (one === "caller_words") return true;
 		const field = /^[\w]+(?:\??\.\w+)*\??\.(\w+)$/.exec(one)?.[1];

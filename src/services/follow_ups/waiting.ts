@@ -5,6 +5,10 @@ import {
 	isRunnableTrigger,
 	offerKindOf,
 } from "../../domain/automations/run/runnable.js";
+import {
+	CANNOT_APPROVE,
+	mayHoldCard,
+} from "../../domain/delivery/card_address.js";
 import { isUuid, type ServiceDeps, sqlState } from "../deps.js";
 import { bodyOf, payloadShaNow } from "./assemble.js";
 import { type FollowUpContext, loadContext } from "./context.js";
@@ -153,6 +157,18 @@ export async function approveShownFollowUp(
 		return refuse("not_allowed", SEEN_CHANGED.message);
 	if (tooLate(deps.clock.now(), is.latest_at))
 		return refuse("not_allowed", "Its last moment has passed: it cannot go.");
+	// m-1: no yes covers what the owner could not be shown whole.
+	const [person] =
+		row.contactId === null
+			? []
+			: await deps.db
+					.select({ name: contacts.fullName })
+					.from(contacts)
+					.where(eq(contacts.id, row.contactId));
+	if (
+		mayHoldCard({ address: is.to, name: person?.name ?? null, words: is.body })
+	)
+		return refuse("not_allowed", CANNOT_APPROVE);
 	return approveSend(deps, { queue_id, payload_sha256 });
 }
 

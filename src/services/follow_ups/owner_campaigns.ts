@@ -8,10 +8,11 @@ import {
 import { keyOf } from "../../domain/automations/engine/idempotency.js";
 import { isCampaignTrigger } from "../../domain/automations/run/runnable.js";
 import { statesMoney } from "../../domain/automations/run/templates.js";
+import { CANNOT_APPROVE } from "../../domain/delivery/card_address.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { audienceOf, CAMPAIGN_NEEDS } from "./audiences.js";
 import { RUN_LIFE_MS } from "./builders_campaigns.js";
-import { campaignSha } from "./campaign_shown.js";
+import { campaignHoldsCard, campaignSha } from "./campaign_shown.js";
 import { channelsOf, loadContext, templateFor } from "./context.js";
 import { MAX_SOURCES } from "./drafts.js";
 import {
@@ -194,6 +195,8 @@ async function moveRun(
 			content_sha256 !== (await campaignSha(tx, run_id))
 		)
 			return refuse("not_allowed", SEEN_CHANGED.campaign);
+		if (to === "approved" && (await campaignHoldsCard(tx, run_id)))
+			return refuse("not_allowed", CANNOT_APPROVE);
 		await tx
 			.update(campaignRuns)
 			.set(

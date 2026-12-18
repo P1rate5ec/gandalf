@@ -6,6 +6,7 @@ import {
 	purchaseRequests,
 	suppliers,
 } from "../../db/schema.js";
+import { mayHoldCard } from "../../domain/delivery/card_address.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
@@ -94,6 +95,8 @@ export const getWaitingMessage = async (
 
 export type ApprovalError =
 	| { code: "not_found" | "not_waiting" | "no_name" }
+	/** Its address may be a card number, or its words or the person's name hold one (m-1). */
+	| { code: "holds_card" }
 	/** It is not the message that was read out. */
 	| { code: "changed" }
 	/** The document it carries may not go now; the message says why. */
@@ -158,6 +161,22 @@ async function act<Refused = never>(
 	}
 }
 
+/** The name the owner is shown beside it: the contact's, or the supplier's (as `read` does). */
+async function nameOf(tx: Tx, row: Row): Promise<string | null> {
+	const [found] = await tx
+		.select({ name: contacts.fullName, supplier: suppliers.name })
+		.from(outboundMessages)
+		.leftJoin(contacts, eq(contacts.id, outboundMessages.contactId))
+		.leftJoin(
+			purchaseRequests,
+			eq(purchaseRequests.messageId, outboundMessages.id),
+		)
+		.leftJoin(suppliers, eq(suppliers.id, purchaseRequests.supplierId))
+		.where(eq(outboundMessages.id, row.id))
+		.limit(1);
+	return found?.name ?? found?.supplier ?? null;
+}
+
 const setStatus = (tx: Tx, row: Row, status: "approved" | "cancelled") =>
 	tx
 		.update(outboundMessages)
@@ -176,6 +195,15 @@ export async function approveOutboundMessage(
 	const now = deps.clock.now();
 	let approved: Row | undefined;
 	const answer = await act<never>(deps, input, async (tx, row, carried, by) => {
+		// m-1: no yes covers what could not be shown whole, on any path; fail closed.
+		if (
+			mayHoldCard({
+				address: row.toAddress,
+				name: await nameOf(tx, row),
+				words: row.body,
+			})
+		)
+			throw new Undo({ code: "holds_card" });
 		const released = await releaseCarried(carried, row);
 		if (!released.ok)
 			throw new Undo({

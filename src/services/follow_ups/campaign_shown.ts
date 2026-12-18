@@ -6,6 +6,7 @@ import {
 	contacts,
 	messageTemplates,
 } from "../../db/schema.js";
+import { holdsCardNumber } from "../../domain/delivery/card_address.js";
 import { type DbOrTx, isUuid, type ServiceDeps } from "../deps.js";
 import { RUN_LIFE_MS } from "./builders_campaigns.js";
 import { sha256Hex } from "./drafts.js";
@@ -180,4 +181,26 @@ export async function campaignSha(
 		.from(campaignRuns)
 		.where(eq(campaignRuns.id, run_id));
 	return run === undefined ? undefined : (await contentsOf(db, run)).sha256;
+}
+
+/**
+ * m-1: the run's words, or a name shown with it, hold a card number, so no yes covers it. With a
+ * transaction, as it sees it; false when there is no such run.
+ */
+export async function campaignHoldsCard(
+	db: DbOrTx,
+	run_id: string,
+): Promise<boolean> {
+	if (!isUuid(run_id)) return false;
+	const [run] = await db
+		.select()
+		.from(campaignRuns)
+		.where(eq(campaignRuns.id, run_id));
+	if (run === undefined) return false;
+	const { subject, templates, contact_ids } = await contentsOf(db, run);
+	return [
+		subject,
+		...(await firstNames(db, contact_ids)),
+		...templates.map((one) => one.body),
+	].some((text) => holdsCardNumber(text, null));
 }

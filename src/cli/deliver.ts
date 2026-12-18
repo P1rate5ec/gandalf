@@ -9,6 +9,7 @@ import { type CarrierEnv, deliveryProblems } from "../config/carrier_env.js";
 import { loadEnv } from "../config/env.js";
 import { isDependencyFailure } from "../db/describe_failure.js";
 import type { WorkerState } from "../db/schema_heartbeats.js";
+import { cardlessPair, shownAddress } from "../domain/delivery/card_address.js";
 import { listDeliveries } from "../services/delivery/list.js";
 import { dryRun, runPass } from "../services/delivery/worker.js";
 import type { ServiceDeps } from "../services/deps.js";
@@ -127,10 +128,13 @@ export async function runDeliver(
 		return 2;
 	}
 	if (args.waiting) {
-		for (const m of await listWaitingMessages(ctx.deps))
+		// m-1: an address that may be a card number, or a card in the words, is never printed.
+		for (const m of await listWaitingMessages(ctx.deps)) {
+			const words = cardlessPair(m.recipient_name, m.body).words;
 			ctx.stdout(
-				`${m.id}  ${m.channel} to ${m.to}  ${m.template}\n    ${m.body.replace(/\s+/g, " ")}\n`,
+				`${m.id}  ${m.channel} to ${shownAddress(m.to)}  ${m.template}\n    ${words.replace(/\s+/g, " ")}\n`,
 			);
+		}
 		return 0;
 	}
 	if (args.approve !== undefined && args.by !== undefined) {

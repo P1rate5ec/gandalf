@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+	cardlessPair,
+	mayHoldCard,
+	shownAddress,
+} from "../../domain/delivery/card_address.js";
 import type {
 	ApprovalView,
 	AssistantSurface,
@@ -85,10 +90,25 @@ const NO_HASH = "0".repeat(64);
 const who = (name: string | null, to: string | null): string =>
 	name === null ? (to ?? "no address") : `${name} (${to ?? "no address"})`;
 
-/** The exact words a yes covers, made the same way each time from what is on record now. */
+/**
+ * The words a yes covers, made the same way each time from what is on record now. `shown`: as
+ * the phone is shown them (m-1): an address that may be a card number is D-116's line, and a card
+ * number in the name or the words, or split between them, is the mark. Not shown: as stored, for
+ * the check that refuses a yes.
+ */
 function payloadOf(
 	item: ApprovalItem,
+	shown = true,
 ): { payload: string; money?: Money } | undefined {
+	const parts = (
+		name: string | null,
+		to: string | null,
+		body: string | null,
+	) => {
+		if (!shown) return { name, to, body };
+		const pair = cardlessPair(name, body);
+		return { name: pair.name, to: shownAddress(to), body: pair.words };
+	};
 	switch (item.kind) {
 		case "message": {
 			const doc = item.document;
@@ -96,8 +116,9 @@ function payloadOf(
 				doc === null
 					? undefined
 					: (moneyOrNull(doc.total_minor, doc.currency) ?? undefined);
+			const { name, to, body } = parts(item.recipient_name, item.to, item.body);
 			const lines = [
-				`Send by ${item.channel} to ${who(item.recipient_name, item.to)}`,
+				`Send by ${item.channel} to ${who(name, to)}`,
 				`Template: ${item.template}`,
 				...(doc === null
 					? []
@@ -109,23 +130,25 @@ function payloadOf(
 							}`,
 						]),
 				"",
-				item.body,
+				body ?? "",
 			];
 			return {
 				payload: lines.join("\n"),
 				...(money === undefined ? {} : { money }),
 			};
 		}
-		case "follow_up":
+		case "follow_up": {
 			if (item.body === null) return undefined;
+			const { name, to, body } = parts(item.recipient_name, item.to, item.body);
 			return {
 				payload: [
-					`Send by ${item.channel} to ${who(item.recipient_name, item.to)}`,
+					`Send by ${item.channel} to ${who(name, to)}`,
 					`Automation: ${item.trigger_id}`,
 					"",
-					item.body,
+					body ?? "",
 				].join("\n"),
 			};
+		}
 		case "campaign":
 			return {
 				payload: [
@@ -141,6 +164,22 @@ function payloadOf(
 		default:
 			return undefined;
 	}
+}
+
+/**
+ * A yes never covers words the phone could not show whole: a card number anywhere in them as
+ * stored, an address that may be one, or one split between the person's name and the words.
+ */
+function itemHoldsCard(item: ApprovalItem): boolean {
+	const raw = payloadOf(item, false);
+	if (raw !== undefined && holdsCard(raw.payload)) return true;
+	return item.kind === "message" || item.kind === "follow_up"
+		? mayHoldCard({
+				address: item.to,
+				name: item.recipient_name,
+				words: item.body,
+			})
+		: false;
 }
 
 const TITLES = {
@@ -194,7 +233,7 @@ export async function phoneApprovals(
 			summary: clean(
 				item.kind === "campaign"
 					? `${item.audience_count} people, ${item.templates.length} message(s)`
-					: `${item.channel} to ${item.recipient_name ?? "someone without a name"}`,
+					: `${item.channel} to ${cardlessPair(item.recipient_name, item.body).name ?? "someone without a name"}`,
 			),
 			payload,
 			payload_sha256: sha256(payload),
@@ -292,6 +331,8 @@ const ofMessage = (
 			return { refused: "already_answered" };
 		case "changed":
 			return { outcome: "changed" };
+		case "holds_card":
+			return { refused: "holds_card" };
 		default:
 			return { outcome: "refused" };
 	}
@@ -395,7 +436,7 @@ export async function decidePhoneApproval(
 	if (sha256(clean(made.payload)) !== shown_sha256)
 		return { outcome: "changed" };
 	// A yes never covers words the phone could not show whole.
-	if (answer === "approve" && holdsCard(made.payload))
+	if (answer === "approve" && itemHoldsCard(item))
 		return { refused: "holds_card" };
 	switch (item.kind) {
 		case "message": {

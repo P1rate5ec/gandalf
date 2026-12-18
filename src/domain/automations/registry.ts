@@ -1,5 +1,6 @@
 import {
 	COMPLAINT_OPEN,
+	engineSwitch,
 	inConfig,
 	inDb,
 	JOB_RECORD,
@@ -7,6 +8,7 @@ import {
 	missing,
 	OUTBOUND_BASE,
 	SERVICES_CATALOGUE,
+	setting,
 	switchNeed,
 } from "./needs.js";
 import type { AutomationFunction, ExtraItem, Trigger } from "./schema.js";
@@ -15,7 +17,8 @@ import type { AutomationFunction, ExtraItem, Trigger } from "./schema.js";
  * The owner's 30 automation functions as data (council 2026-11-15, D-050, step 3).
  * Source: docs/superpowers/plans/2026-11-14-automation-functions-plan.md (the placement)
  * and the council's refinements, each marked for Bobby to check. Nothing here is switched
- * on, scheduled or sent; the engine that would act on it is specified, not built
+ * on, scheduled or sent. The follow-up engine that acts on it (src/services/follow_ups/,
+ * src/domain/automations/run/) runs in simulation only; each entry's status claims no more
  * (docs/superpowers/specs/2026-11-15-follow-up-engine-and-job-record.md).
  *
  * Triggers: a trigger runs only when the switch of a function that lists it is on, and it
@@ -304,22 +307,21 @@ const reviewEntry = (
 	phase: "4a",
 	owner_of_done: "4a",
 	also_touches: ["3"],
-	status: "not_built",
+	status: "built",
 	status_note:
-		"Nothing built. It waits for the job record and its mark-complete action (no schema, phase undecided)",
-	code: [],
+		"Built and tested in simulation only (PGlite, fakes): one review request per job the owner marked complete (owner_jobs.ts markJobComplete), after the wait he sets, with the link he sets; an open complaint blocks it. Nothing is sent; no real carrier, receipt or reply.",
+	code: [
+		"src/services/follow_ups/builders_reviews.ts",
+		"src/services/follow_ups/owner_jobs.ts",
+	],
 	triggers: [T_REVIEW],
 	needs: [
 		...JOB_RECORD,
 		COMPLAINT_OPEN,
-		missing(
-			"config",
-			"review",
-			"review platform and link (Q-35)",
-			"reviews.link",
-		),
+		setting("review", "review platform and link (Q-35)", "review_link"),
+		setting("review", "the wait after a completed job", "review_wait_minutes"),
 		...OUTBOUND_BASE,
-		switchNeed(key),
+		engineSwitch(key),
 	],
 	channels: ["text", "email"],
 	tier: 1,
@@ -385,10 +387,11 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "K2",
 		owner_of_done: "K2",
 		also_touches: [],
-		status: "not_built",
+		status: "partly_built",
 		status_note:
-			"Only the messaging port and a sender that refuses every message exist; there is no text transport, trigger or template",
+			"Partly built, tested in simulation only (PGlite, fakes): a call that ends with the caller hanging up before a need was captured gets one text (trigger missed_call, builders_calls.ts). A call nobody answered never reaches the system (calls.end_reason has no 'not_answered'). Nothing is sent; no real carrier, receipt or reply.",
 		code: [
+			"src/services/follow_ups/builders_calls.ts",
 			"src/adapters/messaging/port.ts",
 			"src/adapters/messaging/disabled.ts",
 		],
@@ -412,7 +415,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				},
 			),
 			...OUTBOUND_BASE,
-			switchNeed("automations.f01_missed_call_text_back.enabled"),
+			engineSwitch("automations.f01_missed_call_text_back.enabled"),
 		],
 		channels: ["text"],
 		tier: 1,
@@ -488,9 +491,9 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "K2",
 		owner_of_done: "K2",
 		also_touches: ["6"],
-		status: "not_built",
+		status: "partly_built",
 		status_note:
-			"As 1; the website has a booking page opened by an expiring link, and the missed-call builder supplies that link (booking_link) where website.address and SITE_LINK_SECRET are set. Simulated only: nothing sends",
+			"As 1 (partly built: a call nobody answered never reaches the system); the website has a booking page opened by an expiring link, and the missed-call builder supplies that link (booking_link) where website.address and SITE_LINK_SECRET are set. Simulated only: nothing sends",
 		code: [
 			"src/http/site/routes_booking.ts",
 			"src/services/website/booking_links.ts",
@@ -505,14 +508,24 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"the website's own address (Q-40); SITE_LINK_SECRET signs the link",
 				"website.address",
 			),
+			inConfig("scheduling", "appointment types (Q-26)", "scheduling.types"),
+			setting(
+				"booking",
+				"the owner's own booking link when the site has none",
+				"booking_link",
+			),
 			missing(
-				"config",
-				"scheduling",
-				"appointment types (K1 wave 3, Q-26)",
-				"scheduling.appointment_types",
+				"db",
+				"call",
+				"an unanswered call reported by the carrier (shared with 1)",
+				"calls.end_reason",
+				{
+					value: "not_answered",
+					note: "an unanswered call never reaches the receptionist today, so no calls row exists for it",
+				},
 			),
 			...OUTBOUND_BASE,
-			switchNeed("automations.f26_missed_call_booking_link.enabled"),
+			engineSwitch("automations.f26_missed_call_booking_link.enabled"),
 		],
 		channels: ["text"],
 		tier: 1,
@@ -567,10 +580,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"appointments.status has 'no_show' and the status machine lets the owner or the system set it; nothing sets it and no reminder exists",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): a reminder before a booked visit at each offset the owner sets, and one rebook message after a visit the owner marked a no-show (owner_jobs.ts markNoShow). Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_visits.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [
 			outbound(
 				"reminder_before_visit",
@@ -600,15 +616,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("appointment", "contact", "appointments.contact_id"),
 			inDb("appointment", "moved from", "appointments.rescheduled_from_id"),
 			inDb("appointment", "appointment type", "appointment_types.type"),
-			missing(
-				"config",
+			setting(
 				"reminder",
 				"offsets before a visit, per appointment type (Q-36)",
-				"reminders.offsets",
+				"reminder_offsets_minutes",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f02_appointment_reminder.enabled"),
+			engineSwitch("automations.f02_appointment_reminder.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -677,9 +692,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["K1"],
-		status: "not_built",
-		status_note: "As 2; appointment types do not exist yet (K1 wave 3)",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): as 2, for every configured appointment type (scheduling.types); a visit's type is read from the front of appointments.purpose, which the booking writes, as there is no type column. Nothing is sent; no real carrier, receipt or reply.",
+		code: ["src/services/follow_ups/builders_visits.ts"],
 		triggers: [
 			outbound(
 				"reminder_other_appointment_types",
@@ -705,20 +721,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("appointment", "status", "appointments.status", "booked"),
 			inDb("appointment", "start", "appointments.starts_at"),
 			inDb("appointment", "appointment type", "appointment_types.type"),
-			missing(
-				"config",
-				"scheduling",
-				"appointment types (Q-26)",
-				"scheduling.appointment_types",
-			),
-			missing(
-				"config",
+			inConfig("scheduling", "appointment types (Q-26)", "scheduling.types"),
+			setting(
 				"reminder",
 				"offsets per appointment type (Q-36)",
-				"reminders.offsets",
+				"reminder_offsets_minutes",
 			),
 			...OUTBOUND_BASE,
-			switchNeed("automations.f13_reminders_every_type.enabled"),
+			engineSwitch("automations.f13_reminders_every_type.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -773,28 +783,32 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"The 'no_show' status exists; no action sets it today (the owner's mark arrives with phase 3)",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): one rebook message after the wait, for a visit the owner marked a no-show (owner_jobs.ts markNoShow sets appointments.status 'no_show'; code never infers one), not once the contact has booked again or called. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_visits.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [T_NO_SHOW_REBOOK],
 		needs: [
-			inDb("appointment", "status", "appointments.status", "no_show"),
+			inDb(
+				"appointment",
+				"missed, as the owner marks it (owner_jobs.ts markNoShow)",
+				"appointments.status",
+				"no_show",
+			),
 			inDb("appointment", "contact", "appointments.contact_id"),
 			inDb("appointment", "last change", "appointments.updated_at"),
 			inDb("audit", "who changed it and when", "audit_events.action"),
-			missing(
-				"event",
+			setting(
 				"appointment",
-				"the owner marks a visit missed",
-				"owner tool mark_no_show (phase 3)",
-				{
-					note: "nothing writes no_show today; code never infers a no-show (Q-36)",
-				},
+				"the wait after a missed visit",
+				"no_show_wait_minutes",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f24_no_show_rebook.enabled"),
+			engineSwitch("automations.f24_no_show_rebook.enabled"),
 		],
 		channels: ["text"],
 		tier: 1,
@@ -848,10 +862,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4b",
 		owner_of_done: "4b",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"Nothing built; it waits for the job record and a service list with intervals and warranty periods",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): a check-in, a warranty check, a second-phase follow-up and a yearly maintenance reminder after a job the owner marked complete (owner_jobs.ts markJobComplete, setNextPhaseDate), from the services and days he sets. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_jobs.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [
 			outbound(
 				"check_in_after_completion",
@@ -930,11 +947,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		needs: [
 			...JOB_RECORD,
 			SERVICES_CATALOGUE,
-			missing(
-				"config",
+			setting(
 				"service",
-				"check-in interval, maintenance interval and warranty period per service (Q-41)",
-				"services_maintenance",
+				"check-in interval after a job (Q-41); maintenance and warranty days are set per service",
+				"check_in_days",
 			),
 			inDb(
 				"job",
@@ -944,7 +960,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f22_check_in_and_maintenance.enabled"),
+			engineSwitch("automations.f22_check_in_and_maintenance.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1023,9 +1039,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: [],
-		status: "not_built",
-		status_note: "Leads and their statuses exist; no follow-up exists",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): a new lead not booked or reached gets up to the number of texts the owner sets (default 1), then an owner task (sequence_tasks.ts). Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_visits.ts",
+			"src/services/follow_ups/sequence_tasks.ts",
+		],
 		triggers: [
 			outbound(
 				"new_lead_not_reached",
@@ -1058,15 +1078,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("call", "contact", "calls.contact_id"),
 			inDb("call", "start", "calls.started_at"),
 			inDb("task", "kind", "tasks.kind", "follow_up"),
-			missing(
-				"config",
+			setting(
 				"owner setting",
 				"how many follow-up texts before the owner task (default 1)",
-				"lead_follow_up.max_sends",
+				"lead_follow_up_max_sends",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f04_new_lead_follow_up.enabled"),
+			engineSwitch("automations.f04_new_lead_follow_up.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -1119,10 +1138,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"The 'quoted' lead status exists and only the owner may set it; nothing in the system records that an estimate was sent",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): a text on each day mark the owner sets (default 2, 5 and 10) after he records an estimate sent (owner_jobs.ts recordEstimateSent writes quote_sent_events), then an owner task; a reply stops it, and a lead with no recorded estimate is never followed up. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_quotes.ts",
+			"src/services/follow_ups/sequence_tasks.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [
 			outbound(
 				"estimate_day_2_5_10",
@@ -1157,18 +1180,19 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("audit", "status change", "audit_events.action"),
 			inDb("audit", "lead id", "audit_events.entity_id"),
 			inDb("audit", "time", "audit_events.at"),
-			missing(
-				"event",
+			inDb(
 				"quote",
-				"an estimate was sent (who records it, when)",
-				"owner tool record_quote_sent (phase 3)",
-				{
-					note: "spec section 2",
-				},
+				"an estimate was sent: when, recorded by the owner (owner_jobs.ts recordEstimateSent)",
+				"quote_sent_events.sent_at",
+			),
+			setting(
+				"quote",
+				"the day marks after an estimate (default 2, 5, 10)",
+				"estimate_days",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f08_estimate_follow_up.enabled"),
+			engineSwitch("automations.f08_estimate_follow_up.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -1228,10 +1252,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["5"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"Product requests of kind 'quote' exist; no sent time and no follow-up",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): as 8 for a product quote the owner recorded as sent (owner_jobs.ts recordProductQuoteSent); it stops for a quote whose sale was recorded. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_quotes.ts",
+			"src/services/follow_ups/sequence_tasks.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [
 			outbound(
 				"product_quote_day_2_5_10",
@@ -1264,9 +1292,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"when the quote was sent",
 				"quote_sent_events.sent_at",
 			),
+			setting(
+				"quote",
+				"the day marks after a product quote (default 2, 5, 10)",
+				"product_quote_days",
+			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f27_product_quote_follow_up.enabled"),
+			engineSwitch("automations.f27_product_quote_follow_up.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -1309,10 +1342,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["5"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"request_product_hold exists (tier 2, a request to the owner); a hold has no end date, so 'about to lapse' cannot be computed",
-		code: ["src/tools/public/request_product_hold.ts"],
+			"Built and tested in simulation only (PGlite, fakes): request_product_hold (tier 2, a request to the owner) records the hold; a hold with no end is asked about once after the wait, and one with an end the owner set (owner_jobs.ts setHoldEnd, product_holds.expires_at) gets one notice before it lapses. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_quotes.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+			"src/tools/public/request_product_hold.ts",
+		],
 		triggers: [
 			outbound(
 				"hold_not_gone_ahead",
@@ -1361,9 +1398,19 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("product request", "contact", "product_requests.contact_id"),
 			inDb("product request", "last change", "product_requests.updated_at"),
 			inDb("product request", "when the hold ends", "product_holds.expires_at"),
+			setting(
+				"product request",
+				"the wait before asking about a hold",
+				"hold_wait_minutes",
+			),
+			setting(
+				"product request",
+				"how long before a hold lapses to send the notice",
+				"hold_notice_minutes",
+			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f12_hold_not_gone_ahead.enabled"),
+			engineSwitch("automations.f12_hold_not_gone_ahead.enabled"),
 		],
 		channels: ["text", "owner_task"],
 		tier: 1,
@@ -1451,9 +1498,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4b",
 		owner_of_done: "4b",
 		also_touches: ["3"],
-		status: "not_built",
-		status_note: "Nothing built; it waits for the job record",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): a referral request after a job the owner marked complete, only from an approved reward policy and approved by the owner one send at a time (builders_offers.ts, owner_offers.ts). Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_offers.ts",
+			"src/services/follow_ups/owner_offers.ts",
+		],
 		triggers: [
 			outbound(
 				"referral_after_job",
@@ -1482,6 +1533,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		needs: [
 			...JOB_RECORD,
 			COMPLAINT_OPEN,
+			setting("job", "the wait after a completed job", "referral_wait_minutes"),
 			inDb(
 				"offer policy",
 				"an owner-approved reward policy version",
@@ -1489,7 +1541,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			),
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f15_referral_request.enabled"),
+			engineSwitch("automations.f15_referral_request.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 4,
@@ -1548,10 +1600,15 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"Nothing built; job history and marketing consent do not exist",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): past customers gone quiet for the days the owner sets (default 183) form a campaign run that he prepares and approves before anything goes (owner_campaigns.ts). Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [
 			outbound(
 				"past_customer_inactive",
@@ -1579,10 +1636,15 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"an owner-approved run with its audience count",
 				"campaign_runs.approved_at",
 			),
+			setting(
+				"contact",
+				"days without a job or call before a past customer is asked back",
+				"reactivation_days",
+			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f05_reactivation_six_months.enabled"),
+			engineSwitch("automations.f05_reactivation_six_months.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1629,9 +1691,15 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["5"],
-		status: "not_built",
-		status_note: "Nothing built",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): cold leads at the day marks the owner sets (default 30, 60, 90) and lapsed buyers form campaign runs that he prepares and approves before anything goes. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [
 			outbound(
 				"cold_lead_30_60_90",
@@ -1685,10 +1753,20 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"an owner-approved run with its audience count",
 				"campaign_runs.approved_at",
 			),
+			setting(
+				"lead",
+				"day marks for a cold lead (default 30, 60, 90)",
+				"cold_lead_days",
+			),
+			setting(
+				"product request",
+				"days since a buyer's last purchase",
+				"lapsed_buyer_days",
+			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f11_cold_leads_and_lapsed_buyers.enabled"),
+			engineSwitch("automations.f11_cold_leads_and_lapsed_buyers.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1754,24 +1832,29 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["3"],
-		status: "not_built",
-		status_note: "Nothing built; seasons and services are not configured",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): before each season the owner sets (its services and send date), past customers of those services form one campaign run for 7 and 29 together, which he prepares and approves before anything goes. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [T_SEASONAL],
 		needs: [
 			...JOB_RECORD,
 			SERVICES_CATALOGUE,
-			missing(
-				"config",
+			setting(
 				"campaign",
 				"seasons, their dates and services (Q-02)",
-				"campaigns.seasons",
+				"seasons",
 			),
 			inDb("campaign", "an owner-approved run", "campaign_runs.approved_at"),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f07_seasonal_reactivation.enabled"),
+			engineSwitch("automations.f07_seasonal_reactivation.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1821,21 +1904,22 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["3"],
-		status: "not_built",
-		status_note: "As 7",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): as 7 (one run for 7 and 29 together). Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [T_SEASONAL],
 		needs: [
 			...JOB_RECORD,
-			missing(
-				"config",
-				"campaign",
-				"seasons, their dates and services",
-				"campaigns.seasons",
-			),
+			setting("campaign", "seasons, their dates and services", "seasons"),
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f29_pre_season_outreach.enabled"),
+			engineSwitch("automations.f29_pre_season_outreach.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1880,9 +1964,15 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["5"],
-		status: "not_built",
-		status_note: "Nothing built",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): an announcement the owner adds (owner_campaigns.ts addAnnouncement) forms a campaign run that he prepares and approves on the approvals page before anything goes. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [
 			outbound(
 				"announcement_run",
@@ -1906,7 +1996,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f25_new_service_announcement.enabled"),
+			engineSwitch("automations.f25_new_service_announcement.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 1,
@@ -1952,10 +2042,17 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4c",
 		owner_of_done: "4c",
 		also_touches: ["3"],
-		status: "not_built",
+		status: "built",
 		status_note:
-			"Nothing built; the product collects no birthdays and should not start",
-		code: [],
+			"Built and tested in simulation only (PGlite, fakes): a job-anniversary message with no offer (no birthdays are collected, and none should be), and a repeat-customer offer only from an approved policy, approved by the owner one send at a time. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/audiences.ts",
+			"src/services/follow_ups/builders.ts",
+			"src/services/follow_ups/builders_campaigns.ts",
+			"src/services/follow_ups/builders_offers.ts",
+			"src/services/follow_ups/owner_offers.ts",
+			"src/services/follow_ups/owner_campaigns.ts",
+		],
 		triggers: [
 			outbound(
 				"job_anniversary",
@@ -1996,9 +2093,19 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"offer_policies.version",
 			),
 			COMPLAINT_OPEN,
+			setting(
+				"contact",
+				"jobs that make a repeat customer",
+				"repeat_customer_min_jobs",
+			),
+			setting(
+				"offer policy",
+				"the window after a job for the repeat-customer offer",
+				"repeat_offer_window_days",
+			),
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
-			switchNeed("automations.f23_job_anniversary.enabled"),
+			engineSwitch("automations.f23_job_anniversary.enabled"),
 		],
 		channels: ["text", "email"],
 		tier: 4,
@@ -2060,9 +2167,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["3"],
-		status: "not_built",
-		status_note: "Nothing built; it waits for the job record and its events",
-		code: [],
+		status: "built",
+		status_note:
+			"Built and tested in simulation only (PGlite, fakes): one message per job event the owner records (owner_jobs.ts addJobEvent) of a kind he allows (arrival, milestone, delay); a closed job takes no event. Nothing is sent; no real carrier, receipt or reply.",
+		code: [
+			"src/services/follow_ups/builders_calls.ts",
+			"src/services/follow_ups/owner_jobs.ts",
+		],
 		triggers: [
 			outbound(
 				"job_event_sendable",
@@ -2086,15 +2197,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"arrival, milestone or delay, and who recorded it",
 				"job_events.kind",
 			),
-			missing(
-				"config",
+			setting(
 				"job event",
 				"which job events may be sent to a customer (Q-30)",
-				"job_updates.sendable_kinds",
+				"sendable_job_events",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.f18_job_status_updates.enabled"),
+			engineSwitch("automations.f18_job_status_updates.enabled"),
 		],
 		channels: ["text"],
 		tier: 1,
@@ -2141,11 +2251,12 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1", "4a"],
 		status: "partly_built",
 		status_note:
-			"cancel_appointment and reschedule_appointment exist at tier 3. Observed: with the shipped default scheduling.self_service_changes = 'caller_id_match' a caller-ID match cancels or moves the appointment itself (fixture cancel.yaml ends with it cancelled); the design (5.2) makes tier 3 owner-task only in K1 and removes that value. The offer to move first, the recorded reason and the owner alert do not exist",
+			"cancel_appointment and reschedule_appointment exist at tier 3. Observed: with the shipped default scheduling.self_service_changes = 'caller_id_match' a caller-ID match cancels or moves the appointment itself (fixture cancel.yaml ends with it cancelled); the design (5.2) makes tier 3 owner-task only in K1 and removes that value. The offer to move first and the recorded reason do not exist. The follow-up half is built and tested in simulation only (PGlite, fakes): one owner task for a visit cancelled, not moved and not rebooked, after the wait he sets (sequence_tasks.ts)",
 		code: [
 			"src/tools/public/cancel_appointment.ts",
 			"src/tools/public/reschedule_appointment.ts",
 			"src/services/appointment_changes.ts",
+			"src/services/follow_ups/sequence_tasks.ts",
 		],
 		triggers: [
 			inbound(
@@ -2170,13 +2281,17 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"scheduling.self_service_changes",
 			),
 			missing("db", "task", "the reason, as a field", "tasks.change_reason"),
-			missing(
-				"config",
+			setting(
 				"alert",
-				"the owner's alert number (shared with 10, Q-29)",
-				"handoff.owner_alert_e164",
+				"the owner's alert numbers (shared with 10, Q-29)",
+				"owner_alert_addresses",
 			),
-			switchNeed("automations.f14_cancellation_save.enabled"),
+			setting(
+				"task",
+				"the wait before the follow-up owner task",
+				"cancellation_task_wait_minutes",
+			),
+			engineSwitch("automations.f14_cancellation_save.enabled"),
 		],
 		channels: ["voice", "text", "owner_task"],
 		tier: 3,
@@ -2323,10 +2438,11 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1"],
 		status: "partly_built",
 		status_note:
-			"book_appointment behind the read-back and the scheduling rules exist and are proven in simulation; appointment types and their draft or act setting are K1 wave 3",
+			"book_appointment behind the read-back and the scheduling rules exist and are proven in simulation; appointment types and their draft or act setting are configured in scheduling.types and read by src/tools/public/appointment_type.ts",
 		code: [
 			"src/tools/public/book_appointment.ts",
 			"src/domain/scheduling/is_bookable.ts",
+			"src/tools/public/appointment_type.ts",
 		],
 		triggers: [
 			inbound(
@@ -2345,11 +2461,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inConfig("scheduling", "weekly windows", "scheduling.weekly"),
 			inDb("appointment", "start", "appointments.starts_at"),
 			inDb("appointment", "status", "appointments.status", "booked"),
-			missing(
-				"config",
+			inConfig(
 				"scheduling",
 				"appointment types with draft or act (Q-26)",
-				"scheduling.appointment_types",
+				"scheduling.types",
 			),
 			switchNeed("automations.f21_after_hours_booking.enabled"),
 		],
@@ -2483,13 +2598,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["4a", "6"],
 		status: "partly_built",
 		status_note:
-			"Calls are answered and leads captured in simulation (create_lead); the website's forms file a lead and draft a written reply (pending approval), and its chat answers through the text channel, both on this machine only; no text or email channel exists",
+			"Calls are answered and leads captured in simulation (create_lead); the website's forms file a lead and draft a written reply (pending approval), and its chat answers through the text channel, both on this machine only. The first written reply to an inquiry (trigger first_reply_written, builders_calls.ts) is built and tested in simulation only (PGlite, fakes); nothing is sent, no email channel exists, and a web chat session has no record of its own",
 		code: [
 			"src/tools/public/create_lead.ts",
 			"src/receptionist/call_session.ts",
 			"src/http/site/routes_estimate.ts",
 			"src/http/site/routes_chat.ts",
 			"src/services/website/replies.ts",
+			"src/services/follow_ups/builders_calls.ts",
 		],
 		triggers: [
 			inbound(
@@ -2531,14 +2647,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"a web chat session (phase 6)",
 				"chat_sessions.started_at",
 			),
-			missing(
-				"config",
+			setting(
 				"first reply",
 				"the minutes within which a direct first reply may go at once (spec E-19)",
-				"first_reply.window_minutes",
+				"first_reply_window_minutes",
 			),
 			...OUTBOUND_BASE,
-			switchNeed("automations.f16_instant_first_reply.enabled"),
+			engineSwitch("automations.f16_instant_first_reply.enabled"),
 		],
 		channels: ["voice", "text", "email", "owner_task"],
 		tier: 1,
@@ -2723,13 +2838,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1"],
 		status: "partly_built",
 		status_note:
-			"Slot search, booking behind the read-back and the double-booking constraint exist (the constraint proved on PostgreSQL 2026-11-14); appointment types are K1 wave 3; the website's booking page books through the same service after a written read-back; live booking is K2",
+			"Slot search, booking behind the read-back and the double-booking constraint exist (the constraint proved on PostgreSQL 2026-11-14); appointment types are configured in scheduling.types (src/tools/public/appointment_type.ts); the website's booking page books through the same service after a written read-back; live booking is K2",
 		code: [
 			"src/http/site/routes_booking.ts",
 			"src/services/website/bookings.ts",
 			"src/tools/public/book_appointment.ts",
 			"src/tools/public/find_appointment_slots.ts",
 			"src/domain/scheduling/generate_slots.ts",
+			"src/tools/public/appointment_type.ts",
 		],
 		triggers: [
 			inbound(
@@ -2749,12 +2865,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("appointment", "start", "appointments.starts_at"),
 			inDb("appointment", "end", "appointments.ends_at"),
 			inDb("appointment", "resource", "appointments.resource_id"),
-			missing(
-				"config",
-				"scheduling",
-				"appointment types (Q-26)",
-				"scheduling.appointment_types",
-			),
+			inConfig("scheduling", "appointment types (Q-26)", "scheduling.types"),
 			switchNeed("automations.f17_consultation_booking.enabled"),
 		],
 		channels: ["voice"],
@@ -2814,12 +2925,14 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1", "3"],
 		status: "partly_built",
 		status_note:
-			"The screen, the code-spoken script, the urgent mark and the urgent task are built and proven in simulation (K1). The owner alert, its retries and escalation do not exist; transfer_to_human exists but no target is configured",
+			"The screen, the code-spoken script, the urgent mark and the urgent task are built and proven in simulation (K1). The owner alert is built and tested in simulation only (PGlite, fakes): sent at once to the numbers the owner sets and repeated until acknowledged, three at most (builders_calls.ts, delivery/source_alert.ts); nothing is sent on a real line. transfer_to_human exists but no target is configured",
 		code: [
 			"src/domain/safety/emergency_screen.ts",
 			"src/receptionist/caller_input.ts",
 			"src/tools/public/report_urgent_situation.ts",
 			"src/tools/public/transfer_to_human.ts",
+			"src/services/follow_ups/builders_calls.ts",
+			"src/services/delivery/source_alert.ts",
 		],
 		triggers: [
 			{
@@ -2859,18 +2972,22 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inConfig("emergency", "script", "emergency.script_text"),
 			inConfig("emergency", "raise a task", "emergency.notify_task"),
 			inConfig("handoff", "transfer target", "handoff.transfer_target_e164"),
-			missing(
-				"config",
+			setting(
 				"alert",
-				"the owner's alert number and escalation list (Q-29)",
-				"handoff.owner_alert_e164",
+				"the owner's alert numbers, up to three (Q-29)",
+				"owner_alert_addresses",
+			),
+			setting(
+				"alert",
+				"minutes between repeats of an unacknowledged alert",
+				"owner_alert_interval_minutes",
 			),
 			inDb(
 				"alert",
 				"when an alert was acknowledged",
 				"follow_up_owner_events.at",
 			),
-			switchNeed("automations.f10_owner_alert.enabled"),
+			engineSwitch("automations.f10_owner_alert.enabled"),
 		],
 		channels: ["screen", "voice", "text", "owner_task"],
 		tier: 1,
@@ -3001,7 +3118,7 @@ export const EXTRA_ITEMS: readonly ExtraItem[] = [
 			inDb("invoice", "disputed mark", "invoices.disputed_at"),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
-			switchNeed("automations.x_invoice_reminders.enabled"),
+			engineSwitch("automations.x_invoice_reminders.enabled"),
 		],
 		channels: ["text", "email", "owner_task"],
 		tier: 4,
