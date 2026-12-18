@@ -153,6 +153,17 @@ describe("the phone API's process in the test drive", () => {
 				.PHONE_API_HOST,
 		).toBe("192.168.1.20");
 	});
+	test("the phone's voice uses the voice box only when the test drive runs one", () => {
+		expect(
+			planEnvironments({}, { ...OPTIONS, voice: true }).phone_api.PHONE_VOICE,
+		).toBe("voicebox");
+		expect(
+			planEnvironments({}, { ...OPTIONS, voice: true }).phone_api.VOICEBOX_PORT,
+		).toBe("4399");
+		expect(
+			planEnvironments({}, { ...OPTIONS, voice: false }).phone_api.PHONE_VOICE,
+		).toBeUndefined();
+	});
 	test("the owner's Pair a phone button uses the phone API's address", () => {
 		expect(plan.owner.PHONE_API_PUBLIC_URL).toBe("http://127.0.0.1:4340/m/v1");
 		expect(

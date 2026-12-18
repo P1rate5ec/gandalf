@@ -294,6 +294,8 @@ export function planEnvironments(
 			LLM_MODEL: undefined,
 			OWNER_DATABASE_URL: base.DATABASE_URL,
 			PHONE_API_PORT: String(PORTS.phone_api),
+			// The phone's talk button uses this computer's voice box when the test drive runs one.
+			...(options.voice ? { PHONE_VOICE: "voicebox" } : {}),
 			SITE_LINK_SECRET: options.link_secret,
 			OWNER_BUSINESS_CONFIG: BUSINESS_FILE,
 			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
