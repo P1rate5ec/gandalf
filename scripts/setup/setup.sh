@@ -146,9 +146,24 @@ export PATH="$ROOT/var/bin:$PATH"
 if have pnpm && [ "$(pnpm --version 2>/dev/null)" = "$PNPM_VERSION" ]; then
 	note "pnpm $PNPM_VERSION ready ($(command -v pnpm))"
 else
-	if ! have corepack; then
+	# corepack before 0.31 carries npm signing keys that npm has since rotated, and fails with
+	# "Cannot find matching keyid". Such an old one (e.g. a global install) is passed over for ours.
+	SYSTEM_COREPACK_OK=0
+	if have corepack; then
+		COREPACK_HAVE=$(corepack --version 2>/dev/null || echo 0.0.0)
+		COREPACK_MAJOR=${COREPACK_HAVE%%.*}
+		COREPACK_MINOR=${COREPACK_HAVE#*.}
+		COREPACK_MINOR=${COREPACK_MINOR%%.*}
+		if [ "${COREPACK_MAJOR:-0}" -gt 0 ] 2>/dev/null || [ "${COREPACK_MINOR:-0}" -ge 31 ] 2>/dev/null; then
+			SYSTEM_COREPACK_OK=1
+		else
+			note "your corepack is $COREPACK_HAVE ($(command -v corepack)); before 0.31 its npm signing keys are"
+			note "out of date, so this uses corepack@$COREPACK_VERSION in var/tools instead (yours is left as it is)."
+		fi
+	fi
+	if [ "$SYSTEM_COREPACK_OK" = 0 ]; then
 		if [ ! -x var/tools/node_modules/.bin/corepack ]; then
-			note "your Node.js has no corepack (Node 25 and later do not ship it);"
+			have corepack || note "your Node.js has no corepack (Node 25 and later do not ship it);"
 			note "installing corepack@$COREPACK_VERSION from the npm registry into var/tools."
 			npm install --prefix var/tools --no-audit --no-fund --loglevel=error "corepack@$COREPACK_VERSION" >/dev/null
 		fi
@@ -244,25 +259,64 @@ if [ "$WAS_RUNNING" = 0 ]; then
 fi
 
 # --- 5. Local voice ---------------------------------------------------------------------------
+# spaCy (used by Kokoro's English front end) builds on Python 3.10 to 3.13 only; Homebrew's python3
+# can be newer, so a versioned interpreter (or one uv manages) is looked for first.
+python_ok_for_voice() {
+	"$1" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)' 2>/dev/null
+}
+voice_python() {
+	local candidate found
+	for candidate in python3.12 python3.13 python3.11 python3.10; do
+		if have "$candidate" && python_ok_for_voice "$candidate"; then
+			command -v "$candidate"
+			return 0
+		fi
+	done
+	if have uv; then
+		for candidate in 3.12 3.13 3.11 3.10; do
+			found=$(uv python find "$candidate" 2>/dev/null) || continue
+			if [ -n "$found" ] && python_ok_for_voice "$found"; then
+				echo "$found"
+				return 0
+			fi
+		done
+	fi
+	if have python3 && python_ok_for_voice python3; then
+		command -v python3
+		return 0
+	fi
+	return 1
+}
+
 say "5/6 local voice"
 VOICE_READY=0
 if [ -x var/voice/.venv/bin/python ]; then
 	VOICE_READY=1
 	note "var/voice/.venv exists; left as it is."
+	if ! python_ok_for_voice var/voice/.venv/bin/python; then
+		note "WARNING: it runs $(var/voice/.venv/bin/python --version 2>&1); the Kokoro voice needs Python 3.10 to 3.13."
+		note "Move var/voice/.venv aside and run this again to rebuild it."
+	fi
 elif [ "$PLATFORM" != darwin ] || [ "$NODE_ARCH" != arm64 ]; then
 	note "local voice uses Apple's MLX and runs on Apple Silicon Macs only."
 	note "Here the test drive runs in text mode: start it with  pnpm testdrive --no-voice"
 elif [ "$VOICE" = no ]; then
 	note "skipped (--no-voice). You can type to the test phone instead."
 else
-	note "This makes a Python venv in var/voice/.venv (MLX, mlx-audio, mlx-whisper from PyPI) and"
+	note "This makes a Python venv in var/voice/.venv (MLX, mlx-audio, mlx-whisper, misaki from PyPI) and"
 	note "downloads the speech models from Hugging Face (about 3 GB) into ~/.cache/huggingface."
 	note "Not tested by this script's author on a Mac; it follows scripts/voicebox/voicebox.py."
 	if ask "Set up local voice now?" n; then
-		have python3 || die "python3 is needed for voice (xcode-select --install, or brew install python)."
-		python3 -m venv var/voice/.venv
+		VOICE_PY=$(voice_python) || die "voice needs Python 3.10 to 3.13 (spaCy, which the Kokoro voice uses, does not build on newer ones). Install one, e.g.  brew install python@3.12  or  uv python install 3.12, then run this again."
+		note "using $VOICE_PY ($("$VOICE_PY" --version 2>&1)) for the voice venv."
+		"$VOICE_PY" -m venv var/voice/.venv
 		var/voice/.venv/bin/python -m pip install --quiet --upgrade pip
-		var/voice/.venv/bin/python -m pip install --quiet mlx mlx-audio mlx-whisper numpy soundfile huggingface_hub
+		# misaki[en] is Kokoro's English text front end; current mlx-audio needs it and does not pull it in.
+		var/voice/.venv/bin/python -m pip install --quiet mlx mlx-audio mlx-whisper numpy soundfile huggingface_hub "misaki[en]"
+		# misaki[en] pulls spacy-curated-transformers, which breaks against current torch and is not used here.
+		var/voice/.venv/bin/python -m pip uninstall --quiet -y spacy-curated-transformers >/dev/null 2>&1 || true
+		var/voice/.venv/bin/python -m spacy download en_core_web_sm >/dev/null 2>&1 ||
+			note "could not fetch spaCy's small English model now; the voice box fetches it on its first start."
 		VOICEBOX_ONLINE=1 var/voice/.venv/bin/python - <<'PY'
 import re, pathlib
 from huggingface_hub import snapshot_download
