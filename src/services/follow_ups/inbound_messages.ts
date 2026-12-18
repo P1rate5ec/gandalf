@@ -12,6 +12,7 @@ import {
 	normaliseAddress,
 } from "../../domain/automations/engine/claim_normalise.js";
 import { classifyInbound } from "../../domain/automations/engine/stops.js";
+import { redactCardNumbers } from "../../domain/safety/index.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, type ServiceDeps, type Tx } from "../deps.js";
 import { type FollowUpContext, loadContext } from "./context.js";
@@ -116,6 +117,17 @@ async function contextOrNone(
 	}
 }
 
+/*
+ * FL-98: no card number sent by text or WhatsApp is kept. The whole body is screened before
+ * the cut, so a number that straddles the bound is still caught; a body with no card number
+ * is stored exactly as it came (the screen's normalised text is used only when it removed one).
+ */
+function storedBody(body: string): string {
+	const found = redactCardNumbers(body);
+	const kept = found.redactions === 0 ? body : found.text;
+	return kept.slice(0, MAX_INBOUND_TEXT_CHARS + 1);
+}
+
 export async function recordInboundMessage(
 	deps: ServiceDeps,
 	raw: InboundMessageInput,
@@ -162,7 +174,7 @@ export async function recordInboundMessage(
 				fromNormal: address,
 				contactId: contact_id,
 				/* One character past the bound keeps "too long" true for the engine. */
-				body: input.body.slice(0, MAX_INBOUND_TEXT_CHARS + 1),
+				body: storedBody(input.body),
 				classification,
 				receivedAt: now,
 				createdAt: now,
