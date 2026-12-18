@@ -135,6 +135,9 @@ export function stack(main: Content, sub: Content): SafeHtml {
 /** A merged header ("Job · Location") reads on two lines, like the cells beneath it. */
 function headerCell(c: Column): SafeHtml {
 	const extra = c.kind === "num" ? " num" : c.kind === "time" ? " when" : "";
+	// A column of buttons or links has no visible heading; a screen reader still gets a name.
+	if (c.label === "")
+		return html`<th scope="col" role="columnheader" class="c-${c.kind}${extra}"><span class="th-hidden">Actions</span></th>`;
 	const [first = "", ...rest] = c.label.split(" · ");
 	return html`<th scope="col" role="columnheader" class="c-${c.kind}${extra}">${first}${rest.map((part) => html`<span class="th-dot"> · </span><span class="th-sub">${part}</span>`)}</th>`;
 }

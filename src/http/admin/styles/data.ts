@@ -23,6 +23,14 @@ caption .count { margin-left: var(--spacing-2); color: var(--color-text-secondar
   white-space: nowrap;
 }
 .block > .block-head + .table-panel:not(:has(~ .panel)) thead th { border-top: 0; }
+.th-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 thead th {
   padding: var(--spacing-2) var(--spacing-3);
   border-top: var(--border-width) solid var(--color-border);
