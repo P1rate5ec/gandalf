@@ -1,6 +1,8 @@
 /**
- * `pnpm testdrive [--fresh] [--no-voice] [--no-open]`: everything needed to try the receptionist
- * on this machine, in one command. Run it in the shell that holds ANTHROPIC_API_KEY.
+ * `pnpm testdrive [--fresh] [--no-voice] [--no-open] [--check]`: everything needed to try the
+ * receptionist on this machine, in one command. Run it in the shell that holds ANTHROPIC_API_KEY.
+ * `--check` asks for no key and starts no part: it finds PostgreSQL, starts the test server and
+ * makes the database if needed, says which parts would start, and exits (scripts/setup/ runs it).
  *
  * It starts, as separate processes (the two worlds stay apart, CLAUDE.md invariant 1):
  *   the voice box   local speech, when var/voice/.venv exists          127.0.0.1:4399
@@ -11,7 +13,8 @@
  *   the owner       the owner's assistant, by voice, real model        127.0.0.1:4320
  *   the website     the public site of the fictional business          127.0.0.1:4330
  *   the phone API   the owner's phone app's server (pair: pnpm phone:pair) 127.0.0.1:4340
- * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
+ * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329), whose tools
+ * are found by `findPgBin` (GANDALF_PG_BIN, pg_config, PATH, Homebrew, system folders).
  * The model key is handed to the brain and the owner process only. Each has its own token, made
  * here, at random, for this run, and never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
  * the test drive's own database first.
@@ -19,17 +22,24 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { macStatus } from "../adapters/computer/mac_driver.js";
 import { trustHelp } from "../domain/computer_use/mac_policy.js";
 import { isDirectRun } from "./open_database.js";
 import { loadTestdriveBusiness, testdriveCopy } from "./testdrive_business.js";
 import { childIsUp, takenPort } from "./testdrive_ports.js";
+import {
+	findPgBin,
+	type PgBinFound,
+	pgTool,
+	pgUser,
+	systemProbe,
+} from "./testdrive_postgres.js";
 
 const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
-const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
+const PG_DATA = "var/pg17";
 const VENV = "var/voice/.venv/bin/python";
 const TESTDRIVE_PHOTOS = "var/testdrive/photos";
 const MAC_HELPER = "var/bin/mac_computer";
@@ -69,6 +79,17 @@ const FROM_SHELL = {
 		"DATABASE_READ_DEADLINE_MS",
 		"DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS",
 		"DATABASE_MAINTENANCE_TIMEOUT_MS",
+		// Windows' own, without which a child cannot find its system folders or a temporary folder.
+		"SystemRoot",
+		"windir",
+		"ComSpec",
+		"PATHEXT",
+		"TEMP",
+		"TMP",
+		"USERPROFILE",
+		"APPDATA",
+		"LOCALAPPDATA",
+		"USERNAME",
 	],
 	brain: ["LLM_REFUSAL_FALLBACKS", "REPLY_JUDGE_MODEL", "REPLY_JUDGE_EFFORT"],
 	admin: ["ADMIN_LOGIN_FILE"],
@@ -105,11 +126,27 @@ const FROM_SHELL = {
 	],
 } as const;
 
+/**
+ * One variable of the shell by its exact name. Windows names are not case-sensitive (its PATH is
+ * often spelt `Path`), so there, and only there, the same name in another case is taken too.
+ */
+export function shellValue(
+	source: Env,
+	name: string,
+	platform: NodeJS.Platform = process.platform,
+): string | undefined {
+	if (source[name] !== undefined || platform !== "win32") return source[name];
+	const upper = name.toUpperCase();
+	const key = Object.keys(source).find((k) => k.toUpperCase() === upper);
+	return key === undefined ? undefined : source[key];
+}
+
 function fromShell(source: Env, names: readonly string[]): Env {
 	return Object.fromEntries(
-		names.flatMap((name) =>
-			source[name] === undefined ? [] : [[name, source[name]]],
-		),
+		names.flatMap((name) => {
+			const value = shellValue(source, name);
+			return value === undefined ? [] : [[name, value]];
+		}),
 	);
 }
 
@@ -291,42 +328,86 @@ const RESALE_DIR = "var/testdrive/resale";
 
 const out = (text: string): void => void process.stdout.write(`${text}\n`);
 
-function postgres(tool: string, ...args: string[]): boolean {
+function postgres(pg: PgBinFound, tool: string, ...args: string[]): boolean {
 	return (
 		spawnSync(
-			`${PG_BIN}/${tool}`,
+			pgTool(pg.bin, tool),
 			["-h", "127.0.0.1", "-p", PG_PORT, ...args],
 			{ stdio: "ignore" },
 		).status === 0
 	);
 }
 
-function prepareDatabase(fresh: boolean): string | undefined {
-	if (!postgres("pg_isready")) {
-		if (!existsSync("var/pg17/PG_VERSION"))
-			return "no test PostgreSQL under var/pg17 (see README, Real PostgreSQL proofs).";
+function prepareDatabase(pg: PgBinFound, fresh: boolean): string | undefined {
+	if (!postgres(pg, "pg_isready")) {
+		if (!existsSync(join(PG_DATA, "PG_VERSION")))
+			return `no test PostgreSQL under ${PG_DATA}. Run scripts/setup/setup.sh (setup.ps1 on Windows) once, or see README, Real PostgreSQL proofs.`;
 		spawnSync(
-			`${PG_BIN}/pg_ctl`,
+			pgTool(pg.bin, "pg_ctl"),
 			[
 				"-D",
-				"var/pg17",
+				PG_DATA,
 				"-w",
 				"-l",
-				"var/pg17/server.log",
+				join(PG_DATA, "server.log"),
 				"-o",
 				`-p ${PG_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=`,
 				"start",
 			],
 			{ stdio: "ignore" },
 		);
-		if (!postgres("pg_isready")) return "the test PostgreSQL did not start.";
+		if (!postgres(pg, "pg_isready"))
+			return `the test PostgreSQL did not start (its log: ${join(PG_DATA, "server.log")}).`;
 	}
-	if (fresh && !postgres("dropdb", "--if-exists", "--force", DATABASE))
+	const user = pgUser();
+	if (
+		fresh &&
+		!postgres(pg, "dropdb", "-U", user, "--if-exists", "--force", DATABASE)
+	)
 		return "the test drive's database could not be dropped.";
-	if (!postgres("psql", "-d", DATABASE, "-c", "select 1"))
-		if (!postgres("createdb", DATABASE))
+	if (!postgres(pg, "psql", "-U", user, "-d", DATABASE, "-c", "select 1"))
+		if (!postgres(pg, "createdb", "-U", user, DATABASE))
 			return "the test drive's database could not be created.";
 	return undefined;
+}
+
+/** How a TypeScript entry point is started: the tsx shim, or on Windows node with tsx's cli. */
+export function tsxCommand(
+	platform: NodeJS.Platform = process.platform,
+	node: string = process.execPath,
+): { command: string; prefix: string[] } {
+	return platform === "win32"
+		? { command: node, prefix: [resolve("node_modules/tsx/dist/cli.mjs")] }
+		: { command: "node_modules/.bin/tsx", prefix: [] };
+}
+
+/**
+ * The command that opens an address in a browser: Chrome on a Mac (as before), the desktop's
+ * default browser elsewhere. The address goes as one argument, never through a shell.
+ */
+export function openCommand(
+	url: string,
+	platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } {
+	if (platform === "darwin")
+		return { command: "open", args: ["-a", "Google Chrome", url] };
+	if (platform === "win32")
+		return {
+			command: "rundll32.exe",
+			args: ["url.dll,FileProtocolHandler", url],
+		};
+	return { command: "xdg-open", args: [url] };
+}
+
+/** Opens it; a missing opener is a printed line, never a crash. */
+function openPage(url: string, label: string): void {
+	const { command, args } = openCommand(url);
+	const child = spawn(command, args, { stdio: "ignore" });
+	child.on("error", () =>
+		out(
+			`testdrive: could not open a browser (${command}) for ${label}; open it yourself.`,
+		),
+	);
 }
 
 const children: { name: string; child: ChildProcess }[] = [];
@@ -429,6 +510,7 @@ async function main(): Promise<void> {
 			fresh: { type: "boolean", default: false },
 			"no-voice": { type: "boolean", default: false },
 			"no-open": { type: "boolean", default: false },
+			check: { type: "boolean", default: false },
 		},
 		strict: true,
 	});
@@ -438,6 +520,9 @@ async function main(): Promise<void> {
 	};
 	if (process.env.NODE_ENV === "production")
 		return fail("refusing to start with NODE_ENV=production.");
+	const pg = findPgBin(systemProbe(PG_DATA));
+	if (!pg.ok) return fail(pg.problem);
+	if (values.check) return check(pg.found, values.fresh, values["no-voice"]);
 	// Held in this process's memory for the brain and the owner: never written, printed or logged.
 	const key = process.env.ANTHROPIC_API_KEY || (await askHidden());
 	if (!key)
@@ -456,7 +541,7 @@ async function main(): Promise<void> {
 	);
 	if (taken !== undefined) return fail(taken);
 	const business = loadTestdriveBusiness(testdriveCopy());
-	const problem = prepareDatabase(values.fresh);
+	const problem = prepareDatabase(pg.found, values.fresh);
 	if (problem !== undefined) return fail(problem);
 	mkdirSync("var/testdrive/spool", { recursive: true, mode: 0o700 });
 
@@ -472,7 +557,7 @@ async function main(): Promise<void> {
 			owner_token: ownerToken,
 			site_token: randomBytes(32).toString("hex"),
 			link_secret: randomBytes(32).toString("hex"),
-			user: process.env.USER ?? "postgres",
+			user: pgUser(),
 			voice,
 			admin,
 		},
@@ -480,7 +565,7 @@ async function main(): Promise<void> {
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.on(signal, () => stop(0));
 
-	const tsx = "node_modules/.bin/tsx";
+	const { command: tsx, prefix: tsxArgs } = tsxCommand();
 	out(
 		`testdrive: ${business.business.spoken_name} (fictional) on ${plan.brain.LLM_MODEL}. Starting.`,
 	);
@@ -501,7 +586,7 @@ async function main(): Promise<void> {
 	const brain = start(
 		"the brain",
 		tsx,
-		["src/cli/testdrive_brain.ts"],
+		[...tsxArgs, "src/cli/testdrive_brain.ts"],
 		plan.brain,
 		true,
 	);
@@ -512,7 +597,7 @@ async function main(): Promise<void> {
 		}
 		return;
 	}
-	spawnSync(tsx, ["src/cli/testdrive_resale.ts"], {
+	spawnSync(tsx, [...tsxArgs, "src/cli/testdrive_resale.ts"], {
 		env: plan.due as NodeJS.ProcessEnv,
 		stdio: ["ignore", "inherit", "inherit"],
 		timeout: 60_000,
@@ -521,7 +606,7 @@ async function main(): Promise<void> {
 		start(
 			"the inspection",
 			tsx,
-			["src/cli/admin_server.ts"],
+			[...tsxArgs, "src/cli/admin_server.ts"],
 			plan.admin,
 			false,
 		);
@@ -532,35 +617,35 @@ async function main(): Promise<void> {
 	const due = start(
 		"the follow-ups",
 		tsx,
-		["src/cli/testdrive_follow_ups.ts"],
+		[...tsxArgs, "src/cli/testdrive_follow_ups.ts"],
 		plan.due,
 		false,
 	);
 	const assistant = start(
 		"the owner",
 		tsx,
-		["src/cli/owner_server.ts"],
+		[...tsxArgs, "src/cli/owner_server.ts"],
 		plan.owner,
 		false,
 	);
 	const phoneApi = start(
 		"the phone API",
 		tsx,
-		["src/cli/phone_api_server.ts"],
+		[...tsxArgs, "src/cli/phone_api_server.ts"],
 		plan.phone_api,
 		false,
 	);
 	const site = start(
 		"the website",
 		tsx,
-		["src/cli/site_server.ts"],
+		[...tsxArgs, "src/cli/site_server.ts"],
 		plan.site,
 		false,
 	);
 	const phone = start(
 		"the test phone",
 		tsx,
-		["src/cli/phone_server.ts"],
+		[...tsxArgs, "src/cli/phone_server.ts"],
 		plan.phone,
 		true,
 	);
@@ -609,12 +694,79 @@ async function main(): Promise<void> {
 			: "testdrive: your assistant did not come up; everything else runs.",
 	);
 	if (values["no-open"]) return;
-	spawn("open", ["-a", "Google Chrome", url], { stdio: "ignore" });
+	openPage(url, "the test phone");
 	// The page takes the token from the fragment, keeps it for the tab and clears the address.
-	if (ownerUp)
-		spawn("open", ["-a", "Google Chrome", `${owner}#token=${ownerToken}`], {
-			stdio: "ignore",
-		});
+	if (ownerUp) openPage(`${owner}#token=${ownerToken}`, "your assistant");
+}
+
+/**
+ * `--check`: no key is asked for and no part starts. The database is made ready as a real start
+ * would make it, and each part says whether it would start. Exit 0 when a start could go ahead
+ * once a key is given; 1 otherwise.
+ */
+async function check(
+	pg: PgBinFound,
+	fresh: boolean,
+	noVoice: boolean,
+): Promise<void> {
+	out(
+		`testdrive --check: PostgreSQL ${pg.major} tools from ${pg.source}: ${pg.bin}`,
+	);
+	const problem = prepareDatabase(pg, fresh);
+	if (problem !== undefined) {
+		process.stderr.write(`testdrive --check: ${problem}\n`);
+		process.exitCode = 1;
+		return;
+	}
+	out(
+		`testdrive --check: database ${DATABASE} is ready on 127.0.0.1:${PG_PORT} (login ${pgUser()}, loopback only).`,
+	);
+	const business = loadTestdriveBusiness(testdriveCopy());
+	out(
+		`testdrive --check: business: ${business.business.spoken_name} (fictional).`,
+	);
+	const voice = !noVoice && existsSync(VENV);
+	const admin = existsSync(
+		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
+	);
+	const taken = await takenPort(
+		Object.entries(PORTS)
+			.filter(([name]) => name !== "voice" || voice)
+			.filter(([name]) => name !== "admin" || admin)
+			.map(([name, port]) => ({ name, port })),
+	);
+	const parts: [string, string][] = [
+		["the brain", "yes, once a key is given"],
+		["the test phone", "yes"],
+		["the follow-ups", "yes (SIMULATED outbox)"],
+		["the owner", "yes, once a key is given"],
+		["the website", "yes"],
+		["the phone API", "yes"],
+		[
+			"the voice box",
+			voice
+				? "yes"
+				: noVoice
+					? "no (--no-voice): you type instead"
+					: `no (${VENV} is missing; it needs Apple Silicon): you type instead`,
+		],
+		[
+			"the inspection (CRM)",
+			admin
+				? "yes"
+				: "no: run `pnpm admin:set-login` yourself first (you choose the login)",
+		],
+	];
+	for (const [name, state] of parts) out(`  ${name}: ${state}`);
+	out(
+		`  the model key: ${process.env.ANTHROPIC_API_KEY ? "ANTHROPIC_API_KEY is set" : "not set; `pnpm testdrive` asks for it, hidden"}`,
+	);
+	if (taken !== undefined) {
+		process.stderr.write(`testdrive --check: ${taken}\n`);
+		process.exitCode = 1;
+		return;
+	}
+	out("testdrive --check: ports free. Ready for `pnpm testdrive`.");
 }
 
 if (isDirectRun(import.meta.url)) await main();

@@ -33,17 +33,54 @@ export async function takenPort(
 ): Promise<string | undefined> {
 	for (const { name, port } of ports)
 		if (!(await portIsFree(port)))
-			return `port ${port} (${name}) is already in use by another program. Stop that program (lsof -nP -iTCP:${port} -sTCP:LISTEN shows it), then start this again.`;
+			return `port ${port} (${name}) is already in use by another program. Stop that program (${process.platform === "win32" ? `netstat -ano | findstr :${port}` : `lsof -nP -iTCP:${port} -sTCP:LISTEN`} shows it), then start this again.`;
 	return undefined;
+}
+
+/**
+ * How listeners and parents are read on this platform: lsof and ps on macOS and Linux, PowerShell
+ * on Windows (one process id per line, and "pid ppid" per line, as lsof -t and ps print them).
+ * Each answer is a fixed command with the port as a number; nothing from outside reaches a shell.
+ */
+export function listenersCommand(
+	port: number,
+	platform: NodeJS.Platform = process.platform,
+): [string, string[]] {
+	if (!Number.isInteger(port) || port <= 0 || port > 65_535)
+		throw new RangeError(`not a port: ${port}`);
+	return platform === "win32"
+		? [
+				"powershell.exe",
+				[
+					"-NoProfile",
+					"-NonInteractive",
+					"-Command",
+					`Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess }`,
+				],
+			]
+		: ["lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]];
+}
+
+export function parentsCommand(
+	platform: NodeJS.Platform = process.platform,
+): [string, string[]] {
+	return platform === "win32"
+		? [
+				"powershell.exe",
+				[
+					"-NoProfile",
+					"-NonInteractive",
+					"-Command",
+					'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+				],
+			]
+		: ["ps", ["-axo", "pid=,ppid="]];
 }
 
 /** Process ids listening on a TCP port. Empty when nothing does, or when it cannot be told. */
 export function listeners(port: number): number[] {
-	const seen = spawnSync(
-		"lsof",
-		["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"],
-		{ encoding: "utf8", timeout: 10_000 },
-	);
+	const [command, args] = listenersCommand(port);
+	const seen = spawnSync(command, args, { encoding: "utf8", timeout: 10_000 });
 	return (seen.stdout ?? "")
 		.split("\n")
 		.map(Number)
@@ -51,10 +88,8 @@ export function listeners(port: number): number[] {
 }
 
 function parents(): Map<number, number> {
-	const seen = spawnSync("ps", ["-axo", "pid=,ppid="], {
-		encoding: "utf8",
-		timeout: 10_000,
-	});
+	const [command, args] = parentsCommand();
+	const seen = spawnSync(command, args, { encoding: "utf8", timeout: 10_000 });
 	const map = new Map<number, number>();
 	for (const line of (seen.stdout ?? "").split("\n")) {
 		const [pid, ppid] = line.trim().split(/\s+/).map(Number);

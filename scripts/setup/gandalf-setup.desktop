@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Gandalf Setup
+Comment=Set up the Gandalf local test drive (runs scripts/setup/setup.sh in a terminal)
+Exec=bash -c "bash \\"\\$(dirname \\"\\$1\\")/setup.sh\\"; echo; read -r -p \\"Press Return to close. \\" _" gandalf-setup %k
+Terminal=true
+Categories=Development;
