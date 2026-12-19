@@ -283,11 +283,13 @@ describe("the page", () => {
 			const path = form.action.replace("/approvals/", "");
 			expect(APPROVAL_ANSWERS.has(path), form.action).toBe(true);
 			expect(Object.keys(form.fields).sort(), form.action).toEqual(
-				path.startsWith("message/")
-					? ["content_sha256", "document", "from", "id"]
-					: path.startsWith("campaign/")
-						? ["content_sha256", "from", "id"]
-						: ["from", "id", "payload_sha256"],
+				path === "message/approve"
+					? ["content_sha256", "document", "flags_seen", "from", "id"]
+					: path.startsWith("message/")
+						? ["content_sha256", "document", "from", "id"]
+						: path.startsWith("campaign/")
+							? ["content_sha256", "from", "id"]
+							: ["from", "id", "payload_sha256"],
 			);
 			expect(form.fields.from).toBe("approvals");
 		}

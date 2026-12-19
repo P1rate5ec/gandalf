@@ -7,7 +7,19 @@
 	},
 	"files": {
 		"ignoreUnknown": true,
-		"includes": ["src/**", "tests/**", "scripts/**", "*.ts"]
+		"includes": [
+			"src/**",
+			"tests/**",
+			"scripts/**",
+			"*.ts",
+			"mobile/**",
+			"!mobile/node_modules",
+			"!mobile/ios",
+			"!mobile/android",
+			"!mobile/.expo",
+			"!mobile/dist",
+			"!mobile/assets"
+		]
 	},
 	"formatter": {
 		"enabled": true,
@@ -31,5 +43,43 @@
 				"organizeImports": "on"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["mobile/**"],
+			"formatter": {
+				"lineWidth": 160
+			},
+			"linter": {
+				"rules": {
+					"style": {
+						"noNonNullAssertion": "off"
+					},
+					"correctness": {
+						"noReactNativeRawText": "off"
+					},
+					"suspicious": {
+						"noArrayIndexKey": "warn"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["mobile/src/__tests__/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noNonNullAssertion": "off"
+					},
+					"correctness": {
+						"noComponentHookFactories": "off",
+						"noUnsafeOptionalChaining": "off"
+					},
+					"suspicious": {
+						"noExportsInTest": "off"
+					}
+				}
+			}
+		}
+	]
 }

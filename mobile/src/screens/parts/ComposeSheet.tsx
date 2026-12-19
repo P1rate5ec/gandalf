@@ -52,7 +52,12 @@ export function ComposeSheet({
 	};
 
 	return (
-		<Sheet visible={visible} title={`Message ${name}`} detail="This makes a draft. It waits in Approve and goes out only when you approve it." onClose={onClose}>
+		<Sheet
+			visible={visible}
+			title={`Message ${name}`}
+			detail="This makes a draft. It waits in Approve and goes out only when you approve it."
+			onClose={onClose}
+		>
 			<Chips
 				label="Send by"
 				value={channel}
@@ -70,7 +75,14 @@ export function ComposeSheet({
 					{problem}
 				</Txt>
 			) : null}
-			<Button label="Save draft for approval" icon="create-outline" onPress={() => void save()} busy={busy} disabled={!body.trim() || card} testID="compose-save" />
+			<Button
+				label="Save draft for approval"
+				icon="create-outline"
+				onPress={() => void save()}
+				busy={busy}
+				disabled={!body.trim() || card}
+				testID="compose-save"
+			/>
 			<Button label="Cancel" kind="secondary" onPress={onClose} />
 		</Sheet>
 	);

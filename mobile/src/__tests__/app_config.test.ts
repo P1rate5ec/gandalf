@@ -1,9 +1,10 @@
 // The store build's configuration (D-159): identifiers, build numbers, permissions and the EAS
 // profiles, checked without the network. `npm run config:check` checks what `expo config` prints.
+
+import type { ExpoConfig } from "expo/config";
+import config, { BLOCKED_ANDROID_PERMISSIONS, BUILD, variantOf, withProduction } from "../../app.config";
 import appJson from "../../app.json";
 import eas from "../../eas.json";
-import config, { BLOCKED_ANDROID_PERMISSIONS, BUILD, variantOf, withProduction } from "../../app.config";
-import type { ExpoConfig } from "expo/config";
 
 const base = appJson.expo as unknown as ExpoConfig;
 const ID = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
@@ -66,6 +67,7 @@ describe("eas.json", () => {
 		expect(eas.build.production.distribution).toBe("store");
 		expect(eas.submit.production).toEqual({});
 		const text = JSON.stringify(eas);
-		for (const never of ["appleId", "ascAppId", "appleTeamId", "serviceAccountKeyPath", "password", "token", "secret", "owner", "projectId"]) expect(text).not.toContain(never);
+		for (const never of ["appleId", "ascAppId", "appleTeamId", "serviceAccountKeyPath", "password", "token", "secret", "owner", "projectId"])
+			expect(text).not.toContain(never);
 	});
 });

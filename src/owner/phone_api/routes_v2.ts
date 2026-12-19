@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { leadSourceWords } from "../../domain/lead/source.js";
 import { simulateFunction } from "../../services/follow_ups/board.js";
 import { runFollowUps } from "../../services/follow_ups/run.js";
 import {
@@ -28,6 +29,7 @@ import { listUnanswered } from "../../services/owner_day/unanswered.js";
 import { type PhoneContext, send } from "./app.js";
 import { messageNow } from "./approvals.js";
 import { registerRecurring } from "./routes_recurring.js";
+import { callSpam, registerSpam } from "./routes_spam.js";
 import { jobSummary } from "./routes_v1.js";
 import { registerV2Office } from "./routes_v2_office.js";
 import { registerV2Stock } from "./routes_v2_stock.js";
@@ -91,6 +93,7 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 				urgent: c.urgent,
 				simulated: c.simulated,
 				end_reason: c.end_reason,
+				spam: c.spam_reason,
 			})),
 			next_before:
 				rows.length === 50 ? isoOrNull(rows.at(-1)?.started_at) : null,
@@ -116,6 +119,8 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 			urgent: call.urgent,
 			simulated: call.isSimulated,
 			end_reason: call.endReason,
+			// D-188: why code screened it as spam (null when not), and whether its number is blocked.
+			spam: (await callSpam(ctx, call.id)) ?? null,
 			// The call note: what the call left behind, in code's words, and its stored summary.
 			note: {
 				left: line === undefined ? null : clean(line.line),
@@ -215,6 +220,9 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 			details: cleanOrNull(l.details),
 			verified: l.is_verified,
 			call_id: l.call_id,
+			// D-187: where it came from, and fixed words for it ("Unknown" when not recorded).
+			source: l.source,
+			source_words: leadSourceWords(l.source),
 		})),
 	}));
 
@@ -408,6 +416,14 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 						"has_document",
 						"This message carries a document: make a new version of it.",
 					);
+				case "holds_card":
+					// FL-340: new words cannot mend an address or a name that may hold a card number.
+					return send(
+						reply,
+						409,
+						"holds_card",
+						"Its address or the person's name may hold a card number. Decline it.",
+					);
 				case "not_found":
 				case "not_waiting":
 					return send(reply, 404, "not_found", "No such message waits.");
@@ -495,4 +511,5 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 	registerV2Office(app, ctx);
 	registerV2Stock(app, ctx);
 	registerRecurring(app, ctx);
+	registerSpam(app, ctx);
 }

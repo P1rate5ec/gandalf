@@ -17,12 +17,27 @@ const NOTE =
 type Found = Omit<WebsiteFact, "proposal_id" | "state" | "created_at" | "now">;
 
 const SITE_FACTS = (site: string): Found[] => [
-	{ path: "business.name", title: "Business name", value_json: '"Birchline Builders"', shown: "Birchline Builders", quote: "Birchline Builders", source_url: site },
-	{ path: "website.contact.phone_e164", title: "Public phone number", value_json: '"+14165550142"', shown: "+14165550142", quote: "Call us at (416) 555-0142", source_url: site },
+	{
+		path: "business.name",
+		title: "Business name",
+		value_json: '"Birchline Builders"',
+		shown: "Birchline Builders",
+		quote: "Birchline Builders",
+		source_url: site,
+	},
+	{
+		path: "website.contact.phone_e164",
+		title: "Public phone number",
+		value_json: '"+14165550142"',
+		shown: "+14165550142",
+		quote: "Call us at (416) 555-0142",
+		source_url: site,
+	},
 	{
 		path: "hours.weekly",
 		title: "Opening hours (for open or closed)",
-		value_json: '[{"close":"17:00","day":1,"open":"08:00"},{"close":"17:00","day":2,"open":"08:00"},{"close":"17:00","day":3,"open":"08:00"},{"close":"17:00","day":4,"open":"08:00"},{"close":"17:00","day":5,"open":"08:00"}]',
+		value_json:
+			'[{"close":"17:00","day":1,"open":"08:00"},{"close":"17:00","day":2,"open":"08:00"},{"close":"17:00","day":3,"open":"08:00"},{"close":"17:00","day":4,"open":"08:00"},{"close":"17:00","day":5,"open":"08:00"}]',
 		shown: "Mon 08:00 to 17:00; Tue 08:00 to 17:00; Wed 08:00 to 17:00; Thu 08:00 to 17:00; Fri 08:00 to 17:00; closed Sun, Sat",
 		quote: "Monday - Friday: 8:00 AM - 5:00 PM; Saturday and Sunday: Closed",
 		source_url: `${site}contact`,
@@ -46,7 +61,8 @@ const SITE_FACTS = (site: string): Found[] => [
 	{
 		path: "topics.warranty",
 		title: "Warranty",
-		value_json: '{"answer":"Every job comes with a two-year workmanship warranty on labour.","approved_by":"owner, from the website","approved_on":"2026-12-13"}',
+		value_json:
+			'{"answer":"Every job comes with a two-year workmanship warranty on labour.","approved_by":"owner, from the website","approved_on":"2026-12-13"}',
 		shown: "Every job comes with a two-year workmanship warranty on labour.",
 		quote: "Every job comes with a two-year workmanship warranty on labour.",
 		source_url: site,
@@ -74,7 +90,11 @@ export class MockOnboard {
 		const v = this.file.get(path);
 		if (v === undefined) return "Not known";
 		const parsed = JSON.parse(v) as unknown;
-		return typeof parsed === "string" ? parsed : typeof parsed === "object" && parsed !== null && "answer" in parsed ? String((parsed as { answer: unknown }).answer) : v;
+		return typeof parsed === "string"
+			? parsed
+			: typeof parsed === "object" && parsed !== null && "answer" in parsed
+				? String((parsed as { answer: unknown }).answer)
+				: v;
 	}
 
 	private withNow(f: WebsiteFact): WebsiteFact {
@@ -85,13 +105,57 @@ export class MockOnboard {
 		const has = (p: string) => this.file.has(p);
 		const step = (s: SetupStep) => s;
 		const steps: SetupStep[] = [
-			step({ key: "business", title: "Business facts", state: has("business.name") && has("topics.services") ? "done" : "todo", detail: `${this.file.size} of 20 facts are in.`, optional: false, action: "import" }),
-			step({ key: "hours", title: "Opening hours", state: "todo", detail: has("hours.weekly") ? "Hours are in but the time zone is not, so open or closed is not known yet." : "No hours yet: callers are told someone will follow up.", optional: false, action: "import" }),
-			step({ key: "service_area", title: "Service area", state: has("topics.service_area") ? "done" : "todo", detail: has("topics.service_area") ? "Where you work is in." : "Where you work is not in yet.", optional: false, action: "import" }),
-			step({ key: "phone_line", title: "Phone line", state: "todo", detail: "No real call has reached Gandalf yet. Connecting your phone number is done with Bobby; until then, try it with a practice call.", optional: false, action: "practice" }),
-			step({ key: "connections", title: "Connections", state: "todo", detail: "Gmail, Calendar or QuickBooks: none is on. This step is optional.", optional: true, action: "connections" }),
+			step({
+				key: "business",
+				title: "Business facts",
+				state: has("business.name") && has("topics.services") ? "done" : "todo",
+				detail: `${this.file.size} of 20 facts are in.`,
+				optional: false,
+				action: "import",
+			}),
+			step({
+				key: "hours",
+				title: "Opening hours",
+				state: "todo",
+				detail: has("hours.weekly")
+					? "Hours are in but the time zone is not, so open or closed is not known yet."
+					: "No hours yet: callers are told someone will follow up.",
+				optional: false,
+				action: "import",
+			}),
+			step({
+				key: "service_area",
+				title: "Service area",
+				state: has("topics.service_area") ? "done" : "todo",
+				detail: has("topics.service_area") ? "Where you work is in." : "Where you work is not in yet.",
+				optional: false,
+				action: "import",
+			}),
+			step({
+				key: "phone_line",
+				title: "Phone line",
+				state: "todo",
+				detail: "No real call has reached Gandalf yet. Connecting your phone number is done with Bobby; until then, try it with a practice call.",
+				optional: false,
+				action: "practice",
+			}),
+			step({
+				key: "connections",
+				title: "Connections",
+				state: "todo",
+				detail: "Gmail, Calendar or QuickBooks: none is on. This step is optional.",
+				optional: true,
+				action: "connections",
+			}),
 			step({ key: "pairing", title: "Phone paired", state: "done", detail: "1 phone is paired.", optional: false, action: "pairing" }),
-			step({ key: "alerts", title: "Alerts", state: "todo", detail: "No phone takes alerts yet. Turn them on in Settings on the phone.", optional: false, action: "alerts" }),
+			step({
+				key: "alerts",
+				title: "Alerts",
+				state: "todo",
+				detail: "No phone takes alerts yet. Turn them on in Settings on the phone.",
+				optional: false,
+				action: "alerts",
+			}),
 		];
 		const required = steps.filter((s) => !s.optional);
 		const done = required.filter((s) => s.state === "done").length;
@@ -105,18 +169,46 @@ export class MockOnboard {
 	read(address: string): ImportView {
 		const typed = address.trim();
 		const host = /^(?:https?:\/\/)?([^/:?#\s]+)/i.exec(typed)?.[1]?.toLowerCase() ?? "";
-		if (typed.length < 3 || typed.length > 300 || /\s/.test(typed) || !/\./.test(host) || /^\d+(\.\d+){3}$/.test(host) || host === "localhost" || /\.(local|internal|lan)$/.test(host))
+		if (
+			typed.length < 3 ||
+			typed.length > 300 ||
+			/\s/.test(typed) ||
+			!/\./.test(host) ||
+			/^\d+(\.\d+){3}$/.test(host) ||
+			host === "localhost" ||
+			/\.(local|internal|lan)$/.test(host)
+		)
 			refuse(422, "bad_address", "That is not an address Gandalf reads. Use your public website, such as https://www.example.com.");
-		if (host.startsWith("intranet."))
-			refuse(422, "blocked_address", "That address leads inside a private network, so it is not read.");
+		if (host.startsWith("intranet.")) refuse(422, "blocked_address", "That address leads inside a private network, so it is not read.");
 		const site = `https://${host}/`;
 		const at = this.now().toISOString();
 		this.facts = this.facts.map((f) => (f.state === "proposed" ? { ...f, state: "superseded" } : f));
 		const fresh = SITE_FACTS(site)
 			.filter((f) => this.file.get(f.path) !== f.value_json)
-			.map((f): WebsiteFact => ({ ...f, proposal_id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, "0")}`, state: "proposed", created_at: at, now: this.shownNow(f.path) }));
+			.map(
+				(f): WebsiteFact => ({
+					...f,
+					proposal_id: `00000000-0000-4000-8000-${String(++this.n).padStart(12, "0")}`,
+					state: "proposed",
+					created_at: at,
+					now: this.shownNow(f.path),
+				}),
+			);
 		this.facts = [...fresh, ...this.facts.filter((f) => f.state !== "superseded")];
-		this.last = { import_id: `00000000-0000-4000-9000-${String(this.n).padStart(12, "0")}`, address: site, state: "done", outcome: null, failure_words: null, pages: [{ url: site, result: "read" }, { url: `${site}contact`, result: "read" }], facts: fresh.length, used_model: false, finished_at: at };
+		this.last = {
+			import_id: `00000000-0000-4000-9000-${String(this.n).padStart(12, "0")}`,
+			address: site,
+			state: "done",
+			outcome: null,
+			failure_words: null,
+			pages: [
+				{ url: site, result: "read" },
+				{ url: `${site}contact`, result: "read" },
+			],
+			facts: fresh.length,
+			used_model: false,
+			finished_at: at,
+		};
 		return { import: this.last, facts: fresh, skipped: [] };
 	}
 
@@ -145,7 +237,9 @@ export class MockOnboard {
 	call(name: string): PracticeCall {
 		const q = QUESTIONS.find((x) => x.name === name);
 		if (!q) return refuse(404, "not_found", "There is no such practice question.");
-		const greeting = this.file.has("business.name") ? `Thanks for calling ${this.shownNow("business.name")}. This is an automated assistant. How can I help?` : "Thanks for calling. This is an automated assistant. How can I help?";
+		const greeting = this.file.has("business.name")
+			? `Thanks for calling ${this.shownNow("business.name")}. This is an automated assistant. How can I help?`
+			: "Thanks for calling. This is an automated assistant. How can I help?";
 		const answer = this.file.has(q.topic) ? this.shownNow(q.topic) : NOT_KNOWN;
 		return {
 			practice: true,

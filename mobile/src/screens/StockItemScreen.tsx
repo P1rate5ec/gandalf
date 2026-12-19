@@ -52,7 +52,10 @@ export default function StockItemScreen({ pick = pickPhoto }: { pick?: (source: 
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="stock-notice" /> : null}
 			<Loaded r={r}>
 				{(s) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<Card>
 								<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -81,7 +84,14 @@ export default function StockItemScreen({ pick = pickPhoto }: { pick?: (source: 
 								<View style={styles.photos}>
 									{s.photos.map((p) => (
 										<View key={p.id} style={styles.photo}>
-											<AuthPhoto owner="stock" ownerId={s.id} photoId={p.id} label={`Photo from ${formatDay(p.at, tz)}`} style={styles.picture} testID={`stock-photo-${p.id}`} />
+											<AuthPhoto
+												owner="stock"
+												ownerId={s.id}
+												photoId={p.id}
+												label={`Photo from ${formatDay(p.at, tz)}`}
+												style={styles.picture}
+												testID={`stock-photo-${p.id}`}
+											/>
 											<Txt variant="tiny" muted>
 												{formatDay(p.at, tz)}
 											</Txt>

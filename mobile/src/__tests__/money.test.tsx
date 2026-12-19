@@ -56,7 +56,15 @@ describe("unsupported_currency (422)", () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const inv = await api.invoice(U(100));
 		const yen = (m: { minor: number; currency: string }) => ({ ...m, currency: "JPY" });
-		jest.spyOn(api, "invoice").mockResolvedValue({ ...inv, total: yen(inv.total), balance: yen(inv.balance), paid: yen(inv.paid), subtotal: yen(inv.subtotal), credited: yen(inv.credited), tax: inv.tax ? yen(inv.tax) : null });
+		jest.spyOn(api, "invoice").mockResolvedValue({
+			...inv,
+			total: yen(inv.total),
+			balance: yen(inv.balance),
+			paid: yen(inv.paid),
+			subtotal: yen(inv.subtotal),
+			credited: yen(inv.credited),
+			tax: inv.tax ? yen(inv.tax) : null,
+		});
 		const pay = jest.spyOn(api, "recordPayment");
 		await renderScreen(<InvoiceScreen confirm={async () => ({ ok: true })} />, api);
 		await fireEvent.press(await screen.findByTestId("invoice-pay"));
@@ -68,6 +76,8 @@ describe("unsupported_currency (422)", () => {
 	it("the practice computer refuses a payment that isn't in hundredths", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const inv = await api.invoice(U(100));
-		await expect(api.recordPayment(U(100), { total_minor: inv.total.minor, number: inv.number }, { minor: 500, currency: "KWD" }, "cash", "2026-12-13")).rejects.toMatchObject({ code: "unsupported_currency", status: 422 });
+		await expect(
+			api.recordPayment(U(100), { total_minor: inv.total.minor, number: inv.number }, { minor: 500, currency: "KWD" }, "cash", "2026-12-13"),
+		).rejects.toMatchObject({ code: "unsupported_currency", status: 422 });
 	});
 });

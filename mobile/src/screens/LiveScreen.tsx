@@ -77,10 +77,23 @@ export default function LiveScreen({ pollMs = LIVE_LIST_POLL_MS }: { pollMs?: nu
 					<ErrorView error={error} onRetry={refresh} />
 				)
 			) : (
-				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.primary} />}>
-					<Button label="Missed-call text-back" kind="secondary" icon="chatbubble-ellipses-outline" onPress={() => router.push("/text-back" as never)} testID="live-text-back" />
+				<ScrollView
+					contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }}
+					refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.primary} />}
+				>
+					<Button
+						label="Missed-call text-back"
+						kind="secondary"
+						icon="chatbubble-ellipses-outline"
+						onPress={() => router.push("/text-back" as never)}
+						testID="live-text-back"
+					/>
 					{calls.length === 0 ? (
-						<EmptyView icon="call-outline" title="Nobody on the line" detail="When someone is on a call or chat with the receptionist, it shows here. You can read along and step in." />
+						<EmptyView
+							icon="call-outline"
+							title="Nobody on the line"
+							detail="When someone is on a call or chat with the receptionist, it shows here. You can read along and step in."
+						/>
 					) : (
 						calls.map((c) => (
 							<Card key={c.id}>
@@ -95,7 +108,13 @@ export default function LiveScreen({ pollMs = LIVE_LIST_POLL_MS }: { pollMs?: nu
 								<Txt variant="small" muted>
 									Started {formatWhen(c.started_at, tz)}
 								</Txt>
-								<Button label="Read along" icon="eye-outline" onPress={() => router.push(`/live/${encodeURIComponent(c.id)}` as never)} accessibilityLabel={`Read along: ${whoIsOn(c)}`} testID={`live-open-${c.id}`} />
+								<Button
+									label="Read along"
+									icon="eye-outline"
+									onPress={() => router.push(`/live/${encodeURIComponent(c.id)}` as never)}
+									accessibilityLabel={`Read along: ${whoIsOn(c)}`}
+									testID={`live-open-${c.id}`}
+								/>
 							</Card>
 						))
 					)}

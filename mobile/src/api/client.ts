@@ -1,3 +1,29 @@
+import { bytesToBase64 } from "../lib/base64";
+import { checkAddress, originOf } from "./address";
+import type { AskConversationPage, AskConversationView } from "./chats";
+import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
+import type { ChecklistAdded, ChecklistTicked, ClockedIn, ClockedOut, JobChecklist, JobTime, TimeEntry } from "./jobsched";
+import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
+import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
+import type {
+	BuilderLine,
+	NewQuote,
+	PriceBookItem,
+	Priced,
+	QuoteAnswer,
+	QuoteDraft,
+	QuoteForEdit,
+	QuoteMade,
+	QuotePreview,
+	QuoteRevision,
+	QuoteSubjects,
+	QuoteTemplate,
+	QuoteTemplateDetail,
+} from "./quotes";
+import type { Report, ReportPeriod, Review, ReviewsView, WeeklyBrief } from "./reviews";
+import type { Routine, RoutineProposal, RoutineRun } from "./routines";
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import type {
 	ApiErrorBody,
 	Approval,
@@ -11,8 +37,8 @@ import type {
 	ChangeResult,
 	Connection,
 	ConnectionGone,
-	ConnectionsList,
 	ConnectionSync,
+	ConnectionsList,
 	ContactDetail,
 	ContactSummary,
 	DocChannel,
@@ -34,6 +60,7 @@ import type {
 	Money,
 	MoneyView,
 	OwnerAlert,
+	PayLinkChannel,
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
@@ -43,6 +70,7 @@ import type {
 	SeenInvoice,
 	SeenRequest,
 	SeenTask,
+	SpamActionResult,
 	StockDetail,
 	StockItem,
 	StockRequest,
@@ -57,30 +85,7 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
-import type {
-	BuilderLine,
-	NewQuote,
-	PriceBookItem,
-	Priced,
-	QuoteAnswer,
-	QuoteDraft,
-	QuoteForEdit,
-	QuoteMade,
-	QuotePreview,
-	QuoteRevision,
-	QuoteSubjects,
-	QuoteTemplate,
-	QuoteTemplateDetail,
-} from "./quotes";
-import type { Report, ReportPeriod, Review, ReviewsView, WeeklyBrief } from "./reviews";
-import type { Routine, RoutineProposal, RoutineRun } from "./routines";
-import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
-import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
-import { bytesToBase64 } from "../lib/base64";
-import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
-import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
-import type { StyleOverrides, StylePreview, StyleView } from "./style";
-import { checkAddress, originOf } from "./address";
+import type { Usage } from "./usage";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -91,8 +96,10 @@ export const MAX_CAPTION = 300;
 /** The picture's own first bytes say what it is; the phone shows only JPEG, PNG or WebP. */
 export function sniffImage(b: Uint8Array): LoadedPhoto["type"] | null {
 	if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-	if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "image/png";
-	if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP") return "image/webp";
+	if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a)
+		return "image/png";
+	if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP")
+		return "image/webp";
 	return null;
 }
 
@@ -221,8 +228,7 @@ export class GandalfClient implements GandalfApi {
 		} catch {
 			// No detail from the network layer is shown or logged: it can carry the URL and headers.
 			// A change that timed out may have reached the computer and been done (D-159): say so.
-			if (method === "POST" && controller?.signal.aborted === true)
-				throw new ApiError("offline", "no_answer", "The computer didn't answer in time.", null);
+			if (method === "POST" && controller?.signal.aborted === true) throw new ApiError("offline", "no_answer", "The computer didn't answer in time.", null);
 			throw new ApiError("offline", "offline", PLAIN.offline, null);
 		} finally {
 			if (timer) clearTimeout(timer);
@@ -233,7 +239,12 @@ export class GandalfClient implements GandalfApi {
 		const from = typeof res.url === "string" ? res.url : "";
 		const elsewhere = from !== "" && (this.baseOrigin === null || originOf(from) !== this.baseOrigin);
 		if (elsewhere || res.redirected || (res.status >= 300 && res.status < 400)) {
-			throw new ApiError("bad_answer", "redirected", "That address sent the phone somewhere else. The phone did not follow. Check the computer's address.", res.status);
+			throw new ApiError(
+				"bad_answer",
+				"redirected",
+				"That address sent the phone somewhere else. The phone did not follow. Check the computer's address.",
+				res.status,
+			);
 		}
 		return res;
 	}
@@ -279,11 +290,7 @@ export class GandalfClient implements GandalfApi {
 		return this.request<{ approvals: Approval[]; unreadable?: string[] }>("GET", "/approvals");
 	}
 	answerApproval(id: string, answer: ApprovalAnswer, shownSha256: string) {
-		return this.request<{ outcome: ApprovalOutcome }>(
-			"POST",
-			`/approvals/${encodeURIComponent(id)}`,
-			{ answer, shown_sha256: shownSha256 },
-		);
+		return this.request<{ outcome: ApprovalOutcome }>("POST", `/approvals/${encodeURIComponent(id)}`, { answer, shown_sha256: shownSha256 });
 	}
 	ask(text: string, conversationId?: string) {
 		const body: { text: string; conversation_id?: string } = { text };
@@ -295,6 +302,13 @@ export class GandalfClient implements GandalfApi {
 	}
 	stopAsk(taskId: string) {
 		return this.request<{ stopped: boolean }>("POST", `/ask/${encodeURIComponent(taskId)}/stop`);
+	}
+	askConversations(opts?: { before?: string; limit?: number }) {
+		const q = [opts?.limit ? `limit=${opts.limit}` : "", opts?.before ? `before=${encodeURIComponent(opts.before)}` : ""].filter(Boolean).join("&");
+		return this.request<AskConversationPage>("GET", `/ask/conversations${q ? `?${q}` : ""}`);
+	}
+	askConversation(id: string) {
+		return this.request<AskConversationView>("GET", `/ask/conversations/${encodeURIComponent(id)}`);
 	}
 	jobs() {
 		return this.request<{ jobs: JobSummary[] }>("GET", "/jobs");
@@ -332,6 +346,15 @@ export class GandalfClient implements GandalfApi {
 	}
 	call(id: string) {
 		return this.request<Call>("GET", `/calls/${enc(id)}`);
+	}
+	blockNumber(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/block`);
+	}
+	unblockNumber(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/unblock`);
+	}
+	callNotSpam(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/not-spam`);
 	}
 	contacts(q?: string) {
 		const query = q?.trim() ? `?q=${enc(q.trim().slice(0, 100))}` : "";
@@ -429,6 +452,21 @@ export class GandalfClient implements GandalfApi {
 	disputeInvoice(id: string, disputed: boolean) {
 		return this.request<{ invoice_id: string }>("POST", `/invoices/${enc(id)}/dispute`, { disputed });
 	}
+	sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel) {
+		return this.request<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>(
+			"POST",
+			`/invoices/${enc(id)}/pay-link`,
+			{
+				total_minor: seen.total_minor,
+				number: seen.number,
+				balance_minor: balanceMinor,
+				channel,
+			},
+		);
+	}
+	payLinkSeen(id: string) {
+		return this.request<{ seen: number }>("POST", `/invoices/${enc(id)}/pay-link/seen`, {});
+	}
 	stockItem(id: string) {
 		return this.request<StockDetail>("GET", `/stock/${enc(id)}`);
 	}
@@ -454,7 +492,8 @@ export class GandalfClient implements GandalfApi {
 		} catch {
 			throw new ApiError("offline", "offline", PLAIN.offline, null);
 		}
-		if (bytes.length > MAX_PHOTO_BYTES + 1024 * 1024) throw new ApiError("bad_answer", "not_a_photo", "That photo is too big for the phone to show.", res.status);
+		if (bytes.length > MAX_PHOTO_BYTES + 1024 * 1024)
+			throw new ApiError("bad_answer", "not_a_photo", "That photo is too big for the phone to show.", res.status);
 		const type = sniffImage(bytes);
 		if (!type) throw new ApiError("bad_answer", "not_a_photo", "The computer sent something that isn't a photo.", res.status);
 		return { uri: `data:${type};base64,${bytesToBase64(bytes)}`, type, bytes: bytes.length };
@@ -472,6 +511,43 @@ export class GandalfClient implements GandalfApi {
 	}
 	addJobNote(jobId: string, text: string, source: NoteSource, opts?: Replay) {
 		return this.request<JobNoteAdded>("POST", `/jobs/${enc(jobId)}/notes`, { text, source }, undefined, opts);
+	}
+	// --- jobsched (D-185, D-186): a job's checklist and time ------------------------------------
+	jobChecklist(jobId: string) {
+		return this.request<JobChecklist>("GET", `/jobs/${enc(jobId)}/checklist`);
+	}
+	addChecklistItem(jobId: string, label: string, opts?: Replay) {
+		return this.request<ChecklistAdded>("POST", `/jobs/${enc(jobId)}/checklist`, { label }, undefined, opts);
+	}
+	tickChecklistItem(jobId: string, itemId: string, done: boolean, at: string, opts?: Replay) {
+		return this.request<ChecklistTicked>("POST", `/jobs/${enc(jobId)}/checklist/${enc(itemId)}/tick`, { done, at }, undefined, opts);
+	}
+	reorderChecklist(jobId: string, itemIds: string[]) {
+		return this.request<{ job_id: string; count: number }>("POST", `/jobs/${enc(jobId)}/checklist/order`, { item_ids: itemIds });
+	}
+	removeChecklistItem(jobId: string, itemId: string) {
+		return this.request<{ item_id: string; job_id: string; removed: true }>("POST", `/jobs/${enc(jobId)}/checklist/${enc(itemId)}/remove`, {});
+	}
+	saveChecklistTemplate(jobId: string) {
+		return this.request<{ job_type: string; lines: number }>("POST", `/jobs/${enc(jobId)}/checklist/template/save`, {});
+	}
+	applyChecklistTemplate(jobId: string) {
+		return this.request<{ job_id: string; added: number }>("POST", `/jobs/${enc(jobId)}/checklist/template/apply`, {});
+	}
+	jobTime(jobId: string) {
+		return this.request<JobTime>("GET", `/jobs/${enc(jobId)}/time`);
+	}
+	clockIn(jobId: string, at: string, opts?: Replay) {
+		return this.request<ClockedIn>("POST", `/jobs/${enc(jobId)}/time/clock-in`, { at }, undefined, opts);
+	}
+	clockOut(jobId: string, at: string, opts?: Replay) {
+		return this.request<ClockedOut>("POST", `/jobs/${enc(jobId)}/time/clock-out`, { at }, undefined, opts);
+	}
+	editTimeEntry(jobId: string, entryId: string, startedAt: string, endedAt: string | null) {
+		return this.request<TimeEntry>("POST", `/jobs/${enc(jobId)}/time/${enc(entryId)}/edit`, { started_at: startedAt, ended_at: endedAt });
+	}
+	removeTimeEntry(jobId: string, entryId: string) {
+		return this.request<{ entry_id: string; job_id: string; removed: true }>("POST", `/jobs/${enc(jobId)}/time/${enc(entryId)}/remove`, {});
 	}
 	stockRequests(status?: StockRequestStatus) {
 		const q = status ? `?status=${enc(status)}` : "";
@@ -508,7 +584,10 @@ export class GandalfClient implements GandalfApi {
 		return this.request<ImportView>("POST", "/onboard/import", { address }, ONBOARD_TIMEOUT_MS);
 	}
 	acceptFact(fact: WebsiteFact) {
-		return this.request<{ fact: WebsiteFact | null; note: string }>("POST", `/onboard/facts/${enc(fact.proposal_id)}/accept`, { path: fact.path, value_json: fact.value_json });
+		return this.request<{ fact: WebsiteFact | null; note: string }>("POST", `/onboard/facts/${enc(fact.proposal_id)}/accept`, {
+			path: fact.path,
+			value_json: fact.value_json,
+		});
 	}
 	rejectFact(id: string) {
 		return this.request<{ fact: WebsiteFact | null }>("POST", `/onboard/facts/${enc(id)}/reject`);
@@ -655,6 +734,14 @@ export class GandalfClient implements GandalfApi {
 	}
 	setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
 		return this.request<{ settings: WeeklyBrief }>("POST", "/reports/weekly-brief", { enabled: s.enabled, weekday: s.weekday, at: s.at });
+	}
+
+	// --- usage and the lead-won tap (lane settler, D-183, D-184) ---------------------------------
+	usage() {
+		return this.request<Usage>("GET", "/usage");
+	}
+	markLeadWon(estimateId: string) {
+		return this.request<{ lead_id: string; status: "won" }>("POST", `/estimates/${enc(estimateId)}/lead-won`, {});
 	}
 
 	// --- pushvoice (D-158) ------------------------------------------------------------------

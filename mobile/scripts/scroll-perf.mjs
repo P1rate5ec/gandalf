@@ -25,7 +25,15 @@ const STEP = 40;
 const SCROLL_MS = 5000;
 const BUDGET_MS = 1000 / 60;
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".ttf": "font/ttf", ".png": "image/png", ".ico": "image/x-icon" };
+const TYPES = {
+	".html": "text/html",
+	".js": "text/javascript",
+	".css": "text/css",
+	".json": "application/json",
+	".ttf": "font/ttf",
+	".png": "image/png",
+	".ico": "image/x-icon",
+};
 const server = createServer((req, res) => {
 	const path = decodeURIComponent((req.url ?? "/").split("?")[0]);
 	let file = join(root, path);
@@ -54,7 +62,13 @@ function stats(deltas) {
 	const s = [...deltas].sort((a, b) => a - b);
 	const q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0;
 	const over = deltas.filter((d) => d > BUDGET_MS + 0.5).length;
-	return { frames: deltas.length, p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +(s[s.length - 1] ?? 0).toFixed(1), overPct: +((100 * over) / Math.max(1, deltas.length)).toFixed(1) };
+	return {
+		frames: deltas.length,
+		p50: +q(0.5).toFixed(1),
+		p95: +q(0.95).toFixed(1),
+		max: +(s[s.length - 1] ?? 0).toFixed(1),
+		overPct: +((100 * over) / Math.max(1, deltas.length)).toFixed(1),
+	};
 }
 
 /**
@@ -157,7 +171,10 @@ for (const [name, path] of [
 	for (let i = 0; i < 6; i++) {
 		await page.getByTestId("ask-input").fill(`What does my day look like, part ${i + 1}?`);
 		await page.getByTestId("ask-send").click();
-		await page.getByTestId("ask-steps").waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
+		await page
+			.getByTestId("ask-steps")
+			.waitFor({ state: "detached", timeout: 30_000 })
+			.catch(() => {});
 		await page.waitForTimeout(300);
 	}
 	const runs = [];

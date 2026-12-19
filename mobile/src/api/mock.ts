@@ -3,25 +3,27 @@
 // It answers like the real API as built (same shapes, same refusals, same rules): simulation is
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
-import { amountText, containsCardNumber, minorDigits } from "../lib/format";
-import { JOB_NOTE_MAX, type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
+import { amountText, containsCardNumber, minorDigits, redactCards } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
+import type { AskConversation, AskConversationPage, AskConversationView } from "./chats";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
+import { JOB_NOTE_MAX, type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
+import type { TextBackSending } from "./livecalls";
 import { MockConnections } from "./mockConnections";
-import { MockReviews } from "./mockReviews";
-import type { ReportPeriod } from "./reviews";
-import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockJobsched } from "./mockJobsched";
+import { MockLiveCalls } from "./mockLiveCalls";
 import { MockOnboard } from "./mockOnboard";
+import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockQuotes } from "./mockQuotes";
+import { MockReviews } from "./mockReviews";
+import { MockRoutines } from "./mockRoutines";
 import { MockStyle } from "./mockStyle";
 import type { WebsiteFact } from "./onboard";
-import type { StyleOverrides } from "./style";
-import { MockQuotes } from "./mockQuotes";
-import { MockRoutines } from "./mockRoutines";
-import { MockLiveCalls } from "./mockLiveCalls";
-import type { TextBackSending } from "./livecalls";
-import type { BuilderLine, NewQuote, QuoteRevision } from "./quotes";
-import type { RoutineProposal } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
+import type { BuilderLine, NewQuote, QuoteRevision } from "./quotes";
+import type { ReportPeriod } from "./reviews";
+import type { RoutineProposal } from "./routines";
+import type { StyleOverrides } from "./style";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -30,6 +32,7 @@ import type {
 	AssistantQuestion,
 	Automation,
 	Call,
+	CallSpam,
 	ContactDetail,
 	DocChannel,
 	Estimate,
@@ -47,6 +50,8 @@ import type {
 	MoneyView,
 	NeedsYou,
 	OwnerAlert,
+	PayLink,
+	PayLinkChannel,
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
@@ -54,6 +59,7 @@ import type {
 	SeenInvoice,
 	SeenRequest,
 	SeenTask,
+	SpamActionResult,
 	StockDetail,
 	StockItem,
 	StockRequest,
@@ -67,6 +73,10 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type { CapUse, Usage } from "./usage";
+
+/** What an invoice shows before any pay link (the practice computer has a provider: "Send pay link" works). */
+const NO_PAY_LINK: PayLink = { state: "none", available: true, amount: null, created_at: null, expires_at: null, settled_at: null, seen: true };
 
 const CAD = (minor: number): Money => ({ minor, currency: "CAD" });
 
@@ -104,14 +114,23 @@ function refuse(status: number, code: string, message: string): never {
 	throw new ApiError("server", code, message, status);
 }
 
-type MockMessage = { id: string; contact_id: string; channel: WrittenChannel; to: string; name: string | null; template: string; body: string; document?: { kind: string; number: number; version: number; total: Money } };
+type MockMessage = {
+	id: string;
+	contact_id: string;
+	channel: WrittenChannel;
+	to: string;
+	name: string | null;
+	template: string;
+	body: string;
+	document?: { kind: string; number: number; version: number; total: Money };
+};
 
 type MockState = {
 	threads: Thread[];
 	messages: MockMessage[];
 	others: Approval[];
 	automations: Automation[];
-	tasks: Map<string, { task: AskTask; polls: number; script: AskStep[]; reply: string; stopped: boolean }>;
+	tasks: Map<string, { task: AskTask; polls: number; script: AskStep[]; reply: string; stopped: boolean; text: string; at: string; ended: string | null }>;
 	ownerTasks: Task[];
 	alerts: OwnerAlert[];
 	questions: AssistantQuestion[];
@@ -156,6 +175,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly onboard: MockOnboard;
 	private readonly liveDesk: MockLiveCalls;
 	private readonly reviewDesk: MockReviews;
+	private readonly jobWork: MockJobsched;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
@@ -163,6 +183,9 @@ export class MockGandalf implements GandalfApi {
 		this.state = seed(this.now());
 		this.links = new MockConnections(this.now);
 		this.reviewDesk = new MockReviews(this.now, this.links);
+		// Practice job types (fictional): the two remodels share one, so a saved checklist can be tried.
+		const TYPES: Record<string, string> = { j_okafor: "remodel", j_cho: "remodel" };
+		this.jobWork = new MockJobsched(this.now, (id) => (JOBS(this.now()).some((j) => j.id === id) ? (TYPES[id] ?? null) : undefined));
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
 		this.onboard = new MockOnboard(this.now);
@@ -371,6 +394,50 @@ export class MockGandalf implements GandalfApi {
 		});
 	}
 
+	// jobsched (D-185, D-186): src/api/mockJobsched.ts. The four queueable changes take a replay key.
+	async jobChecklist(jobId: string) {
+		return this.wait(this.jobWork.checklist(jobId));
+	}
+	addChecklistItem(jobId: string, label: string, opts?: Replay) {
+		return this.replayed(opts, `checklist:${jobId}:${label}`, async () => this.wait(this.jobWork.add(jobId, label)));
+	}
+	tickChecklistItem(jobId: string, itemId: string, done: boolean, at: string, opts?: Replay) {
+		return this.replayed(opts, `tick:${jobId}:${itemId}:${done}:${at}`, async () => this.wait(this.jobWork.tick(jobId, itemId, done, at)));
+	}
+	async reorderChecklist(jobId: string, itemIds: string[]) {
+		await this.wait(null);
+		return this.jobWork.reorder(jobId, itemIds);
+	}
+	async removeChecklistItem(jobId: string, itemId: string) {
+		await this.wait(null);
+		return this.jobWork.remove(jobId, itemId);
+	}
+	async saveChecklistTemplate(jobId: string) {
+		await this.wait(null);
+		return this.jobWork.saveTemplate(jobId);
+	}
+	async applyChecklistTemplate(jobId: string) {
+		await this.wait(null);
+		return this.jobWork.applyTemplate(jobId);
+	}
+	async jobTime(jobId: string) {
+		return this.wait(this.jobWork.time(jobId));
+	}
+	clockIn(jobId: string, at: string, opts?: Replay) {
+		return this.replayed(opts, `clock_in:${jobId}:${at}`, async () => this.wait(this.jobWork.clockIn(jobId, at)));
+	}
+	clockOut(jobId: string, at: string, opts?: Replay) {
+		return this.replayed(opts, `clock_out:${jobId}:${at}`, async () => this.wait(this.jobWork.clockOut(jobId, at)));
+	}
+	async editTimeEntry(jobId: string, entryId: string, startedAt: string, endedAt: string | null) {
+		await this.wait(null);
+		return this.jobWork.edit(jobId, entryId, startedAt, endedAt);
+	}
+	async removeTimeEntry(jobId: string, entryId: string) {
+		await this.wait(null);
+		return this.jobWork.removeEntry(jobId, entryId);
+	}
+
 	private async wait<T>(value: T): Promise<T> {
 		if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
 		return structuredCloneSafe(value);
@@ -389,7 +456,8 @@ export class MockGandalf implements GandalfApi {
 		return this.wait(this.push);
 	}
 	async registerPush(token: string, platform: "ios" | "android", urgentOnly: boolean): Promise<PushStatus> {
-		if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/.test(token)) refuse(400, "bad_request", "Send the phone's Expo push token and its platform (ios or android).");
+		if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/.test(token))
+			refuse(400, "bad_request", "Send the phone's Expo push token and its platform (ios or android).");
 		this.push = { sending: "off", registered: true, urgent_only: urgentOnly, platform, dropped: null };
 		return this.wait(this.push);
 	}
@@ -476,9 +544,30 @@ export class MockGandalf implements GandalfApi {
 		// As built since 2026-12-13 (contract v1 as built 19): approvals, alerts, questions, tasks,
 		// unanswered caller questions, overdue invoices; every link with an id.
 		const needs: NeedsYou[] = [
-			...approvals.map((a) => ({ id: a.id, kind: "approval" as const, title: a.title, detail: a.summary, at: a.expires_at ?? now.toISOString(), link: { tab: "approve" as const, id: a.id } })),
-			...alerts.map((a) => ({ id: `alert:${a.id}`, kind: "alert" as const, title: "Urgent call", detail: "A caller said it can't wait. Tap to see the call and mark it seen.", at: a.at, link: { tab: "alerts" as const, id: a.id } })),
-			...this.state.questions.map((q) => ({ id: `question:${q.id}`, kind: "question" as const, title: "Your assistant asks", detail: q.question, at: now.toISOString(), link: { tab: "ask" as const, id: q.id } })),
+			...approvals.map((a) => ({
+				id: a.id,
+				kind: "approval" as const,
+				title: a.title,
+				detail: a.summary,
+				at: a.expires_at ?? now.toISOString(),
+				link: { tab: "approve" as const, id: a.id },
+			})),
+			...alerts.map((a) => ({
+				id: `alert:${a.id}`,
+				kind: "alert" as const,
+				title: "Urgent call",
+				detail: "A caller said it can't wait. Tap to see the call and mark it seen.",
+				at: a.at,
+				link: { tab: "alerts" as const, id: a.id },
+			})),
+			...this.state.questions.map((q) => ({
+				id: `question:${q.id}`,
+				kind: "question" as const,
+				title: "Your assistant asks",
+				detail: q.question,
+				at: now.toISOString(),
+				link: { tab: "ask" as const, id: q.id },
+			})),
 			...open.map((t) => ({
 				id: `task:${t.id}`,
 				kind: t.kind === "callback" || t.kind === "urgent" ? ("callback" as const) : ("task" as const),
@@ -487,10 +576,24 @@ export class MockGandalf implements GandalfApi {
 				at: t.created_at,
 				link: { tab: "tasks" as const, id: t.id },
 			})),
-			...unanswered.map((q) => ({ id: `unanswered:${q.id}`, kind: "unanswered" as const, title: q.label, detail: `${q.label} (asked ${q.count} ${q.count === 1 ? "time" : "times"})`, at: q.last_at, link: { tab: "unanswered" as const, id: q.id } })),
+			...unanswered.map((q) => ({
+				id: `unanswered:${q.id}`,
+				kind: "unanswered" as const,
+				title: q.label,
+				detail: `${q.label} (asked ${q.count} ${q.count === 1 ? "time" : "times"})`,
+				at: q.last_at,
+				link: { tab: "unanswered" as const, id: q.id },
+			})),
 			...this.state.invoices
 				.filter((i) => i.overdue && i.balance.minor > 0)
-				.map((i) => ({ id: `invoice:${i.id}`, kind: "invoice" as const, title: `Invoice ${i.number} is overdue`, detail: i.contact ?? "", at: i.due_at ?? now.toISOString(), link: { tab: "money" as const, id: i.id } })),
+				.map((i) => ({
+					id: `invoice:${i.id}`,
+					kind: "invoice" as const,
+					title: `Invoice ${i.number} is overdue`,
+					detail: i.contact ?? "",
+					at: i.due_at ?? now.toISOString(),
+					link: { tab: "money" as const, id: i.id },
+				})),
 		];
 		const t: Today = {
 			greeting,
@@ -503,7 +606,14 @@ export class MockGandalf implements GandalfApi {
 				{ id: U(302), contact: "Priya Raman", what: "Leak inspection", starts_at: torontoToday(now, 13, 30), address: "112 Ferncliff Road" },
 				{ id: U(303), contact: "Marco Bellini", what: "Basement estimate visit", starts_at: torontoToday(now, 16), address: null },
 			],
-			counts: { calls_today: 6, new_leads: 2, approvals: approvals.length, unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length, alerts: alerts.length, unanswered: unanswered.length },
+			counts: {
+				calls_today: 6,
+				new_leads: 2,
+				approvals: approvals.length,
+				unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length,
+				alerts: alerts.length,
+				unanswered: unanswered.length,
+			},
 		};
 		return this.wait(t);
 	}
@@ -553,8 +663,7 @@ export class MockGandalf implements GandalfApi {
 		if (a.kind === "message") {
 			const mid = id.slice("message:".length);
 			this.state.messages = this.state.messages.filter((m) => m.id !== mid);
-			for (const th of this.state.threads)
-				for (const it of th.items) if (it.id === mid) it.state = answer === "approve" ? "simulated" : "failed";
+			for (const th of this.state.threads) for (const it of th.items) if (it.id === mid) it.state = answer === "approve" ? "simulated" : "failed";
 		} else {
 			this.state.others = this.state.others.filter((x) => x.id !== id);
 		}
@@ -572,8 +681,39 @@ export class MockGandalf implements GandalfApi {
 			script,
 			reply,
 			stopped: false,
+			text: text.trim(),
+			at: this.now().toISOString(),
+			ended: null,
 		});
 		return this.wait({ task_id: id, conversation_id: conv });
+	}
+
+	/** The practice computer's chats, as the real one lists them (contract section "chats"). */
+	async askConversations(opts?: { before?: string; limit?: number }): Promise<AskConversationPage> {
+		const by = new Map<string, AskConversation>();
+		for (const e of this.state.tasks.values()) {
+			const id = e.task.conversation_id;
+			if (!id) continue;
+			const last = e.ended ?? e.at;
+			const had = by.get(id);
+			const one = redactCards(e.text).replace(/\s+/g, " ").trim();
+			if (!had) by.set(id, { id, title: one.length > 80 ? `${one.slice(0, 79)}…` : one, last_at: last, turns: 1, state: e.task.state });
+			// biome-ignore lint/complexity/useMathMinMax: ISO time strings, not numbers
+			else by.set(id, { ...had, last_at: last > had.last_at ? last : had.last_at, turns: had.turns + 1, state: e.task.state });
+		}
+		const mark = (c: AskConversation) => `${c.last_at}_${c.id}`;
+		const all = [...by.values()].sort((a, b) => (mark(a) < mark(b) ? 1 : -1)).filter((c) => !opts?.before || mark(c) < opts.before);
+		const limit = Math.min(Math.max(1, opts?.limit ?? 20), 50);
+		const page = all.slice(0, limit);
+		return this.wait({ conversations: page, next_before: all.length > limit ? mark(page[page.length - 1]!) : null });
+	}
+
+	async askConversation(id: string): Promise<AskConversationView> {
+		const turns = [...this.state.tasks.values()]
+			.filter((e) => e.task.conversation_id === id)
+			.map((e) => ({ task_id: e.task.task_id, text: redactCards(e.text), asked_at: e.at, state: e.task.state, reply: e.task.reply, finished_at: e.ended }));
+		if (turns.length === 0) refuse(404, "not_found", "There is no such chat.");
+		return this.wait({ conversation_id: id, turns, more: false });
 	}
 
 	async askTask(taskId: string): Promise<AskTask> {
@@ -586,6 +726,7 @@ export class MockGandalf implements GandalfApi {
 			if (entry.polls > entry.script.length) {
 				entry.task.state = "done";
 				entry.task.reply = entry.reply;
+				entry.ended = this.now().toISOString();
 			}
 		}
 		return this.wait(entry.task);
@@ -593,9 +734,10 @@ export class MockGandalf implements GandalfApi {
 
 	async stopAsk(taskId: string) {
 		const entry = this.state.tasks.get(taskId);
-		if (!entry || entry.task.state !== "running") return this.wait({ stopped: false });
+		if (entry?.task.state !== "running") return this.wait({ stopped: false });
 		entry.stopped = true;
 		entry.task.state = "stopped";
+		entry.ended = this.now().toISOString();
 		return this.wait({ stopped: true });
 	}
 
@@ -623,7 +765,13 @@ export class MockGandalf implements GandalfApi {
 
 	async stock(): Promise<{ items: StockItem[] }> {
 		return this.wait({
-			items: this.state.stock.map((s) => ({ id: s.id, title: s.title, state: s.state, asking: s.asking, offers: this.state.stockAsking.get(s.id)?.offers ?? 0 })),
+			items: this.state.stock.map((s) => ({
+				id: s.id,
+				title: s.title,
+				state: s.state,
+				asking: s.asking,
+				offers: this.state.stockAsking.get(s.id)?.offers ?? 0,
+			})),
 		});
 	}
 
@@ -640,7 +788,8 @@ export class MockGandalf implements GandalfApi {
 
 	async events(after?: number): Promise<{ events: GandalfEvent[]; last_id: number }> {
 		if (after === undefined) return this.wait({ events: [], last_id: this.state.lastEvent });
-		const fresh: GandalfEvent[] = after < this.state.lastEvent ? [{ id: this.state.lastEvent, kind: "changed", speak: "Something changed on the computer." }] : [];
+		const fresh: GandalfEvent[] =
+			after < this.state.lastEvent ? [{ id: this.state.lastEvent, kind: "changed", speak: "Something changed on the computer." }] : [];
 		// As built: an `after` past the newest id (a replaced database) answers the newest: continue from there.
 		return this.wait({ events: fresh, last_id: this.state.lastEvent });
 	}
@@ -667,14 +816,58 @@ export class MockGandalf implements GandalfApi {
 		const list = this.state.calls
 			.filter((c) => !before || c.started_at < before)
 			.sort((a, b) => b.started_at.localeCompare(a.started_at))
-			.map(({ note: _n, turns: _t, ...c }) => c);
+			.map(({ note: _n, turns: _t, spam, ...c }) => ({ ...c, spam: spam?.reason ?? null }));
 		return this.wait({ calls: list.slice(0, 50), next_before: list.length > 50 ? (list[49]?.started_at ?? null) : null });
 	}
 
 	async call(id: string): Promise<Call> {
 		const c = this.state.calls.find((x) => x.id === id);
 		if (!c) refuse(404, "not_found", "There is no such call.");
-		return this.wait(c);
+		return this.wait({ ...c, spam: this.spamOf(c) });
+	}
+
+	/** D-188: numbers blocked on the practice computer, and calls screened as spam. */
+	private blocked = new Set<string>();
+	private spamCalls = new Map<string, string>();
+	private spamOf(c: Call): CallSpam {
+		const reason = c.urgent ? null : (this.spamCalls.get(c.id) ?? null);
+		const words: Record<string, string> = {
+			blocked_number: "Spam: a number you blocked.",
+			repeat_caller: "Spam: repeated empty calls from one number.",
+			spam_phrase: "Spam: a sales or robocall script.",
+		};
+		return {
+			reason,
+			words: reason ? (words[reason] ?? null) : null,
+			blocked: c.from !== null && this.blocked.has(c.from),
+			can_block: c.from !== null && !c.urgent,
+		};
+	}
+	private spamCall(id: string): Call {
+		const c = this.state.calls.find((x) => x.id === id);
+		if (!c) refuse(404, "not_found", "There is no such call.");
+		return c;
+	}
+	async blockNumber(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		if (c.from === null) refuse(422, "no_number", "This call came with no number, so there is nothing to block.");
+		if (c.urgent) refuse(409, "urgent_call", "This call was urgent, so its number is not blocked from it.");
+		const first = !this.blocked.has(c.from);
+		this.blocked.add(c.from);
+		if (first && c.ended_at !== null && !this.spamCalls.has(c.id)) this.spamCalls.set(c.id, "blocked_number");
+		return this.wait({ blocked: true, first, spam: this.spamOf(c) });
+	}
+	async unblockNumber(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		if (c.from === null) refuse(422, "no_number", "This call came with no number, so there is nothing to block.");
+		const first = this.blocked.delete(c.from);
+		if (first) for (const x of this.state.calls) if (x.from === c.from && this.spamCalls.get(x.id) === "blocked_number") this.spamCalls.delete(x.id);
+		return this.wait({ blocked: false, first, spam: this.spamOf(c) });
+	}
+	async callNotSpam(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		const first = this.spamCalls.delete(c.id);
+		return this.wait({ cleared: true as const, first, spam: this.spamOf(c) });
 	}
 
 	async contacts(q?: string) {
@@ -694,6 +887,7 @@ export class MockGandalf implements GandalfApi {
 	async editContact(id: string, change: { name?: string; notes?: string }) {
 		const c = this.state.contacts.find((x) => x.id === id);
 		if (!c) refuse(404, "not_found", "There is no such contact.");
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point of this check
 		const bad = (s: string, max: number) => s.length > max || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s);
 		if ((change.name !== undefined && bad(change.name, 200)) || (change.notes !== undefined && bad(change.notes, 4000))) {
 			refuse(422, "bad_words", "These words cannot be kept: too long, control characters, or a card number.");
@@ -710,10 +904,70 @@ export class MockGandalf implements GandalfApi {
 		const now = this.now();
 		return this.wait({
 			leads: [
-				{ id: U(401), created_at: iso(now, -180), kind: "service", status: "new", contact: "Marco Bellini", job_type: "Basement finishing", where: "Scarborough", when: "Before March", budget: "About $35,000", details: "600 sq ft, wants a bathroom rough-in too.", verified: true, call_id: null },
-				{ id: U(402), created_at: iso(now, -100), kind: "service", status: "contacted", contact: "Priya Raman", job_type: "Leak repair", where: "112 Ferncliff Road", when: "Today", budget: null, details: "Water stain spreading under the upstairs bathroom.", verified: true, call_id: U(501) },
-				{ id: U(403), created_at: iso(now, -2900), kind: "service", status: "new", contact: null, job_type: null, where: null, when: null, budget: null, details: "Missed call, no message.", verified: false, call_id: U(506) },
-				{ id: U(404), created_at: iso(now, -4300), kind: "product", status: "won", contact: "Hannah Cho", job_type: "Quartz offcut", where: null, when: null, budget: "$300", details: "Asked to hold the grey offcut.", verified: true, call_id: null },
+				{
+					id: U(401),
+					created_at: iso(now, -180),
+					kind: "service",
+					status: "new",
+					contact: "Marco Bellini",
+					job_type: "Basement finishing",
+					where: "Scarborough",
+					when: "Before March",
+					budget: "About $35,000",
+					details: "600 sq ft, wants a bathroom rough-in too.",
+					verified: true,
+					call_id: null,
+					source: "homestars",
+					source_words: "HomeStars",
+				},
+				{
+					id: U(402),
+					created_at: iso(now, -100),
+					kind: "service",
+					status: "contacted",
+					contact: "Priya Raman",
+					job_type: "Leak repair",
+					where: "112 Ferncliff Road",
+					when: "Today",
+					budget: null,
+					details: "Water stain spreading under the upstairs bathroom.",
+					verified: true,
+					call_id: U(501),
+					source: "phone",
+					source_words: "Phone",
+				},
+				{
+					id: U(403),
+					created_at: iso(now, -2900),
+					kind: "service",
+					status: "new",
+					contact: null,
+					job_type: null,
+					where: null,
+					when: null,
+					budget: null,
+					details: "Missed call, no message.",
+					verified: false,
+					call_id: U(506),
+					source: "phone",
+					source_words: "Phone",
+				},
+				{
+					id: U(404),
+					created_at: iso(now, -4300),
+					kind: "product",
+					status: "won",
+					contact: "Hannah Cho",
+					job_type: "Quartz offcut",
+					where: null,
+					when: null,
+					budget: "$300",
+					details: "Asked to hold the grey offcut.",
+					verified: true,
+					call_id: null,
+					source: null,
+					source_words: "Unknown",
+				},
 			],
 		});
 	}
@@ -761,9 +1015,33 @@ export class MockGandalf implements GandalfApi {
 	private unansweredList(): UnansweredQuestion[] {
 		const now = this.now();
 		return [
-			{ id: U(701), kind: "fact", label: "Do you do heated floors?", count: 3, first_at: iso(now, -9 * 1440), last_at: iso(now, -200), example_call_id: U(502) },
-			{ id: U(702), kind: "fact", label: "Are you open on Saturdays?", count: 2, first_at: iso(now, -4 * 1440), last_at: iso(now, -1500), example_call_id: U(503) },
-			{ id: U(703), kind: "price", label: "How much is a deck per square foot?", count: 1, first_at: iso(now, -2 * 1440), last_at: iso(now, -2 * 1440), example_call_id: null },
+			{
+				id: U(701),
+				kind: "fact",
+				label: "Do you do heated floors?",
+				count: 3,
+				first_at: iso(now, -9 * 1440),
+				last_at: iso(now, -200),
+				example_call_id: U(502),
+			},
+			{
+				id: U(702),
+				kind: "fact",
+				label: "Are you open on Saturdays?",
+				count: 2,
+				first_at: iso(now, -4 * 1440),
+				last_at: iso(now, -1500),
+				example_call_id: U(503),
+			},
+			{
+				id: U(703),
+				kind: "price",
+				label: "How much is a deck per square foot?",
+				count: 1,
+				first_at: iso(now, -2 * 1440),
+				last_at: iso(now, -2 * 1440),
+				example_call_id: null,
+			},
 		];
 	}
 
@@ -792,7 +1070,15 @@ export class MockGandalf implements GandalfApi {
 		if (!to) refuse(422, "no_address", `This contact has no ${channel === "sms" ? "number" : "email"}.`);
 		if (body.trim().length === 0 || body.length > 4000) refuse(400, "bad_request", "Say sms or email, and 1 to 4000 characters.");
 		const id = U(8000 + ++this.state.seq);
-		this.state.messages.push({ id, contact_id: contactId, channel, to: channel === "sms" ? to.replace(/[^\d+]/g, "") : to, name: c?.name ?? th?.contact.name ?? null, template: "owner_message", body });
+		this.state.messages.push({
+			id,
+			contact_id: contactId,
+			channel,
+			to: channel === "sms" ? to.replace(/[^\d+]/g, "") : to,
+			name: c?.name ?? th?.contact.name ?? null,
+			template: "owner_message",
+			body,
+		});
 		const target = th ?? this.newThread(contactId);
 		target.items.push({ id, channel, direction: "out", text: body, at: this.now().toISOString(), state: "awaiting_approval" });
 		this.event();
@@ -835,22 +1121,75 @@ export class MockGandalf implements GandalfApi {
 		});
 	}
 
-	async estimate(id: string) {
+	async estimate(id: string): Promise<Estimate> {
 		const e = this.state.estimates.find((x) => x.id === id);
 		if (!e) refuse(404, "not_found", "There is no such estimate.");
-		return this.wait(e);
+		return this.wait({ ...e, suggestion: this.leadWonOffer(e) });
+	}
+
+	// Lane settler (FL-273): an accepted estimate with no job yet offers one tap until it is used.
+	private readonly leadsWon = new Set<string>();
+	private leadWonOffer(e: Estimate): Estimate["suggestion"] {
+		if (e.state !== "accepted" || e.job_id !== null || this.leadsWon.has(e.id)) return null;
+		return {
+			kind: "mark_lead_won",
+			lead_id: `lead_${e.contact_id}`,
+			title: "Mark lead won",
+			detail: "The customer accepted this estimate. The lead is still open.",
+		};
+	}
+	async markLeadWon(estimateId: string) {
+		const e = this.state.estimates.find((x) => x.id === estimateId);
+		if (!e) refuse(404, "not_found", "There is no such estimate.");
+		if (e.state !== "accepted") refuse(409, "not_allowed", "Only an accepted estimate's lead can be marked won from here.");
+		this.leadsWon.add(e.id);
+		this.event();
+		return this.wait({ lead_id: `lead_${e.contact_id}`, status: "won" as const });
+	}
+
+	// Lane settler (D-184): this month's usage; the demo is well inside every cap.
+	async usage(): Promise<Usage> {
+		const now = this.now();
+		const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 5));
+		const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 5));
+		const cap = (key: CapUse["key"], label: string, used: number, limit: number): CapUse => ({
+			key,
+			label,
+			used,
+			limit,
+			pct: Math.floor((used * 100) / limit),
+			warn: used * 100 >= limit * 80,
+		});
+		return this.wait({
+			month: { key: start.toISOString().slice(0, 7), starts_at: start.toISOString(), ends_at: end.toISOString() },
+			timezone: "America/Toronto",
+			calls: { handled: 64, simulated: 3, web_chats: 9 },
+			messages_sent: 41,
+			model: { assistant: { turns: 118, input_tokens: 412_300, output_tokens: 38_900 }, receptionist_tokens: null, spend: null },
+			caps: [
+				cap("max_calls_per_day", "Calls with a caller ID", 7, 500),
+				cap("max_calls_per_number_per_day", "Calls from the busiest number", 2, 20),
+				cap("max_withheld_calls_per_day", "Calls with no caller ID", 1, 50),
+				cap("max_web_chats_per_day", "Website chats", 0, 50),
+			],
+			warn_at_pct: 80,
+			warning: null,
+			as_of: now.toISOString(),
+		});
 	}
 
 	private seenEstimate(id: string, seen: SeenEstimate): Estimate {
 		const e = this.state.estimates.find((x) => x.id === id);
 		if (!e) refuse(404, "not_found", "There is no such estimate.");
-		if (e.version !== seen.version || e.total.minor !== seen.total_minor || e.number !== seen.number) refuse(409, "changed", "This estimate changed since you saw it.");
+		if (e.version !== seen.version || e.total.minor !== seen.total_minor || e.number !== seen.number)
+			refuse(409, "changed", "This estimate changed since you saw it.");
 		return e;
 	}
 
 	async sendEstimate(id: string, seen: SeenEstimate, channel: DocChannel, byOwner: boolean) {
 		const e = this.seenEstimate(id, seen);
-		if (e.state !== "approved" && e.state !== "awaiting_release") refuse(409, "invalid_transition", `An estimate that is ${e.state} cannot be sent. Approve it first.`);
+		if (e.state !== "approved" && e.state !== "awaiting_release")
+			refuse(409, "invalid_transition", `An estimate that is ${e.state} cannot be sent. Approve it first.`);
 		let message_id: string | null = null;
 		if ((channel === "sms" || channel === "email") && !byOwner) {
 			const c = this.state.contacts.find((x) => x.id === e.contact_id);
@@ -877,7 +1216,12 @@ export class MockGandalf implements GandalfApi {
 
 	async stepEstimate(id: string, seen: SeenEstimate, to: EstimateStep) {
 		const e = this.seenEstimate(id, seen);
-		const edges: Record<string, string[]> = { draft: ["approved", "expired"], approved: ["expired"], awaiting_release: ["approved", "expired"], sent: ["accepted", "declined", "expired"] };
+		const edges: Record<string, string[]> = {
+			draft: ["approved", "expired"],
+			approved: ["expired"],
+			awaiting_release: ["approved", "expired"],
+			sent: ["accepted", "declined", "expired"],
+		};
 		if (!(edges[e.state] ?? []).includes(to)) refuse(409, "invalid_transition", `An estimate that is ${e.state} cannot be ${to}.`);
 		e.state = to;
 		this.event();
@@ -906,7 +1250,7 @@ export class MockGandalf implements GandalfApi {
 	async invoice(id: string) {
 		const i = this.state.invoices.find((x) => x.id === id);
 		if (!i) refuse(404, "not_found", "There is no such invoice.");
-		return this.wait(i);
+		return this.wait({ ...i, pay_link: i.pay_link ?? NO_PAY_LINK });
 	}
 
 	private seenInvoice(id: string, seen: SeenInvoice): Invoice {
@@ -964,12 +1308,48 @@ export class MockGandalf implements GandalfApi {
 
 	async voidInvoice(id: string, seen: SeenInvoice) {
 		const i = this.seenInvoice(id, seen);
-		if (i.state === "void" || i.state === "part_paid" || i.state === "paid") refuse(409, "invalid_transition", `An invoice that is ${i.state.replace("_", " ")} cannot be voided. Take the payments back first.`);
+		if (i.state === "void" || i.state === "part_paid" || i.state === "paid")
+			refuse(409, "invalid_transition", `An invoice that is ${i.state.replace("_", " ")} cannot be voided. Take the payments back first.`);
 		i.state = "void";
 		i.balance = CAD(0);
 		i.overdue = false;
 		this.event();
 		return this.wait({ invoice_id: i.id });
+	}
+
+	/** As built 2026-12-19 (D-181): a practice page for what is owed; the message waits in Approve. */
+	async sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel) {
+		const i = this.seenInvoice(id, seen);
+		if (i.state !== "issued" && i.state !== "part_paid") refuse(409, "invalid_transition", "Only an issued invoice that is not fully paid gets a pay link.");
+		if (i.balance.minor !== balanceMinor) refuse(409, "changed", "What is owed has changed since you saw it.");
+		const c = this.state.contacts.find((x) => x.id === i.contact_id);
+		const to = channel === "sms" ? c?.phone : c?.email;
+		if (!to) refuse(422, "invalid_input", `This customer has no ${channel === "sms" ? "number" : "email"}.`);
+		const link_id = U(8500 + ++this.state.seq);
+		const message_id = U(8000 + ++this.state.seq);
+		const url = `https://pay.example.test/c/practice_${this.state.seq}`;
+		this.state.messages.push({
+			id: message_id,
+			contact_id: i.contact_id,
+			channel,
+			to: channel === "sms" ? to.replace(/[^\d+]/g, "") : to,
+			name: i.contact,
+			template: "invoice_pay_link",
+			body: `You can pay invoice no. ${i.number} online:\n${url}\nThe card is typed on the payment page only. Please never send a card number by message.`,
+			document: { kind: "invoice", number: i.number, version: 1, total: i.total },
+		});
+		const now = this.now();
+		const expires_at = new Date(now.getTime() + 23 * 3_600_000).toISOString();
+		i.pay_link = { state: "waiting", available: true, amount: i.balance, created_at: now.toISOString(), expires_at, settled_at: null, seen: true };
+		this.event();
+		return this.wait({ invoice_id: i.id, link_id, message_id, amount: i.balance, expires_at });
+	}
+
+	async payLinkSeen(id: string) {
+		const i = this.state.invoices.find((x) => x.id === id);
+		const unseen = i?.pay_link && !i.pay_link.seen ? 1 : 0;
+		if (i?.pay_link) i.pay_link = { ...i.pay_link, seen: true };
+		return this.wait({ seen: unseen });
 	}
 
 	async disputeInvoice(id: string, disputed: boolean) {
@@ -1004,7 +1384,8 @@ export class MockGandalf implements GandalfApi {
 	private async addJobPhotoNow(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
 		this.checkPhoto(photo);
 		if (!JOBS(this.now()).some((j) => j.id === id)) refuse(404, "not_found", "There is no such job.");
-		if (!["before", "during", "after", "issue", "delivery"].includes(stage) || caption.length > MAX_CAPTION) refuse(422, "invalid_input", "Say before, during, after, issue or delivery, and keep the caption to 300 characters.");
+		if (!["before", "during", "after", "issue", "delivery"].includes(stage) || caption.length > MAX_CAPTION)
+			refuse(422, "invalid_input", "Say before, during, after, issue or delivery, and keep the caption to 300 characters.");
 		const photo_id = U(1400 + ++this.state.seq);
 		const list = this.state.jobPhotos.get(id) ?? [];
 		list.push({ id: photo_id, caption: caption.trim() || null, at: this.now().toISOString() });
@@ -1066,7 +1447,8 @@ export class MockGandalf implements GandalfApi {
 	async decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
 		const r = this.seenRequest(id, seen);
 		if (r.status !== "pending_owner_approval") refuse(409, "invalid_transition", "This request is not waiting for a yes.");
-		if (answer === "approve" && (!holdUntil || holdUntil <= this.now().toISOString())) refuse(422, "no_hold_end", "Say until when it is held: a time that is still to come.");
+		if (answer === "approve" && (!holdUntil || holdUntil <= this.now().toISOString()))
+			refuse(422, "no_hold_end", "Say until when it is held: a time that is still to come.");
 		r.status = answer === "approve" ? "approved" : "rejected";
 		r.hold_ends = answer === "approve" ? holdUntil! : null;
 		this.event();
@@ -1290,18 +1672,51 @@ function seed(now: Date): MockState {
 		{
 			contact: { id: "c_raman", name: "Priya Raman", phone: "+1 416 555 0187", email: "priya.r@example.com", address: "112 Ferncliff Road" },
 			items: [
-				{ id: U(501), channel: "call", direction: "in", text: "Urgent call. Water stain on the ceiling under the upstairs bathroom, getting bigger. Asked for a call before noon.", at: ago(100) },
-				{ id: U(811), channel: "sms", direction: "out", text: "Hi Priya, it's Cedar & Stone. We got your call and someone will ring you this morning.", at: ago(98), state: "simulated" },
+				{
+					id: U(501),
+					channel: "call",
+					direction: "in",
+					text: "Urgent call. Water stain on the ceiling under the upstairs bathroom, getting bigger. Asked for a call before noon.",
+					at: ago(100),
+				},
+				{
+					id: U(811),
+					channel: "sms",
+					direction: "out",
+					text: "Hi Priya, it's Cedar & Stone. We got your call and someone will ring you this morning.",
+					at: ago(98),
+					state: "simulated",
+				},
 				{ id: U(812), channel: "sms", direction: "in", text: "Thanks. It's dripping a bit now, should I turn the water off?", at: ago(60) },
-				{ id: DRAFT_ID, channel: "sms", direction: "out", text: "Yes, please turn off the shut-off valve under the bathroom sink. We'll be there at 1:30 today.", at: ago(5), state: "awaiting_approval" },
+				{
+					id: DRAFT_ID,
+					channel: "sms",
+					direction: "out",
+					text: "Yes, please turn off the shut-off valve under the bathroom sink. We'll be there at 1:30 today.",
+					at: ago(5),
+					state: "awaiting_approval",
+				},
 			],
 			open_jobs: [{ id: "j_raman", title: "Ceiling leak repair", contact: "Priya Raman", stage: "booked", next_date: ago(-200), value: null }],
 		},
 		{
 			contact: { id: "c_bellini", name: "Marco Bellini", phone: "+1 647 555 0123", email: null, address: null },
 			items: [
-				{ id: U(813), channel: "email", direction: "in", text: "Hi, looking for a quote to finish my basement, about 600 sq ft. Is that something you do?", at: ago(185) },
-				{ id: U(814), channel: "email", direction: "out", text: "Yes, we finish basements. I've booked an estimate visit for today at 4 pm.", at: ago(183), state: "simulated" },
+				{
+					id: U(813),
+					channel: "email",
+					direction: "in",
+					text: "Hi, looking for a quote to finish my basement, about 600 sq ft. Is that something you do?",
+					at: ago(185),
+				},
+				{
+					id: U(814),
+					channel: "email",
+					direction: "out",
+					text: "Yes, we finish basements. I've booked an estimate visit for today at 4 pm.",
+					at: ago(183),
+					state: "simulated",
+				},
 				{ id: U(815), channel: "email", direction: "note", text: "Lead from the website. No address yet.", at: ago(182) },
 			],
 			open_jobs: [{ id: "j_bellini", title: "Basement finishing (quote)", contact: "Marco Bellini", stage: "estimate", next_date: ago(-120), value: null }],
@@ -1310,7 +1725,14 @@ function seed(now: Date): MockState {
 			contact: { id: "c_okafor", name: "Ada Okafor", phone: "+1 416 555 0164", email: "ada.okafor@example.com", address: "48 Larch Street" },
 			items: [
 				{ id: U(816), channel: "email", direction: "in", text: "Could we switch the hinges to soft-close? Happy to pay the difference.", at: ago(1500) },
-				{ id: U(817), channel: "email", direction: "out", text: "Of course. A change order for the hinges is attached for your OK.", at: ago(1440), state: "sent" },
+				{
+					id: U(817),
+					channel: "email",
+					direction: "out",
+					text: "Of course. A change order for the hinges is attached for your OK.",
+					at: ago(1440),
+					state: "sent",
+				},
 				{ id: U(818), channel: "sms", direction: "out", text: "See you tomorrow at 9!", at: ago(720), state: "sent" },
 			],
 			open_jobs: [{ id: "j_okafor", title: "Kitchen renovation", contact: "Ada Okafor", stage: "in_progress", next_date: ago(-60), value: CAD(2_450_000) }],
@@ -1335,7 +1757,15 @@ function seed(now: Date): MockState {
 			body: "Hi Marco, here is the deposit invoice for your basement. 30% now, the rest as we go. Thank you!",
 			document: { kind: "invoice", number: 1054, version: 1, total: CAD(1_152_600) },
 		},
-		{ id: DRAFT_ID, contact_id: "c_raman", channel: "sms", to: "+14165550187", name: "Priya Raman", template: "owner_reply", body: "Yes, please turn off the shut-off valve under the bathroom sink. We'll be there at 1:30 today." },
+		{
+			id: DRAFT_ID,
+			contact_id: "c_raman",
+			channel: "sms",
+			to: "+14165550187",
+			name: "Priya Raman",
+			template: "owner_reply",
+			body: "Yes, please turn off the shut-off valve under the bathroom sink. We'll be there at 1:30 today.",
+		},
 	];
 	const others: Approval[] = [
 		{
@@ -1354,7 +1784,8 @@ function seed(now: Date): MockState {
 			kind: "follow_up",
 			title: "Send this automatic message?",
 			summary: "sms to Hannah Cho",
-			payload: "Send by sms to Hannah Cho (+14165550111)\nAutomation: estimate_follow_up\n\nHi Hannah, just checking you got the tile options we sent. Happy to answer any questions.",
+			payload:
+				"Send by sms to Hannah Cho (+14165550111)\nAutomation: estimate_follow_up\n\nHi Hannah, just checking you got the tile options we sent. Happy to answer any questions.",
 			payload_sha256: "",
 			expires_at: iso(now, 5 * 60),
 			needs_face_id: true,
@@ -1384,27 +1815,129 @@ function seed(now: Date): MockState {
 		A(5, "Past customer reactivation", "A note to past customers. You approve who gets it.", "Campaigns", false),
 	];
 	const ownerTasks: Task[] = [
-		{ id: U(601), kind: "urgent", status: "open", priority: "high", title: "Call back Priya Raman", body: "Water stain spreading on the ceiling. She asked for a call before noon.", created_at: ago(95), updated_at: ago(95), call_id: U(501) },
-		{ id: U(602), kind: "callback", status: "open", priority: "normal", title: "Call back the 905 number", body: "Missed call, no message. The text-back didn't go through.", created_at: ago(2890), updated_at: ago(2890), call_id: U(506) },
-		{ id: U(603), kind: "follow_up", status: "open", priority: "normal", title: "Send Marco Bellini the basement estimate", body: "After today's 4 pm visit.", created_at: ago(180), updated_at: ago(60), call_id: null },
-		{ id: U(604), kind: "follow_up", status: "done", priority: "normal", title: "Order soft-close hinges for Okafor", body: null, created_at: ago(1400), updated_at: ago(1300), call_id: null },
+		{
+			id: U(601),
+			kind: "urgent",
+			status: "open",
+			priority: "high",
+			title: "Call back Priya Raman",
+			body: "Water stain spreading on the ceiling. She asked for a call before noon.",
+			created_at: ago(95),
+			updated_at: ago(95),
+			call_id: U(501),
+		},
+		{
+			id: U(602),
+			kind: "callback",
+			status: "open",
+			priority: "normal",
+			title: "Call back the 905 number",
+			body: "Missed call, no message. The text-back didn't go through.",
+			created_at: ago(2890),
+			updated_at: ago(2890),
+			call_id: U(506),
+		},
+		{
+			id: U(603),
+			kind: "follow_up",
+			status: "open",
+			priority: "normal",
+			title: "Send Marco Bellini the basement estimate",
+			body: "After today's 4 pm visit.",
+			created_at: ago(180),
+			updated_at: ago(60),
+			call_id: null,
+		},
+		{
+			id: U(604),
+			kind: "follow_up",
+			status: "done",
+			priority: "normal",
+			title: "Order soft-close hinges for Okafor",
+			body: null,
+			created_at: ago(1400),
+			updated_at: ago(1300),
+			call_id: null,
+		},
 	];
 	const alerts: OwnerAlert[] = [
 		{ id: U(651), kind: "urgent_call", status: "queued", call_id: U(501), task_id: U(601), at: ago(99), acknowledged_at: null },
 		{ id: U(652), kind: "urgent_call", status: "queued", call_id: U(505), task_id: null, at: ago(6000), acknowledged_at: ago(5900) },
 	];
 	const questions: AssistantQuestion[] = [
-		{ id: U(751), from: "Invoice reminders", question: "Erik Lindqvist's invoice 1043 is 12 days late. Should I draft a reminder, or are you handling it yourself?" },
+		{
+			id: U(751),
+			from: "Invoice reminders",
+			question: "Erik Lindqvist's invoice 1043 is 12 days late. Should I draft a reminder, or are you handling it yourself?",
+		},
 	];
 	const contacts: ContactDetail[] = [
-		{ id: "c_raman", name: "Priya Raman", phone: "+1 416 555 0187", email: "priya.r@example.com", address: "112 Ferncliff Road", notes: "Prefers texts. Has a dog; knock loudly.", jobs: threads[0]!.open_jobs, calls: [{ id: U(501), started_at: ago(100), urgent: true }] },
+		{
+			id: "c_raman",
+			name: "Priya Raman",
+			phone: "+1 416 555 0187",
+			email: "priya.r@example.com",
+			address: "112 Ferncliff Road",
+			notes: "Prefers texts. Has a dog; knock loudly.",
+			jobs: threads[0]!.open_jobs,
+			calls: [{ id: U(501), started_at: ago(100), urgent: true }],
+		},
 		{ id: "c_bellini", name: "Marco Bellini", phone: "+1 647 555 0123", email: null, address: null, notes: null, jobs: threads[1]!.open_jobs, calls: [] },
-		{ id: "c_okafor", name: "Ada Okafor", phone: "+1 416 555 0164", email: "ada.okafor@example.com", address: "48 Larch Street", notes: "Soft-close hinges on all doors.", jobs: threads[2]!.open_jobs, calls: [{ id: U(504), started_at: ago(3000), urgent: false }] },
-		{ id: "c_cho", name: "Hannah Cho", phone: "+1 416 555 0111", email: "hannah.cho@example.com", address: "9 Birchmount Crescent", notes: null, jobs: [{ id: "j_cho", title: "Main bathroom remodel", contact: "Hannah Cho", stage: "on_hold", next_date: day(1), value: CAD(1_820_000) }], calls: [{ id: U(502), started_at: ago(200), urgent: false }] },
-		{ id: "c_lindqvist", name: "Erik Lindqvist", phone: "+1 289 555 0175", email: "erik.l@example.com", address: "27 Quarry Lane", notes: null, jobs: [{ id: "j_lindqvist", title: "Deck rebuild", contact: "Erik Lindqvist", stage: "completed", next_date: null, value: CAD(1_060_000) }], calls: [{ id: U(505), started_at: ago(6000), urgent: true }] },
-		{ id: "c_unknown", name: null, phone: "+1 905 555 0199", email: null, address: null, notes: null, jobs: [], calls: [{ id: U(506), started_at: ago(2900), urgent: false }] },
+		{
+			id: "c_okafor",
+			name: "Ada Okafor",
+			phone: "+1 416 555 0164",
+			email: "ada.okafor@example.com",
+			address: "48 Larch Street",
+			notes: "Soft-close hinges on all doors.",
+			jobs: threads[2]!.open_jobs,
+			calls: [{ id: U(504), started_at: ago(3000), urgent: false }],
+		},
+		{
+			id: "c_cho",
+			name: "Hannah Cho",
+			phone: "+1 416 555 0111",
+			email: "hannah.cho@example.com",
+			address: "9 Birchmount Crescent",
+			notes: null,
+			jobs: [{ id: "j_cho", title: "Main bathroom remodel", contact: "Hannah Cho", stage: "on_hold", next_date: day(1), value: CAD(1_820_000) }],
+			calls: [{ id: U(502), started_at: ago(200), urgent: false }],
+		},
+		{
+			id: "c_lindqvist",
+			name: "Erik Lindqvist",
+			phone: "+1 289 555 0175",
+			email: "erik.l@example.com",
+			address: "27 Quarry Lane",
+			notes: null,
+			jobs: [{ id: "j_lindqvist", title: "Deck rebuild", contact: "Erik Lindqvist", stage: "completed", next_date: null, value: CAD(1_060_000) }],
+			calls: [{ id: U(505), started_at: ago(6000), urgent: true }],
+		},
+		{
+			id: "c_unknown",
+			name: null,
+			phone: "+1 905 555 0199",
+			email: null,
+			address: null,
+			notes: null,
+			jobs: [],
+			calls: [{ id: U(506), started_at: ago(2900), urgent: false }],
+		},
 	];
-	const call = (id: number, mins: number, len: number, contact_id: string | null, contact: string | null, from: string | null, urgent: boolean, left: string | null, summary: string | null, turns: [("caller" | "assistant"), string][], end_reason = "caller_hung_up", direction: "in" | "out" = "in"): Call => ({
+	const call = (
+		id: number,
+		mins: number,
+		len: number,
+		contact_id: string | null,
+		contact: string | null,
+		from: string | null,
+		urgent: boolean,
+		left: string | null,
+		summary: string | null,
+		turns: ["caller" | "assistant", string][],
+		end_reason = "caller_hung_up",
+		direction: "in" | "out" = "in",
+	): Call => ({
 		id: U(id),
 		started_at: ago(mins),
 		ended_at: ago(mins - len),
@@ -1419,30 +1952,63 @@ function seed(now: Date): MockState {
 		turns: turns.map(([role, text], n) => ({ role, text, at: iso(now, -mins + n * 0.3) })),
 	});
 	const calls: Call[] = [
-		call(501, 100, 3, "c_raman", "Priya Raman", "+14165550187", true, "Urgent: owner alerted. Lead: leak repair, 112 Ferncliff Road. Callback task before noon.", "Water stain on the ceiling under the upstairs bathroom, spreading. Wants someone today.", [
-			["assistant", "Cedar & Stone Renovations, this is the assistant. How can I help?"],
-			["caller", "Hi, I've got a water stain on my ceiling and it's getting bigger."],
-			["assistant", "I'm sorry to hear that. Is water dripping right now?"],
-			["caller", "Not yet, but it's spreading. It's under the upstairs bathroom."],
-			["assistant", "I'll mark this urgent and have someone call you back before noon. What's the address?"],
-			["caller", "112 Ferncliff Road."],
-			["assistant", "Thank you. Someone will call you shortly."],
-		]),
-		call(502, 200, 4, "c_cho", "Hannah Cho", "+14165550111", false, "Question not answered: heated floors. Noted for you.", "Asked about tile delivery and whether we do heated floors.", [
-			["caller", "When is the tile coming for my bathroom?"],
-			["assistant", "It's on order; the team will confirm the delivery day. Anything else?"],
-			["caller", "Do you do heated floors?"],
-			["assistant", "I don't have that information. Someone will follow up with you."],
-		]),
+		call(
+			501,
+			100,
+			3,
+			"c_raman",
+			"Priya Raman",
+			"+14165550187",
+			true,
+			"Urgent: owner alerted. Lead: leak repair, 112 Ferncliff Road. Callback task before noon.",
+			"Water stain on the ceiling under the upstairs bathroom, spreading. Wants someone today.",
+			[
+				["assistant", "Cedar & Stone Renovations, this is the assistant. How can I help?"],
+				["caller", "Hi, I've got a water stain on my ceiling and it's getting bigger."],
+				["assistant", "I'm sorry to hear that. Is water dripping right now?"],
+				["caller", "Not yet, but it's spreading. It's under the upstairs bathroom."],
+				["assistant", "I'll mark this urgent and have someone call you back before noon. What's the address?"],
+				["caller", "112 Ferncliff Road."],
+				["assistant", "Thank you. Someone will call you shortly."],
+			],
+		),
+		call(
+			502,
+			200,
+			4,
+			"c_cho",
+			"Hannah Cho",
+			"+14165550111",
+			false,
+			"Question not answered: heated floors. Noted for you.",
+			"Asked about tile delivery and whether we do heated floors.",
+			[
+				["caller", "When is the tile coming for my bathroom?"],
+				["assistant", "It's on order; the team will confirm the delivery day. Anything else?"],
+				["caller", "Do you do heated floors?"],
+				["assistant", "I don't have that information. Someone will follow up with you."],
+			],
+		),
 		call(503, 1500, 2, null, null, "+16475550133", false, null, "Asked whether we're open Saturdays.", [
 			["caller", "Are you open on Saturdays?"],
 			["assistant", "I don't have the Saturday hours. Can I take your name and have someone call back?"],
 		]),
-		call(504, 3000, 6, "c_okafor", "Ada Okafor", "+14165550164", false, "Visit booked for tomorrow 9 a.m.", "Booked the final cabinet fit.", [["caller", "Can we book the final fit?"], ["assistant", "Tomorrow at 9 a.m. works. I've booked it."]]),
-		call(505, 6000, 5, "c_lindqvist", "Erik Lindqvist", "+12895550175", true, "Urgent: owner alerted.", "Deck board came loose after the storm.", [["caller", "A deck board came loose after the storm."]]),
+		call(504, 3000, 6, "c_okafor", "Ada Okafor", "+14165550164", false, "Visit booked for tomorrow 9 a.m.", "Booked the final cabinet fit.", [
+			["caller", "Can we book the final fit?"],
+			["assistant", "Tomorrow at 9 a.m. works. I've booked it."],
+		]),
+		call(505, 6000, 5, "c_lindqvist", "Erik Lindqvist", "+12895550175", true, "Urgent: owner alerted.", "Deck board came loose after the storm.", [
+			["caller", "A deck board came loose after the storm."],
+		]),
 		call(506, 2900, 0, "c_unknown", null, "+19055550199", false, "Missed call: text-back tried, didn't go through.", null, [], "no_answer"),
 	];
-	const line = (description: string, quantity: string, unit: string, unitMinor: number, amountMinor: number) => ({ description, quantity, unit, unit_price: CAD(unitMinor), amount: CAD(amountMinor) });
+	const line = (description: string, quantity: string, unit: string, unitMinor: number, amountMinor: number) => ({
+		description,
+		quantity,
+		unit,
+		unit_price: CAD(unitMinor),
+		amount: CAD(amountMinor),
+	});
 	const estimates: Estimate[] = [
 		{
 			id: U(203),
@@ -1466,11 +2032,72 @@ function seed(now: Date): MockState {
 				line("Bathroom rough-in", "1", "job", 300_000, 300_000),
 			],
 		},
-		{ id: U(201), number: 2031, version: 1, state: "accepted", title: "Kitchen renovation", notes: null, contact_id: "c_okafor", contact: "Ada Okafor", job_id: "j_okafor", subtotal: CAD(2_168_142), tax_status: "added", tax: CAD(281_858), total: CAD(2_450_000), valid_until: null, lines: [line("Kitchen renovation, as agreed", "1", "job", 2_168_142, 2_168_142)] },
-		{ id: U(205), number: 2036, version: 1, state: "sent", title: "Deck rebuild, cedar", notes: null, contact_id: "c_cho", contact: "The Nguyens", job_id: null, subtotal: CAD(1_150_000), tax_status: "unknown", tax: null, total: CAD(1_150_000), valid_until: day(12), lines: [line("Cedar deck, 16x12 ft", "1", "job", 1_150_000, 1_150_000)] },
-		{ id: U(206), number: 2033, version: 1, state: "approved", title: "Powder room refresh", notes: null, contact_id: "c_cho", contact: "Hannah Cho", job_id: null, subtotal: CAD(420_000), tax_status: "added", tax: CAD(54_600), total: CAD(474_600), valid_until: day(20), lines: [line("Vanity, toilet and tile", "1", "job", 420_000, 420_000)] },
+		{
+			id: U(201),
+			number: 2031,
+			version: 1,
+			state: "accepted",
+			title: "Kitchen renovation",
+			notes: null,
+			contact_id: "c_okafor",
+			contact: "Ada Okafor",
+			job_id: "j_okafor",
+			subtotal: CAD(2_168_142),
+			tax_status: "added",
+			tax: CAD(281_858),
+			total: CAD(2_450_000),
+			valid_until: null,
+			lines: [line("Kitchen renovation, as agreed", "1", "job", 2_168_142, 2_168_142)],
+		},
+		{
+			id: U(205),
+			number: 2036,
+			version: 1,
+			state: "sent",
+			title: "Deck rebuild, cedar",
+			notes: null,
+			contact_id: "c_cho",
+			contact: "The Nguyens",
+			job_id: null,
+			subtotal: CAD(1_150_000),
+			tax_status: "unknown",
+			tax: null,
+			total: CAD(1_150_000),
+			valid_until: day(12),
+			lines: [line("Cedar deck, 16x12 ft", "1", "job", 1_150_000, 1_150_000)],
+		},
+		{
+			id: U(206),
+			number: 2033,
+			version: 1,
+			state: "approved",
+			title: "Powder room refresh",
+			notes: null,
+			contact_id: "c_cho",
+			contact: "Hannah Cho",
+			job_id: null,
+			subtotal: CAD(420_000),
+			tax_status: "added",
+			tax: CAD(54_600),
+			total: CAD(474_600),
+			valid_until: day(20),
+			lines: [line("Vanity, toilet and tile", "1", "job", 420_000, 420_000)],
+		},
 	];
-	const inv = (id: number, number: number, state: string, kind: string, title: string, contact_id: string, contact: string | null, job_id: string | null, total: number, paid: number, dueDays: number | null, issuedDays: number | null): Invoice => ({
+	const inv = (
+		id: number,
+		number: number,
+		state: string,
+		kind: string,
+		title: string,
+		contact_id: string,
+		contact: string | null,
+		job_id: string | null,
+		total: number,
+		paid: number,
+		dueDays: number | null,
+		issuedDays: number | null,
+	): Invoice => ({
 		id: U(id),
 		number,
 		state,
@@ -1491,7 +2118,10 @@ function seed(now: Date): MockState {
 		overdue: dueDays !== null && dueDays < 0 && total - paid > 0 && state !== "draft",
 		disputed: false,
 		lines: [{ description: title, unit: "job", quantity: "1", unit_price: CAD(Math.round(total / 1.13)), amount: CAD(Math.round(total / 1.13)) }],
-		payments: paid > 0 ? [{ id: U(id + 50), amount: CAD(paid), method: "e_transfer", received_at: day((issuedDays ?? 0) + 3), reversed: false, reverses_id: null }] : [],
+		payments:
+			paid > 0
+				? [{ id: U(id + 50), amount: CAD(paid), method: "e_transfer", received_at: day((issuedDays ?? 0) + 3), reversed: false, reverses_id: null }]
+				: [],
 	});
 	const invoices: Invoice[] = [
 		inv(100, 1043, "part_paid", "final", "Deck rebuild, final", "c_lindqvist", "Erik Lindqvist", "j_lindqvist", 1_060_000, 742_000, -12, -42),
@@ -1519,16 +2149,72 @@ function seed(now: Date): MockState {
 		...extra,
 	});
 	const stock: StockDetail[] = [
-		S(1101, "Shaker cabinet set, white, 10 pieces (ex-showroom)", "listed", 240_000, { category: "Cabinets", condition: "Like new", measurements: "Base 3 m run, uppers 2.4 m", location: "Shop, bay 2", owner_words: "Showroom set from the Okafor supplier, never installed", unit_cost: CAD(90_000), photos: [{ id: "ph1", media_type: "image/jpeg", at: day(-30) }, { id: "ph2", media_type: "image/jpeg", at: day(-30) }] }),
-		S(1102, "Quartz offcut, 1.2 m, grey veined", "held", 32_500, { category: "Stone", condition: "New", measurements: "1200 x 640 x 20 mm", quantity: { on_hand: 1, held: 1, sold: 0, returned: 0 }, movements: [{ kind: "received", at: day(-30) }, { kind: "hold", at: day(-2) }] }),
+		S(1101, "Shaker cabinet set, white, 10 pieces (ex-showroom)", "listed", 240_000, {
+			category: "Cabinets",
+			condition: "Like new",
+			measurements: "Base 3 m run, uppers 2.4 m",
+			location: "Shop, bay 2",
+			owner_words: "Showroom set from the Okafor supplier, never installed",
+			unit_cost: CAD(90_000),
+			photos: [
+				{ id: "ph1", media_type: "image/jpeg", at: day(-30) },
+				{ id: "ph2", media_type: "image/jpeg", at: day(-30) },
+			],
+		}),
+		S(1102, "Quartz offcut, 1.2 m, grey veined", "held", 32_500, {
+			category: "Stone",
+			condition: "New",
+			measurements: "1200 x 640 x 20 mm",
+			quantity: { on_hand: 1, held: 1, sold: 0, returned: 0 },
+			movements: [
+				{ kind: "received", at: day(-30) },
+				{ kind: "hold", at: day(-2) },
+			],
+		}),
 		S(1103, "Cordless mitre saw, 254 mm, lightly used", "listed", 41_000, { category: "Tools", condition: "Good" }),
 		S(1104, "Engineered oak flooring, 14 boxes", "confirmed", null, { quantity: { on_hand: 14, held: 0, sold: 0, returned: 0 } }),
-		S(1105, "Vanity with vessel sink, 900 mm", "sold", 55_000, { quantity: { on_hand: 0, held: 0, sold: 1, returned: 0 }, movements: [{ kind: "received", at: day(-40) }, { kind: "sale", at: day(-5) }] }),
+		S(1105, "Vanity with vessel sink, 900 mm", "sold", 55_000, {
+			quantity: { on_hand: 0, held: 0, sold: 1, returned: 0 },
+			movements: [
+				{ kind: "received", at: day(-40) },
+				{ kind: "sale", at: day(-5) },
+			],
+		}),
 	];
 	const requests: StockRequest[] = [
-		{ id: U(1301), status: "pending_owner_approval", hold_ends: null, product: "Shaker cabinet set, white, 10 pieces", quantity: 1, kind: "hold", unit_price: CAD(225_000), at: ago(240), needs_face_id: true },
-		{ id: U(1302), status: "pending_owner_approval", hold_ends: null, product: "Cordless mitre saw, 254 mm", quantity: 1, kind: "purchase", unit_price: CAD(38_000), at: ago(30), needs_face_id: true },
-		{ id: U(1303), status: "approved", hold_ends: day(2), product: "Quartz offcut, 1.2 m, grey veined", quantity: 1, kind: "hold", unit_price: CAD(32_500), at: day(-2), needs_face_id: true },
+		{
+			id: U(1301),
+			status: "pending_owner_approval",
+			hold_ends: null,
+			product: "Shaker cabinet set, white, 10 pieces",
+			quantity: 1,
+			kind: "hold",
+			unit_price: CAD(225_000),
+			at: ago(240),
+			needs_face_id: true,
+		},
+		{
+			id: U(1302),
+			status: "pending_owner_approval",
+			hold_ends: null,
+			product: "Cordless mitre saw, 254 mm",
+			quantity: 1,
+			kind: "purchase",
+			unit_price: CAD(38_000),
+			at: ago(30),
+			needs_face_id: true,
+		},
+		{
+			id: U(1303),
+			status: "approved",
+			hold_ends: day(2),
+			product: "Quartz offcut, 1.2 m, grey veined",
+			quantity: 1,
+			kind: "hold",
+			unit_price: CAD(32_500),
+			at: day(-2),
+			needs_face_id: true,
+		},
 	];
 	return {
 		threads,

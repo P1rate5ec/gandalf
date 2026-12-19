@@ -60,7 +60,12 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 
 	const flip = (c: Connection, on: boolean) => run(`${c.name}:switch`, () => api.switchConnection(c.name, on));
 	const flipUse = (c: Connection, key: string, on: boolean) =>
-		run(`${c.name}:${key}`, () => api.setConnectionUses(c.name, c.uses.filter((u) => (u.key === key ? on : u.on)).map((u) => u.key)));
+		run(`${c.name}:${key}`, () =>
+			api.setConnectionUses(
+				c.name,
+				c.uses.filter((u) => (u.key === key ? on : u.on)).map((u) => u.key),
+			),
+		);
 	const readNow = async (c: Connection) => {
 		setBusy(`${c.name}:sync`);
 		setProblem(null);
@@ -143,7 +148,11 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 									</View>
 									{!live || c.state === "needs_reconnect" ? (
 										<View style={[styles.how, { backgroundColor: t.bg, borderColor: t.border }]} testID={`connect-how-${c.name}`}>
-											<Txt variant="small">{c.state === "needs_reconnect" ? "The provider stopped accepting this connection. On your computer, run:" : "To connect, on your computer run:"}</Txt>
+											<Txt variant="small">
+												{c.state === "needs_reconnect"
+													? "The provider stopped accepting this connection. On your computer, run:"
+													: "To connect, on your computer run:"}
+											</Txt>
 											<Txt selectable style={styles.command}>
 												{c.connect_command}
 											</Txt>
@@ -177,14 +186,31 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 												</View>
 											))}
 											<Txt variant="tiny" muted testID={`last-read-${c.name}`}>
-												{c.last_sync_at ? `Last read ${formatWhen(c.last_sync_at, tz)}${c.last_sync === "failed" ? " (it did not work)" : ""}. ${c.last_sync_note ?? ""}` : "Not read yet."}
+												{c.last_sync_at
+													? `Last read ${formatWhen(c.last_sync_at, tz)}${c.last_sync === "failed" ? " (it did not work)" : ""}. ${c.last_sync_note ?? ""}`
+													: "Not read yet."}
 												{c.waiting > 0 ? ` ${c.waiting} waiting in Approve.` : ""}
 											</Txt>
 											<View style={styles.actions}>
 												{c.state === "on" && r.data?.list.can_reach_providers ? (
-													<Button label="Read now" kind="secondary" icon="refresh-outline" onPress={() => void readNow(c)} busy={busy === `${c.name}:sync`} testID={`sync-${c.name}`} />
+													<Button
+														label="Read now"
+														kind="secondary"
+														icon="refresh-outline"
+														onPress={() => void readNow(c)}
+														busy={busy === `${c.name}:sync`}
+														testID={`sync-${c.name}`}
+													/>
 												) : null}
-												<Button label="Disconnect" kind="ghost" icon="unlink-outline" onPress={() => disconnect(c)} busy={act.busy} accessibilityLabel={`Disconnect ${c.title}`} testID={`disconnect-${c.name}`} />
+												<Button
+													label="Disconnect"
+													kind="ghost"
+													icon="unlink-outline"
+													onPress={() => disconnect(c)}
+													busy={act.busy}
+													accessibilityLabel={`Disconnect ${c.title}`}
+													testID={`disconnect-${c.name}`}
+												/>
 											</View>
 										</>
 									) : null}

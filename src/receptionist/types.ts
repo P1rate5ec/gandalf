@@ -111,6 +111,21 @@ export interface CallSession {
 	 * It says nothing when there are none, before the greeting, or after the call was hung up.
 	 */
 	ownerTurn?(signal?: AbortSignal): AsyncIterable<OutputEvent>;
+	/** D-165: a person from the team holds this chat now (the receptionist answers nothing). */
+	readonly ownerHolds?: boolean;
+	/**
+	 * D-189: instead of a greeting, takes up the open web chat `call_id` that the database says the
+	 * owner holds (after a brain restart). Nothing is said and no row is made. False, with nothing
+	 * changed, when the call is ended, is not this session's chat or is not held (fail closed: the
+	 * caller then ends this session unused).
+	 */
+	resumeHeld?(call_id: string): Promise<boolean>;
+	/**
+	 * D-189: at a shutdown, whether this session may be dropped with its call row left open, to be
+	 * taken up again by `resumeHeld` in the next process. True only for a chat the owner holds, in
+	 * normal mode, with nothing owed to storage; anything else is ended as before.
+	 */
+	suspendHeld?(): Promise<boolean>;
 	end(reason: CallEndReason): Promise<CallSummary>;
 	/** Task 15 (OR-4, EC-8): after end(), whether the call's capture is still unwritten. */
 	captureUnwritten?(): boolean;

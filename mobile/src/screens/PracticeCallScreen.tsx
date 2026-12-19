@@ -24,9 +24,12 @@ export default function PracticeCallScreen() {
 	const [error, setError] = useState<string | null>(null);
 	const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-	useEffect(() => () => {
-		if (timer.current) clearInterval(timer.current);
-	}, []);
+	useEffect(
+		() => () => {
+			if (timer.current) clearInterval(timer.current);
+		},
+		[],
+	);
 
 	const start = async (name: string) => {
 		setBusy(name);
@@ -61,7 +64,13 @@ export default function PracticeCallScreen() {
 		<Screen>
 			<ScreenHeader title="Practice call" back subtitle="Hear how Gandalf answers, with no call made" />
 			<View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>
-				<View accessible accessibilityRole="text" accessibilityLabel="Practice only. A simulation: no call is made." style={{ flexDirection: "row", gap: space.s, alignItems: "center" }} testID="practice-label">
+				<View
+					accessible
+					accessibilityRole="text"
+					accessibilityLabel="Practice only. A simulation: no call is made."
+					style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}
+					testID="practice-label"
+				>
 					<Pill label="PRACTICE" tone="sim" />
 					<Txt variant="small" muted>
 						A simulation: no call is made.
@@ -89,7 +98,15 @@ export default function PracticeCallScreen() {
 							<SectionTitle>Ask as a caller would</SectionTitle>
 							<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 								{v.questions.map((q) => (
-									<Button key={q.name} label={q.question} kind="secondary" busy={busy === q.name} disabled={busy !== null} onPress={() => void start(q.name)} testID={`practice-ask-${q.name}`} />
+									<Button
+										key={q.name}
+										label={q.question}
+										kind="secondary"
+										busy={busy === q.name}
+										disabled={busy !== null}
+										onPress={() => void start(q.name)}
+										testID={`practice-ask-${q.name}`}
+									/>
 								))}
 							</View>
 						</>
@@ -105,7 +122,13 @@ export default function PracticeCallScreen() {
 											key={`${i}-${l.who}`}
 											accessible
 											accessibilityLabel={`${mine ? "Caller" : "Receptionist"}: ${l.text}`}
-											style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "85%", backgroundColor: mine ? t.primarySoft : t.cardAlt, borderRadius: 14, padding: space.m }}
+											style={{
+												alignSelf: mine ? "flex-end" : "flex-start",
+												maxWidth: "85%",
+												backgroundColor: mine ? t.primarySoft : t.cardAlt,
+												borderRadius: 14,
+												padding: space.m,
+											}}
 											testID={`practice-line-${i}`}
 										>
 											<Txt variant="tiny" muted>

@@ -9,17 +9,18 @@ import type { BiometricResult } from "../lib/biometric";
 import { formatShort, plainWord, redactCards } from "../lib/format";
 import { useFaceId } from "../lib/guard";
 import { refusalWords } from "../lib/refusals";
+import { QUEUED_WORDS, useField } from "../offline/FieldContext";
+import { stillKept, unreachable } from "../offline/offlineApi";
+import { OfflineNote, QueueBar } from "../offline/ui";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
-import { OfflineNote, QueueBar } from "../offline/ui";
-import { QUEUED_WORDS, useField } from "../offline/FieldContext";
-import { stillKept, unreachable } from "../offline/offlineApi";
 
 export const TASK_CHANGED = "This task changed since you looked, so it wasn't closed. Here is the new version: check it, then close it again if it's done.";
 
-export const URGENT_NEEDS_COMPUTER = "Closing an urgent task needs your computer and Face ID at that moment, so it isn't saved for later. Try again when you're connected.";
+export const URGENT_NEEDS_COMPUTER =
+	"Closing an urgent task needs your computer and Face ID at that moment, so it isn't saved for later. Try again when you're connected.";
 
 export const isOpen = (t: Task) => t.status === "open" || t.status === "in_progress";
 
@@ -94,7 +95,13 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 									{open ? (
 										<View style={{ flexDirection: "row", gap: space.s }}>
 											{task.call_id ? (
-												<Button label="The call" kind="secondary" icon="call-outline" onPress={() => router.push(`/calls/${encodeURIComponent(task.call_id!)}` as never)} style={{ flex: 1 }} />
+												<Button
+													label="The call"
+													kind="secondary"
+													icon="call-outline"
+													onPress={() => router.push(`/calls/${encodeURIComponent(task.call_id!)}` as never)}
+													style={{ flex: 1 }}
+												/>
 											) : null}
 											<Button
 												label="Done"

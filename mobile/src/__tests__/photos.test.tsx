@@ -1,6 +1,7 @@
 // Photo bytes with the bearer header (never a token in a URL), job photo upload, and not_a_photo.
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ApiError, GandalfClient, sniffImage } from "../api/client";
+import { REPLAY_KEY } from "../api/field";
 import { MockGandalf } from "../api/mock";
 import { MOCK_PHOTOS } from "../api/mockPhotos";
 import type { PhotoUpload } from "../api/types";
@@ -10,7 +11,6 @@ import { REFUSAL_WORDS } from "../lib/refusals";
 import JobScreen from "../screens/JobScreen";
 import StockItemScreen from "../screens/StockItemScreen";
 import { renderScreen, setParams } from "./helpers";
-import { REPLAY_KEY } from "../api/field";
 
 jest.mock("expo-router", () => {
 	const h = jest.requireActual("./helpers");

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { parseLocalMinute } from "../../domain/jobs/work.js";
 import { PAYMENT_METHODS } from "../../domain/office/vocabulary.js";
+import { refuse } from "../../services/follow_ups/owner_common.js";
 import { setExtraSwitch } from "../../services/follow_ups/owner_switches.js";
 import {
 	draftChangeOrder,
@@ -18,6 +20,20 @@ import {
 	setInvoiceDisputed,
 	voidInvoice,
 } from "../../services/office/invoices.js";
+import {
+	addChecklistItem,
+	applyChecklistTemplate,
+	moveChecklistItem,
+	removeChecklistItem,
+	saveChecklistTemplate,
+	setChecklistItemDone,
+} from "../../services/office/job_checklists.js";
+import {
+	clockIn,
+	clockOut,
+	editTimeEntry,
+	removeTimeEntry,
+} from "../../services/office/job_time.js";
 import { CHANNELS } from "../../services/office/messages.js";
 import { OWNER_PAGE } from "../../services/office/owner_words.js";
 import {
@@ -38,6 +54,87 @@ const seenInvoice = z.strictObject({ invoice_id: text, total_minor: shown });
 const orderPage = recordPage("change-orders", "change_order_id");
 const invoicePage = recordPage("invoices", "invoice_id");
 const newInvoice = newRecord("invoices", "invoice_id");
+const jobPageOf = recordPage("jobs", "job_id");
+const ofJob = z.strictObject({ job_id: text });
+const ofLine = z.strictObject({ job_id: text, item_id: text });
+const ofEntry = z.strictObject({ job_id: text, entry_id: text });
+const NOT_A_TIME = refuse(
+	"invalid_input",
+	"Type the day and the time like 2030-01-31 08:30, as your clock showed it.",
+);
+
+/*
+ * The job's checklist and time (lane jobsched, D-185, D-186). The times the owner types are wall
+ * times in the business's zone (UTC when none is set, as the pages say); they are kept in UTC.
+ */
+const WORK_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
+	[
+		"job-checklist-add",
+		officeAction(
+			// Its length is the service's to judge, in its own words.
+			z.strictObject({ job_id: text, label: z.string().max(2000) }),
+			addChecklistItem,
+			jobPageOf,
+		),
+	],
+	[
+		"job-checklist-tick",
+		officeAction(
+			ofLine.extend({ done: z.enum(["yes", "no"]) }),
+			(services, { job_id, item_id, done }) =>
+				setChecklistItemDone(services, {
+					job_id,
+					item_id,
+					done: done === "yes",
+				}),
+			jobPageOf,
+		),
+	],
+	[
+		"job-checklist-move",
+		officeAction(
+			ofLine.extend({ direction: z.enum(["up", "down"]) }),
+			moveChecklistItem,
+			jobPageOf,
+		),
+	],
+	[
+		"job-checklist-remove",
+		officeAction(ofLine, removeChecklistItem, jobPageOf),
+	],
+	[
+		"job-checklist-template-save",
+		officeAction(ofJob, saveChecklistTemplate, jobPageOf),
+	],
+	[
+		"job-checklist-template-apply",
+		officeAction(ofJob, applyChecklistTemplate, jobPageOf),
+	],
+	["job-clock-in", officeAction(ofJob, clockIn, jobPageOf)],
+	["job-clock-out", officeAction(ofJob, clockOut, jobPageOf)],
+	[
+		"job-time-edit",
+		officeAction(
+			ofEntry.extend({ started: open, ended: open.optional() }),
+			async (services, { job_id, entry_id, started, ended }) => {
+				const zone = services.config.locale.timezone ?? "UTC";
+				const started_at = parseLocalMinute(started, zone);
+				const ended_at =
+					ended === undefined ? null : parseLocalMinute(ended, zone);
+				if (started_at === null || (ended !== undefined && ended_at === null))
+					return NOT_A_TIME;
+				return editTimeEntry(services, {
+					job_id,
+					entry_id,
+					started_at,
+					ended_at,
+				});
+			},
+			jobPageOf,
+		),
+	],
+	["job-time-remove", officeAction(ofEntry, removeTimeEntry, jobPageOf)],
+];
 
 export const JOB_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
 	[
@@ -185,6 +282,7 @@ export const JOB_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
 			invoicePage,
 		),
 	],
+	...WORK_ACTIONS,
 	[
 		"invoice-reminders",
 		officeAction(

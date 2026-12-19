@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Switch, View } from "react-native";
-import { type EmojiUse, type Formality, listFromText, partWords, STYLE_PARTS, type StyleLength, type StyleOverrides, type StylePreview, type StyleView } from "../api/style";
+import {
+	type EmojiUse,
+	type Formality,
+	listFromText,
+	partWords,
+	STYLE_PARTS,
+	type StyleLength,
+	type StyleOverrides,
+	type StylePreview,
+	type StyleView,
+} from "../api/style";
 import { useResource } from "../hooks/useResource";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
@@ -114,14 +124,20 @@ export default function StyleScreen() {
 			) : !v || !form ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+				<ScrollView
+					contentContainerStyle={{ paddingBottom: space.xxl }}
+					keyboardShouldPersistTaps="handled"
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+				>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						<Card>
 							<View style={styles.row}>
 								<View style={{ flex: 1, gap: 2 }}>
 									<Txt variant="heading">Use my style</Txt>
 									<Txt variant="small" muted>
-										{v.enabled ? "Learning from the messages you approve or change, and putting your style on new drafts." : "Off: nothing is learned and no draft is changed."}
+										{v.enabled
+											? "Learning from the messages you approve or change, and putting your style on new drafts."
+											: "Off: nothing is learned and no draft is changed."}
 									</Txt>
 								</View>
 								<Switch
@@ -148,7 +164,13 @@ export default function StyleScreen() {
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card style={{ padding: 0, gap: 0 }}>
 							{STYLE_PARTS.map((p, i) => (
-								<View key={p.key} style={[styles.part, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator }]} testID={`style-part-${p.key}`} accessible accessibilityLabel={`${p.title}: ${partWords(v.effective[p.key])}, ${v.overrides[p.key] !== undefined ? "set by you" : v.learned[p.key] !== undefined ? "learned" : "not learned yet"}`}>
+								<View
+									key={p.key}
+									style={[styles.part, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator }]}
+									testID={`style-part-${p.key}`}
+									accessible
+									accessibilityLabel={`${p.title}: ${partWords(v.effective[p.key])}, ${v.overrides[p.key] !== undefined ? "set by you" : v.learned[p.key] !== undefined ? "learned" : "not learned yet"}`}
+								>
 									<Txt variant="small" muted>
 										{p.title}
 									</Txt>
@@ -163,23 +185,84 @@ export default function StyleScreen() {
 
 					<SectionTitle>Change it</SectionTitle>
 					<View style={{ paddingHorizontal: space.l, gap: space.m }}>
-						<Field label="Greeting ({name} is the customer's first name; none for no greeting)" value={form.greeting} onChangeText={(s) => set({ greeting: s })} placeholder="Hi {name}," maxLength={40} autoCapitalize="none" testID="style-greeting" />
-						<Field label="Sign-off (none for no sign-off)" value={form.sign_off} onChangeText={(s) => set({ sign_off: s })} placeholder="Thanks, Bobby" maxLength={60} testID="style-sign-off" />
-						<Chips label="Tone" value={form.formality} onChange={(x) => set({ formality: x })} options={[LEARNED_CHIP, { value: "casual", label: "Casual" }, { value: "neutral", label: "Plain" }, { value: "formal", label: "Formal" }]} testID="style-tone" />
-						<Chips label="Length" value={form.length} onChange={(x) => set({ length: x })} options={[LEARNED_CHIP, { value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]} testID="style-length" />
-						<Chips label="Emoji" value={form.emoji} onChange={(x) => set({ emoji: x })} options={[LEARNED_CHIP, { value: "never", label: "Never" }, { value: "sometimes", label: "Sometimes" }, { value: "often", label: "Often" }]} testID="style-emoji" />
-						<Field label="Phrases you use, with commas between" value={form.phrases} onChangeText={(s) => set({ phrases: s })} placeholder="no worries, sounds good" testID="style-phrases" />
-						<Field label="Words you avoid, with commas between" value={form.avoid} onChangeText={(s) => set({ avoid: s })} placeholder="kindly, regarding" autoCapitalize="none" testID="style-avoid" />
+						<Field
+							label="Greeting ({name} is the customer's first name; none for no greeting)"
+							value={form.greeting}
+							onChangeText={(s) => set({ greeting: s })}
+							placeholder="Hi {name},"
+							maxLength={40}
+							autoCapitalize="none"
+							testID="style-greeting"
+						/>
+						<Field
+							label="Sign-off (none for no sign-off)"
+							value={form.sign_off}
+							onChangeText={(s) => set({ sign_off: s })}
+							placeholder="Thanks, Bobby"
+							maxLength={60}
+							testID="style-sign-off"
+						/>
+						<Chips
+							label="Tone"
+							value={form.formality}
+							onChange={(x) => set({ formality: x })}
+							options={[LEARNED_CHIP, { value: "casual", label: "Casual" }, { value: "neutral", label: "Plain" }, { value: "formal", label: "Formal" }]}
+							testID="style-tone"
+						/>
+						<Chips
+							label="Length"
+							value={form.length}
+							onChange={(x) => set({ length: x })}
+							options={[LEARNED_CHIP, { value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]}
+							testID="style-length"
+						/>
+						<Chips
+							label="Emoji"
+							value={form.emoji}
+							onChange={(x) => set({ emoji: x })}
+							options={[LEARNED_CHIP, { value: "never", label: "Never" }, { value: "sometimes", label: "Sometimes" }, { value: "often", label: "Often" }]}
+							testID="style-emoji"
+						/>
+						<Field
+							label="Phrases you use, with commas between"
+							value={form.phrases}
+							onChangeText={(s) => set({ phrases: s })}
+							placeholder="no worries, sounds good"
+							testID="style-phrases"
+						/>
+						<Field
+							label="Words you avoid, with commas between"
+							value={form.avoid}
+							onChangeText={(s) => set({ avoid: s })}
+							placeholder="kindly, regarding"
+							autoCapitalize="none"
+							testID="style-avoid"
+						/>
 						<Txt variant="small" muted>
 							Leave a box empty to use what was learned. No numbers, prices, addresses or links: a style is never where a fact comes from.
 						</Txt>
-						<Button label="Keep these settings" icon="checkmark-outline" busy={busy === "save"} disabled={busy !== null && busy !== "save"} onPress={() => void act("save", () => api.saveStyle(overridesOf(form)), "Your settings are kept.")} testID="style-save" />
+						<Button
+							label="Keep these settings"
+							icon="checkmark-outline"
+							busy={busy === "save"}
+							disabled={busy !== null && busy !== "save"}
+							onPress={() => void act("save", () => api.saveStyle(overridesOf(form)), "Your settings are kept.")}
+							testID="style-save"
+						/>
 					</View>
 
 					<SectionTitle>Try it</SectionTitle>
 					<View style={{ paddingHorizontal: space.l, gap: space.m }}>
 						<Field label="Words to try it on" value={tryText} onChangeText={setTryText} multiline maxLength={2000} testID="style-try-text" />
-						<Button label="Show before and after" kind="secondary" icon="swap-horizontal-outline" busy={busy === "try"} disabled={tryText.trim() === "" || (busy !== null && busy !== "try")} onPress={() => void tryIt()} testID="style-try" />
+						<Button
+							label="Show before and after"
+							kind="secondary"
+							icon="swap-horizontal-outline"
+							busy={busy === "try"}
+							disabled={tryText.trim() === "" || (busy !== null && busy !== "try")}
+							onPress={() => void tryIt()}
+							testID="style-try"
+						/>
 						{tried ? (
 							<Card>
 								<Txt variant="small" muted>

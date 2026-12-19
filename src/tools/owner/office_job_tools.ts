@@ -32,6 +32,7 @@ import {
 	listJobs,
 } from "../../services/office/job_views.js";
 import { WRITTEN_CHANNELS } from "../../services/office/messages.js";
+import { createPayLink } from "../../services/payments/pay_links.js";
 import {
 	amount,
 	found,
@@ -397,6 +398,41 @@ const payment = defineOwnerTool({
 		),
 });
 
+/**
+ * D-181: a hosted checkout page at the payment provider for what is still owed (pricing decides,
+ * never the agent), and a message carrying its address that waits for the owner's release. No
+ * card detail is ever asked for or seen: the customer types it on the provider's page.
+ */
+const payLink = defineOwnerTool({
+	name: "invoice_pay_link",
+	scope: "owner",
+	description:
+		"Make an online pay link for what is still owed on an issued invoice, and put the message carrying it in the outbox, where it waits for the owner's release. Give the number, the total and the balance from invoice_get. Never ask for or take a card number. The owner is asked to approve it.",
+	args: z.strictObject({
+		...seenInvoice,
+		balance_minor: z.number().int().min(1),
+		channel: z.enum(WRITTEN_CHANNELS),
+	}),
+	effects: () => ["crm_record"],
+	summary: (a, r) =>
+		`make a pay link for invoice ${a.number}${totalOf(r)} and put it in the outbox by ${a.channel}, for your release`,
+	record: async (ctx, a) =>
+		withAddress(ctx, await invoiceRecord(ctx, a), a.channel),
+	async execute(ctx, a) {
+		if (ctx.payments === undefined)
+			return {
+				status: "refused",
+				code: "not_allowed",
+				data: {
+					message:
+						"Online payment is not switched on: there is no payment provider set up.",
+				},
+			};
+		// The page's last moment goes out as an ISO string (found() writes JSON).
+		return settle(createPayLink(ctx.deps, ctx.payments, a));
+	},
+});
+
 const payBack = defineOwnerTool({
 	name: "payment_take_back",
 	scope: "owner",
@@ -425,5 +461,6 @@ export const JOB_TOOLS: readonly AnyOwnerTool[] = [
 	voidBill,
 	dispute,
 	payment,
+	payLink,
 	payBack,
 ];

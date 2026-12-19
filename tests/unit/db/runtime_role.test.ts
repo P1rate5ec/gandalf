@@ -35,7 +35,7 @@ const NO_ACCESS_REVOKE =
 	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
 /** The public kind's ninth (review F-2, D-161): the phone tables and the owner's records. */
 const PUBLIC_NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."business_review_replies", public."business_reviews", public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_job_notes", public."owner_routine_runs", public."owner_routines", public."weekly_brief_settings", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."business_review_replies", public."business_reviews", public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_job_checklist_items", public."owner_job_checklist_templates", public."owner_job_notes", public."owner_job_time_entries", public."owner_routine_runs", public."owner_routines", public."weekly_brief_settings", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
 /** The tenth (FL-227, D-162): DELETE on the office's seven tables (five until D-167), given to the office and taken from public. */
 const OFFICE_DELETE_LIST =
 	'public."business_review_replies", public."business_reviews", public."connection_busy", public."connection_drafts", public."connection_invoices", public."connection_seen", public."writing_style_observations"';
@@ -122,8 +122,12 @@ describe("runtimeRoleStatements", () => {
 				"connection_drafts",
 				"connection_invoices",
 				"connection_seen",
+				// Lane jobsched (D-185, D-186).
+				"owner_job_checklist_items",
+				"owner_job_checklist_templates",
 				// Lane field (D-168).
 				"owner_job_notes",
+				"owner_job_time_entries",
 				"owner_routine_runs",
 				"owner_routines",
 				"writing_style_observations",

@@ -21,6 +21,7 @@ import {
 	jobs,
 	officeLines,
 	outboundMessages,
+	ownerJobChecklistItems,
 	ownerJobNotes,
 	purchaseRequests,
 	supplierRecords,
@@ -287,6 +288,16 @@ export async function eraseOffice(
 			and(
 				inArray(ownerJobNotes.jobId, ownJobs),
 				older(ownerJobNotes.createdAt),
+			),
+		);
+	/* The lines of their jobs' checklists (lane jobsched, D-185): the owner's words about their job. */
+	await tx
+		.update(ownerJobChecklistItems)
+		.set({ label: DELETED })
+		.where(
+			and(
+				inArray(ownerJobChecklistItems.jobId, ownJobs),
+				older(ownerJobChecklistItems.createdAt),
 			),
 		);
 }

@@ -146,6 +146,15 @@ export const READY_MADE: readonly SpecialistInput[] = [
 		],
 	},
 	{
+		// Lane payments (D-181): its own desk, since office-billing holds the most tools it may.
+		name: "pay-links",
+		purpose:
+			"Online pay links for issued invoices: a hosted payment page for what is still owed, and the message carrying it. office releases what it puts in the outbox.",
+		instructions:
+			"Find the invoice first and copy its number, total and balance exactly as invoice_get gave them. The amount is never yours to choose. Never ask for, take or repeat a card number: the customer types it on the payment page only. The message is not sent until the owner releases it; say so.",
+		tools: ["invoices_list", "invoice_get", "invoice_pay_link"],
+	},
+	{
 		name: "office-supplies",
 		purpose:
 			"Suppliers and what they said, purchase requests, deliveries, job photos, and the messages that wait for the owner's release.",

@@ -12,6 +12,7 @@ import { SandboxedShell } from "../adapters/computer/sandboxed_shell.js";
 import { SimulatedComputer } from "../adapters/computer/simulated.js";
 import { FsWorkspace } from "../adapters/computer/workspace_fs.js";
 import type { LlmClient } from "../adapters/llm/port.js";
+import { paymentPortOf } from "../adapters/payments/from_settings.js";
 import { ChildPractice } from "../adapters/practice/child.js";
 import type { SkillCatalogue } from "../adapters/skills/port.js";
 import {
@@ -19,6 +20,7 @@ import {
 	GithubSkillCatalogue,
 	LocalSkillCatalogue,
 } from "../adapters/skills/store.js";
+import { paymentsSettings } from "../config/payments_env.js";
 import { MAC_HELP, trustHelp } from "../domain/computer_use/mac_policy.js";
 import type {
 	AssistantSurface,
@@ -181,6 +183,7 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 
 	const resale = resaleDevices(env, realRepo);
 	drivers.push(resale.state);
+	const payments = paymentPortOf(paymentsSettings(env).settings);
 
 	const runner =
 		options.llm === undefined
@@ -199,6 +202,8 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 						resale: resale.devices,
 						...(shell === undefined ? {} : { shell }),
 						computerKilled: killed,
+						// D-181: pay links, off unless Bobby set a provider and its key.
+						...(payments === undefined ? {} : { payments }),
 						...(options.business_file === undefined
 							? {}
 							: {

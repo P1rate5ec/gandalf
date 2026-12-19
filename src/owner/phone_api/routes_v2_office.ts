@@ -16,6 +16,10 @@ import {
 	setInvoiceDisputed,
 	voidInvoice,
 } from "../../services/office/invoices.js";
+import {
+	leadWonSuggestion,
+	markLeadWon,
+} from "../../services/office/lead_won.js";
 import type { PricedLine } from "../../services/office/lines.js";
 import { CHANNELS } from "../../services/office/messages.js";
 import {
@@ -24,6 +28,14 @@ import {
 	readPhoto as readJobPhoto,
 } from "../../services/office/photos.js";
 import { settleAnswers } from "../../services/office/quote_answers.js";
+import { closeCancelledPages } from "../../services/payments/close_pages.js";
+import {
+	createPayLink,
+	markOnlinePaymentsSeen,
+	type PayLinkView,
+	payLinkOf,
+} from "../../services/payments/pay_links.js";
+import { settlePaymentEvents } from "../../services/payments/settle.js";
 import { type PhoneContext, send } from "./app.js";
 import { noteWritten } from "./routes_field.js";
 import { formOf, sendPhoto } from "./routes_v2_stock.js";
@@ -75,6 +87,12 @@ const invoicePayment = z.strictObject({
 	received_on: z.iso.date(),
 });
 const invoiceVoid = z.strictObject(seenInvoice);
+/** D-181: what the owner saw (number, total, what was still owed); the link is for exactly that. */
+const invoicePayLink = z.strictObject({
+	...seenInvoice,
+	balance_minor: minor,
+	channel: z.enum(["sms", "email"]),
+});
 const invoiceDispute = z.strictObject({ disputed: z.boolean() });
 
 const line = (l: PricedLine, currency: string) => ({
@@ -97,6 +115,22 @@ function answer(
 	if (code === "not_allowed" && /changed|not this|since/i.test(message))
 		return send(reply, 409, "changed", message);
 	return send(reply, code === "invalid_input" ? 422 : 409, code, message);
+}
+
+/** The invoice's pay link as the contract shows it (D-181); `available`: a provider is set up. */
+function payLinkShape(view: PayLinkView, available: boolean) {
+	return {
+		state: view.state,
+		available,
+		amount:
+			view.amount_minor === null || view.currency === null
+				? null
+				: money(view.amount_minor, view.currency),
+		created_at: isoOrNull(view.created_at),
+		expires_at: isoOrNull(view.expires_at),
+		settled_at: isoOrNull(view.settled_at),
+		seen: view.seen,
+	};
 }
 
 export function registerV2Office(
@@ -190,6 +224,8 @@ export function registerV2Office(
 		const e = await settled(() => getEstimate(services, req.params.id));
 		if (e === undefined)
 			return send(reply, 404, "not_found", "There is no such estimate.");
+		// FL-273 (D-183): an accepted estimate whose lead is still open offers one tap; nothing is automatic.
+		const offer = await leadWonSuggestion(services, e.id);
 		return {
 			id: e.id,
 			number: e.number,
@@ -207,8 +243,26 @@ export function registerV2Office(
 			total: money(e.total_minor, e.currency),
 			valid_until: isoOrNull(e.valid_until),
 			lines: e.lines.map((l) => line(l, e.currency)),
+			suggestion:
+				offer === null
+					? null
+					: {
+							kind: "mark_lead_won" as const,
+							lead_id: offer.lead_id,
+							title: "Mark lead won",
+							detail:
+								"The customer accepted this estimate. The lead is still open.",
+						},
 		};
 	});
+	// The owner's one tap (FL-273): the lead of this accepted estimate is won, as the owner.
+	app.post<{ Params: { id: string } }>(
+		"/estimates/:id/lead-won",
+		async (req, reply) => {
+			const done = await markLeadWon(services, req.params.id);
+			return answer(reply, done, done.ok ? { ...done.value } : {});
+		},
+	);
 	app.post<{ Params: { id: string } }>(
 		"/estimates/:id/send",
 		async (req, reply) => {
@@ -263,9 +317,12 @@ export function registerV2Office(
 		})),
 	}));
 	app.get<{ Params: { id: string } }>("/invoices/:id", async (req, reply) => {
+		// D-182: a provider's events are applied before the invoice is read (never a failure here).
+		await settlePaymentEvents(services).catch(() => undefined);
 		const i = await getInvoice(services, req.params.id);
 		if (i === undefined)
 			return send(reply, 404, "not_found", "There is no such invoice.");
+		const link = await payLinkOf(services, i.id);
 		return {
 			id: i.id,
 			number: i.number,
@@ -295,8 +352,56 @@ export function registerV2Office(
 				reversed: p.reversed,
 				reverses_id: p.reverses_id,
 			})),
+			pay_link: payLinkShape(link, ctx.payments !== undefined),
 		};
 	});
+	// D-181: a hosted checkout page for what is still owed; its message waits for the owner's yes.
+	app.post<{ Params: { id: string } }>(
+		"/invoices/:id/pay-link",
+		async (req, reply) => {
+			const body = invoicePayLink.safeParse(req.body);
+			if (!body.success)
+				return send(
+					reply,
+					400,
+					"bad_request",
+					"Send the number, the total and the balance you saw, and text or email.",
+				);
+			if (ctx.payments === undefined)
+				return send(
+					reply,
+					409,
+					"payments_off",
+					"Online payment is not switched on: there is no payment provider set up on the computer.",
+				);
+			const done = await createPayLink(services, ctx.payments, {
+				invoice_id: req.params.id,
+				...body.data,
+			});
+			if (!done.ok && /payment provider/i.test(done.error.message))
+				return send(reply, 502, "provider_failed", done.error.message);
+			return answer(
+				reply,
+				done,
+				done.ok
+					? {
+							invoice_id: done.value.invoice_id,
+							link_id: done.value.link_id,
+							message_id: done.value.message_id,
+							amount: money(done.value.amount_minor, done.value.currency),
+							expires_at: iso(done.value.expires_at),
+						}
+					: {},
+			);
+		},
+	);
+	app.post<{ Params: { id: string } }>(
+		"/invoices/:id/pay-link/seen",
+		async (req, reply) => {
+			const done = await markOnlinePaymentsSeen(services, req.params.id);
+			return answer(reply, done, done.ok ? { ...done.value } : {});
+		},
+	);
 	app.post<{ Params: { id: string } }>(
 		"/invoices/:id/issue",
 		async (req, reply) => {
@@ -360,6 +465,11 @@ export function registerV2Office(
 				method: body.data.method,
 				received_on: body.data.received_on,
 			});
+			// FL-411: a pay link the payment cancelled has its page closed at the provider now.
+			if (done.ok)
+				await closeCancelledPages(services, ctx.payments).catch(
+					() => undefined,
+				);
 			return answer(
 				reply,
 				done,
@@ -382,6 +492,10 @@ export function registerV2Office(
 				invoice_id: req.params.id,
 				...body.data,
 			});
+			if (done.ok)
+				await closeCancelledPages(services, ctx.payments).catch(
+					() => undefined,
+				);
 			return answer(reply, done, done.ok ? { ...done.value } : {});
 		},
 	);

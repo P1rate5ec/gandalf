@@ -1,5 +1,6 @@
 import type { MessageChannel } from "../../adapters/messaging/port.js";
 import type { DeliverySource } from "../../db/schema.js";
+import type { DraftFlag } from "../../domain/delivery/draft_check.js";
 import type { AllowList, DeliveryFacts } from "../../domain/delivery/judge.js";
 
 /** What the delivery worker and the text replies are configured with (config/carrier_env.ts). */
@@ -44,6 +45,8 @@ export interface Loaded {
 	readonly body: string;
 	readonly subject?: string;
 	readonly facts: DeliveryFacts;
+	/** What the written-draft check found in it (D-179), where that is why it does not go. */
+	readonly flags?: readonly DraftFlag[];
 }
 
 /** The oldest moment a source row may be from; undefined: none may. */

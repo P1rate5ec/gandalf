@@ -4,6 +4,7 @@ import type { EventView } from "../../domain/owner_agent/surface.js";
 import { listAnswers } from "../../services/office/quote_answers.js";
 import { listOwnerAlerts } from "../../services/owner/owner_alerts.js";
 import { phoneAskedTasks } from "../../services/owner/phone_push.js";
+import { unseenOnlinePayments } from "../../services/payments/pay_links.js";
 import { lowReviewsWaiting } from "../../services/reviews/views.js";
 import {
 	type ApprovalSources,
@@ -28,7 +29,9 @@ export type SignalKind =
 	/** A customer accepted or asked about an estimate on its link (lane quotes, D-166). */
 	| "estimate"
 	/** A Google review of one or two stars that the owner has not looked at (D-167). */
-	| "review";
+	| "review"
+	/** Money came in on a pay link (lane payments, D-182); the app shows how much and whether it was applied. */
+	| "payment";
 
 export interface Signal {
 	/** `<kind>:<digest>`: the same thing always has the same key; no id is kept in the clear. */
@@ -55,6 +58,7 @@ const ONE: Readonly<Record<SignalKind, string>> = {
 	brief: "Your brief is ready.",
 	estimate: "A customer answered an estimate.",
 	review: "A low Google review needs you.",
+	payment: "A payment came in online.",
 };
 
 /** Every body a push may carry, but for the count (`N`), as patterns. Tests hold every push to it. */
@@ -109,8 +113,8 @@ function link(tab: string, id?: string): PushLink {
  */
 export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 	const { services, surface } = sources;
-	const [alerts, approvals, questions, answers, lowReviews] = await Promise.all(
-		[
+	const [alerts, approvals, questions, answers, lowReviews, paidOnline] =
+		await Promise.all([
 			listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
 			phoneApprovals(sources)
 				.then((r) => r.approvals)
@@ -118,8 +122,8 @@ export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 			surface.questions().catch(() => []),
 			listAnswers(services, { unseen: true }).catch(() => []),
 			lowReviewsWaiting(services).catch(() => []),
-		],
-	);
+			unseenOnlinePayments(services).catch(() => []),
+		]);
 	return [
 		...alerts.map(
 			(a): Signal => ({
@@ -163,6 +167,15 @@ export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 				kind: "review",
 				urgent: false,
 				link: link("reviews", r.id),
+				open: true,
+			}),
+		),
+		...paidOnline.map(
+			(p): Signal => ({
+				key: keyOf("payment", p.link_id),
+				kind: "payment",
+				urgent: false,
+				link: link("money", p.invoice_id),
 				open: true,
 			}),
 		),

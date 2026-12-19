@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { createHash } from "node:crypto";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ApiError } from "../api/client";
+import { REPLAY_KEY } from "../api/field";
 import { MockGandalf } from "../api/mock";
 import AlertsScreen from "../screens/AlertsScreen";
 import AskScreen from "../screens/AskScreen";
@@ -18,7 +19,6 @@ import StockRequestsScreen from "../screens/StockRequestsScreen";
 import TasksScreen, { TASK_CHANGED } from "../screens/TasksScreen";
 import ThreadScreen from "../screens/ThreadScreen";
 import { renderScreen, router, setParams } from "./helpers";
-import { REPLAY_KEY } from "../api/field";
 
 jest.mock("expo-router", () => {
 	const h = jest.requireActual("./helpers");
@@ -228,7 +228,15 @@ describe("Invoices", () => {
 		await tick();
 		await fireEvent.press(screen.getByTestId("confirm-sheet-yes"));
 		await tick();
-		await waitFor(() => expect(pay).toHaveBeenCalledWith(U(100), { total_minor: 1_060_000, number: 1043 }, { minor: 100_050, currency: "CAD" }, "cheque", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)));
+		await waitFor(() =>
+			expect(pay).toHaveBeenCalledWith(
+				U(100),
+				{ total_minor: 1_060_000, number: 1043 },
+				{ minor: 100_050, currency: "CAD" },
+				"cheque",
+				expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+			),
+		);
 		expect(confirm).toHaveBeenCalled();
 		expect(await screen.findByTestId("invoice-notice")).toHaveTextContent(/\$2,179\.50 still owed/);
 	});
@@ -257,7 +265,9 @@ describe("Invoices", () => {
 		await tick();
 		await fireEvent.press(screen.getByTestId("confirm-sheet-yes"));
 		await tick();
-		await waitFor(() => expect(issue).toHaveBeenCalledWith(U(105), { total_minor: 1_065_000, number: 1055 }, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "paper", true));
+		await waitFor(() =>
+			expect(issue).toHaveBeenCalledWith(U(105), { total_minor: 1_065_000, number: 1055 }, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "paper", true),
+		);
 		expect(await screen.findByTestId("invoice-notice")).toHaveTextContent(/Issued\. Simulation/);
 	});
 
@@ -315,7 +325,9 @@ describe("Stock", () => {
 		await tick();
 		await fireEvent.press(screen.getByTestId("confirm-sheet-yes"));
 		await tick();
-		await waitFor(() => expect(decide).toHaveBeenCalledWith(U(1302), "approve", { quantity: 1, unit_price_minor: 38_000, currency: "CAD" }, expect.any(String)));
+		await waitFor(() =>
+			expect(decide).toHaveBeenCalledWith(U(1302), "approve", { quantity: 1, unit_price_minor: 38_000, currency: "CAD" }, expect.any(String)),
+		);
 		expect(confirm).toHaveBeenCalled();
 		expect(await screen.findByTestId("requests-notice")).toHaveTextContent(/Approved/);
 	});

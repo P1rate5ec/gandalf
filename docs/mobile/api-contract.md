@@ -262,7 +262,7 @@ type Call = CallSummary & {
 | `GET /contacts?q=<text>` | | `{ "contacts": { id, name, phone, email, created_at }[] }` (search: name, number, email) |
 | `GET /contacts/:id` | | `Contact` |
 | `POST /contacts/:id` | `{ "name"?: string, "notes"?: string }` (at least one) | `Contact`; `422 bad_words` (control characters, too long, a card number) |
-| `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id }[] }` |
+| `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id, source, source_words }[] }` (`source` and `source_words` since lane leadintake, below; leads of calls screened as spam are left out) |
 | `GET /appointments` | | `{ "appointments": { id, starts_at, ends_at, status, what, contact }[] }` (upcoming soonest first, then past) |
 | `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, updated_at, call_id }[] }` (open first) |
 | `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | `{ "seen": { "updated_at": ISO } }` (required since 2026-12-13: the task's `updated_at` as shown) | `{ "closed": true }`; `400 bad_request` (no `seen`), `409 changed` (the task changed since it was shown; nothing done), `409 not_open` |
@@ -898,6 +898,7 @@ type ReportRow = {
   starts_at: string; ends_at: string; partial: boolean;   // partial: the current one, counted to now
   calls: { answered: number; missed: number; simulated: number };
   leads: { total: number; phone: number; website: number; email: number; other: number;
+           sources?: { source: string; count: number }[];   // lane leadintake, below
            estimate_sent: number; became_job: number;
            to_estimate_pct: number | null; to_job_pct: number | null };
   estimates: { sent: number; accepted: number };
@@ -960,6 +961,8 @@ type JobNoteAdded = { note_id: string; job_id: string; at: string };   // ids an
 The header `Idempotency-Key: <16 to 64 of A-Z a-z 0-9 - _>` is accepted on these six safe actions only:
 `POST /jobs/:id/notes`, `POST /jobs/:id/photos`, `POST /tasks/:id/close`, `POST /stock/intake`,
 `POST /inbox/:contact_id/draft` (the draft still waits in Approve) and `POST /alerts/:id/ack`.
+Since 2026-12-19 also the four of section "jobsched" below (a checklist line added, a tick, clock in,
+clock out).
 
 Rules:
 
@@ -986,3 +989,222 @@ Rules:
 8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
    `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
    removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).
+
+## chats (2026-12-19, lane phoneroutes, D-177)
+
+The phone's past chats with the assistant, so that the drawer's Recent list survives closing the app
+(FL-301) and a chat can be read again when it is opened (FL-302). Read only, behind the paired phone's
+token like every route but `/healthz` and `/pair`. Server: `src/owner/phone_api/routes_ask.ts`,
+`src/services/owner/agent_conversations.ts`; no migration (a chat is the tasks that share a
+`conversation_id`). Phone: `mobile/src/api/chats.ts`, `mobile/src/session/ChatContext.tsx`.
+
+```ts
+type AskConversation = {
+  id: string;            // the conversation_id to send with POST /ask to go on in this chat
+  title: string;         // the first question as one line, at most 80 characters, card numbers removed
+  last_at: string;       // the newest turn's end, or its start while it runs (ISO 8601 UTC, milliseconds)
+  turns: number;
+  state: AskTask["state"]; // the newest turn's
+};
+type AskTurn = {
+  task_id: string; text: string; asked_at: string;
+  state: AskTask["state"]; reply: string | null; finished_at: string | null;
+};
+```
+
+| Method and path | Query | Answer |
+|---|---|---|
+| `GET /ask/conversations` | `limit` (1 to 50, 20 by default), `before` (the last answer's `next_before`) | `{ "conversations": AskConversation[], "next_before": string \| null }`, newest activity first; `400 bad_request` (a limit out of range, a marker not made by this route, any other query) |
+| `GET /ask/conversations/:id` | | `{ "conversation_id": string, "turns": AskTurn[], "more": boolean }`, oldest turn first; `404 not_found` |
+
+Rules:
+
+1. Only chats in which the phone asked something (`POST /ask`, source `owner_phone`) are listed or
+   opened. A chat typed on the computer's page or terminal, a spoken one, a routine's run and a standing
+   task are not the phone's chats: they are not listed, and their id answers `404` (FL-350). Every phone
+   paired to this computer sees the same chats (one owner).
+2. `next_before` is `<last_at>_<id>` of the page's last chat, or `null` when there is no older chat. It
+   is a marker, not a snapshot: a chat that gets a new turn between two pages moves to the front and may
+   be seen on both, never skipped. Chats with the same `last_at` are ordered by id.
+3. `GET /ask/conversations/:id` answers the newest 100 turns; `more: true` says older ones were left
+   out. A turn carries no steps: `GET /ask/:task_id` has them for one turn. `state` is the same six
+   words as `AskTask.state` (anything else the computer has reads `failed`); `reply` is the stored
+   answer, or `null` (the phone has fixed words for a turn that stopped, failed or waits for an OK).
+4. Every text leaves with card numbers removed, as everywhere in this API.
+5. On the phone: the drawer asks for the list each time it opens and shows it merged with the chats of
+   this app session (those keep their words in memory). When the computer can't be reached, or is
+   older than this route (`404`), the session's chats are listed alone, as before. Opening a chat reads
+   it again; if its last turn is `running`, `waiting_owner` or `waiting_approval` the phone polls
+   `GET /ask/:task_id` again, so the answer appears in that chat. If the read fails, what the phone
+   remembers of the chat stays on screen. Nothing of a chat is written to the phone's storage.
+
+Job note from Home (D-178, FL-307): no new route. Home's "Job note" is a composer with a job picker
+(`GET /jobs`) that sends `POST /jobs/:id/notes` with an `Idempotency-Key` (section "field"), the same
+queued action as the note box on the job's screen; the assistant is not involved.
+## delsafety (2026-12-19, lane delsafety, D-179, D-180)
+
+Additive only; no route is new and no existing field changes meaning. An older app keeps working.
+
+1. `GET /approvals`, kind `message`, two new fields:
+   - `can_change_words: boolean`: new words may be written with `POST /messages/:id/change`. It is `true`
+     also for a message whose words alone may hold a card number (FL-340): such a message is shown with
+     the card replaced by the mark, a yes answers `409 holds_card`, and new words (checked again; a card
+     number in them, or one finished with the person's name, is `422 bad_words`) make it approvable. It is
+     `false` when the message carries a document, or its address or the person's name may hold a card
+     number (only Decline then).
+   - `checks: string[]`: what the written-draft check (D-179) found in the words, in the program's words
+     (a link to another site, a phone number that is not the business's or this person's, card details,
+     gift cards, a wire or money transfer, a payment asked for with no document). The same lines are in
+     `payload` under "Look before you approve:", so `payload_sha256` covers them and a yes by that hash is
+     a yes that was shown them. Empty: nothing was found.
+2. `POST /messages/:id/change` may answer `409 holds_card` ("its address or the person's name may hold
+   a card number"): new words cannot mend it; decline it.
+3. `GET /today` has `sending_stalled: { count: number, oldest_minutes: number } | null`: messages the owner
+   approved that have not gone out after `messaging.stalled_after_minutes` (config/business, default 30).
+   A count and the oldest one's age only; never a name, an address or words. The `brief` says it too.
+## payments (2026-12-19, lane payments, D-181, D-182)
+
+Online payment of an invoice by link. The computer asks the business's payment provider for a hosted
+checkout page for what is still owed (decided in `src/domain/pricing/`, integer minor units with the
+currency); the message carrying its address waits in Approve like every other message. The customer
+types the card on the provider's page only: no card number, expiry or code ever reaches the computer
+or the phone. Off unless Bobby sets `PAYMENTS_PROVIDER` and its key (`docs/runbooks/payments.md`).
+
+`PayLink` is `{ state, available: boolean, amount: Money | null, created_at, expires_at, settled_at:
+string | null, seen: boolean }`. `state` is `"none"` (no link, or it was replaced or its message
+dropped), `"waiting"` (its message is in Approve), `"approved"` (approved, not delivered yet),
+`"sent"`, `"expired"` (lapsed unpaid), `"paid_online"` (paid on the page and recorded on the invoice
+as a payment of method `card_online`) or `"paid_unapplied"` (paid on the page and NOT recorded: the
+amount or currency differed, or the invoice was paid another way or voided; the owner checks it at the
+provider). `available` is true when a provider is set up. `seen` is false while a payment that came in
+on it has not been looked at.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /invoices/:id` | | gains `pay_link: PayLink` (absent on a computer from before 2026-12-19). Provider events are applied before it is read |
+| `POST /invoices/:id/pay-link` | `{ number, total_minor, balance_minor, channel: "sms" \| "email" }` (what the phone saw) | `{ invoice_id, link_id, message_id, amount: Money, expires_at }`; `400 bad_request`; `409 changed` (number, total or balance differ now); `409 invalid_transition` (not issued, or nothing owed); `409 not_allowed` (disputed, currency not kept in hundredths); `409 payments_off` (no provider); `422 invalid_input` (no number or email for the customer); `502 provider_failed` (the provider made no page; nothing is kept) |
+| `POST /invoices/:id/pay-link/seen` | `{}` | `{ seen: number }` |
+
+Rules:
+
+1. `needs_face_id`: sending a pay link is an act on what a customer owes; the phone asks Face ID first.
+2. One open link per invoice: a new one replaces the old (its unsent message is withdrawn and its
+   page closed). Recording a payment by hand, or voiding the invoice, closes the open link too.
+3. A page lives 23 hours (the provider's limit is 24). The message says until when.
+4. `GET /today` gains a `needs_you` card of kind `invoice` per unseen online payment ("Invoice N was
+   paid online", or "An online payment for invoice N needs you"), linked to `money` with the invoice id.
+5. Push gains the kind `payment`, body "A payment came in online." (no amount, name or number), link
+   tab `money` with the invoice id.
+## settler (2026-12-19, lane settler, D-183, D-184)
+
+Same base, token, error shape, time and money rules as v1. An unpaired phone gets `401` on each.
+
+1. Estimate answers are settled by the computer by itself (FL-272): the owner server's day tick and the
+   phone API's 60-second tick, so an answer is applied within about a minute while either runs. Reading
+   (`GET /estimates`, `GET /estimates/:id`, `GET /quotes/answers`) still settles first, as before. The
+   push "A customer answered an estimate." (tab `quotes`) is raised once per answer.
+2. `GET /estimates/:id` gains `suggestion: { kind: "mark_lead_won", lead_id, title: "Mark lead won",
+   detail } | null`: set while the estimate is accepted and its lead is neither won nor lost; null
+   otherwise. Older computers leave it out (read it as null). Nothing is done for the owner.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /estimates/:id/lead-won` | none | `{ lead_id, status: "won" }`; already won answers the same and changes nothing; `409 not_allowed` when the estimate is not accepted, has no lead or the lead was lost; `404 not_found` |
+| `GET /usage` | | `Usage` below; `409 bad_timezone` or `409 bad_limits` (fail closed) |
+
+`Usage`: `{ month: { key: "YYYY-MM", starts_at, ends_at }, timezone, calls: { handled, simulated,
+web_chats }, messages_sent, model: { assistant: { turns, input_tokens, output_tokens },
+receptionist_tokens: null, spend: null }, caps: [{ key, label, used, limit, pct, warn }], warn_at_pct:
+80, warning: string | null, as_of }`.
+
+- The month is the calendar month in the business zone (as `/reports`). `calls.handled` counts inbound
+  phone calls started this month, not simulated (said apart in `simulated`), not seeded; website forms
+  are not calls, website chats are `web_chats`. `messages_sent` counts outbound messages with status
+  `sent` by the time sent. `model.assistant` sums the owner assistant's tasks begun this month.
+- `receptionist_tokens` and `spend` are always `null` for now: the call path does not record tokens and
+  no model price is configured (FL-381). The phone says "Not measured yet", never zero.
+- `caps` are the configured call caps (`limits.max_calls_per_day`, `max_calls_per_number_per_day`
+  (the busiest number), `max_withheld_calls_per_day`, `max_web_chats_per_day`) over the same rolling 24
+  hours and rows the caps count. `warn` is true at or over 80% of the limit; `warning` names every
+  flagged cap, fullest first. Today shows `warning` at the top and opens More > Usage.
+## jobsched (2026-12-19, lane jobsched, D-185, D-186)
+
+A job's checklist and the time worked on it. The owner's own records, never shown to a customer and
+never read by the receptionist. Server: `src/owner/phone_api/routes_jobsched.ts`,
+`src/services/office/job_checklists.ts`, `src/services/office/job_time.ts`, `src/domain/jobs/work.ts`;
+migration 0032 (`owner_job_checklist_items`, `owner_job_checklist_templates`, `owner_job_time_entries`;
+the public role holds no grant on them). Phone: `mobile/src/api/jobsched.ts`,
+`mobile/src/screens/parts/JobWork.tsx`. Office: the job page's "Checklist" and "Time on this job"
+blocks and `/time-entries/:id`.
+
+```ts
+type ChecklistItem = { id: string; label: string; done: boolean; done_at: string | null; position: number };
+type JobChecklist = { job_id: string; job_type: string | null; template: { lines: number } | null; items: ChecklistItem[] };
+type TimeEntry = { id: string; started_at: string; ended_at: string | null; seconds: number | null; edited: boolean };
+type JobTime = {
+  job_id: string; worker: "owner"; now: string;
+  running: { entry_id: string; started_at: string } | null;
+  running_elsewhere: { job_id: string } | null;   // one clock at a time
+  total_seconds: number;                            // closed entries only; the running one counts once it ends
+  entries: TimeEntry[];                             // newest first, at most 200
+};
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /jobs/:id/checklist` | | `JobChecklist` (lines in the owner's order); `404 not_found` |
+| `POST /jobs/:id/checklist` | `{ "label": string }` | `201 { item_id, job_id, at }`; `400 bad_request`, `404 not_found`, `422 refused` (empty, over 200 characters, a control character or a card number; or the job already has 100 lines) |
+| `POST /jobs/:id/checklist/:item_id/tick` | `{ "done": boolean, "at"?: ISO UTC }` (`at`: when it was ticked; at most two minutes ahead) | `{ item_id, job_id, done, done_at }`; `404 not_found`, `422 refused` |
+| `POST /jobs/:id/checklist/order` | `{ "item_ids": string[] }` (every line in view, each once) | `{ job_id, count }`; `409 conflict` (the list changed since it was shown; nothing moved) |
+| `POST /jobs/:id/checklist/:item_id/remove` | | `{ item_id, job_id, removed: true }` (kept out of view, not deleted); `404 not_found` |
+| `POST /jobs/:id/checklist/template/save` | | `{ job_type, lines }`: the lines in view become the saved list of the job's type (`service_id`); `422 refused` (the job has no type) |
+| `POST /jobs/:id/checklist/template/apply` | | `{ job_id, added }`: adds the saved lines the job lacks, after its own; `404 not_found` (nothing saved for the type), `422 refused` |
+| `GET /jobs/:id/time` | | `JobTime`; `404 not_found` |
+| `POST /jobs/:id/time/clock-in` | `{}` or `{ "at": ISO UTC }` (at most two minutes ahead, seven days back) | `201 { entry_id, job_id, started_at }`; `409 conflict` (a clock already runs, here or on another job), `422 refused` |
+| `POST /jobs/:id/time/clock-out` | `{}` or `{ "at": ISO UTC }` (not before the start) | `{ entry_id, job_id, started_at, ended_at, seconds }`; `409 conflict` (no clock runs on this job), `422 refused` |
+| `POST /jobs/:id/time/:entry_id/edit` | `{ "started_at": ISO UTC, "ended_at": ISO UTC \| null }` (null only while its clock runs) | `TimeEntry` with `edited: true`; `404 not_found`, `422 refused` |
+| `POST /jobs/:id/time/:entry_id/remove` | | `{ entry_id, job_id, removed: true }` (out of the total, not deleted); `404 not_found` |
+
+Rules:
+
+1. Every time on the wire is UTC; the phone and the office show and take wall times in the business's
+   zone (`/me` `business.timezone`; UTC when none is set).
+2. The answer to a change holds ids, counts and times only, never a line's words, so a replay record
+   holds no words.
+3. `Idempotency-Key` is accepted on the line added, the tick, clock in and clock out (section "field").
+   The phone always sends `at` with a tick, a clock in and a clock out, so a request sent live and the same
+   request sent again from the queue are the same bytes. Reorder, remove, templates and corrections are
+   never queued (`400 not_replayable` with a key): the phone offers them only while connected.
+4. Every change is one row of the audit trail; a correction of time keeps the times before and after.
+5. Only the owner is clocked: there is no crew or staff record (FL-392), and no `worker` field is taken.
+6. The phone keeps the last checklist and time of a job in its read cache (sealed, as section "field").
+
+## leadintake (2026-12-19, lane leadintake, D-187, D-188)
+
+Additive: older phones ignore the new fields; the phone treats each as optional.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /leads` | | each lead adds `source: LeadSource \| null` (null: not recorded) and `source_words: string` (fixed words, "Unknown" when null). Leads of calls screened as spam are left out; nothing is deleted |
+| `GET /calls` | | each `CallSummary` adds `spam: SpamReason \| null` (always null on an urgent call) |
+| `GET /calls/:id` | | `Call` adds `spam: CallSpam \| null` |
+| `POST /calls/:id/block` | none | `{ blocked: true, first: boolean, spam: CallSpam }`: the number this call came from is blocked; its later calls are screened as spam when they end, and this call too when it has ended. `404 not_found`, `422 no_number` (withheld), `409 urgent_call` (an urgent call's number is never blocked from it). A second block answers `first: false` |
+| `POST /calls/:id/unblock` | none | `{ blocked: false, first: boolean, spam: CallSpam }`: the block is lifted (kept with `unblocked_at`); calls that were spam only because of it are listed again. `404`, `422 no_number` |
+| `POST /calls/:id/not-spam` | none | `{ cleared: true, first: boolean, spam: CallSpam }`: the owner says this screened call is not spam; a block on its number stays. `404 not_found` |
+| `GET /reports?period=week\|month` | | each `ReportRow.leads` adds `sources`: leads from lead-notification emails by marketplace or website form, only those above 0. Leads of spam calls are not counted |
+
+```ts
+type LeadSource = "phone" | "website" | "email" | "website_form"
+  | "homestars" | "angi" | "yelp" | "thumbtack" | "houzz" | "google_lsa";
+type SpamReason = "blocked_number" | "repeat_caller" | "spam_phrase";
+type CallSpam = {
+  reason: SpamReason | null;   // null: not spam (always on an urgent call)
+  words: string | null;        // code's words, e.g. "Spam: a number you blocked."
+  blocked: boolean;            // the number this call came from is blocked now
+  can_block: boolean;          // false on an urgent call or one with no number
+};
+```
+
+An emergency always wins: a call that was urgent, heard the emergency script, or whose caller said
+anything the emergency lexicon matches is never screened, a blocked number included. Screening never hangs
+up on anybody: the call is answered as any other and only left out of the owner's lists afterwards.

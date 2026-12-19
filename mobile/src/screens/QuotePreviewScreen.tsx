@@ -23,18 +23,22 @@ export function AnswerCard({ a, tz }: { a: QuoteAnswer; tz: string }) {
 	const tone = a.outcome === "applied" ? "good" : a.outcome === "stale" ? "danger" : "accent";
 	return (
 		<View testID={`quote-answer-${a.id}`}>
-		<Card>
-			<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.s }}>
-				<Txt variant="heading" style={{ flex: 1 }}>
-					{a.kind === "accepted" ? `Accepted by ${a.signer_name ?? "the customer"}` : "Question"}
-				</Txt>
-				<Pill label={a.seen ? "Seen" : "New"} tone={a.seen ? "plain" : "primary"} />
-			</View>
-			<Txt muted>{`Estimate ${a.estimate_number} version ${a.version} · ${formatWhen(a.answered_at, tz)}`}</Txt>
-			{a.question ? <Txt>{redactCards(a.question)}</Txt> : null}
-			{a.outcome ? <Pill label={ANSWER_WORDS[a.outcome]} tone={tone} /> : null}
-			{a.detail ? <Txt variant="small" muted>{a.detail}</Txt> : null}
-		</Card>
+			<Card>
+				<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.s }}>
+					<Txt variant="heading" style={{ flex: 1 }}>
+						{a.kind === "accepted" ? `Accepted by ${a.signer_name ?? "the customer"}` : "Question"}
+					</Txt>
+					<Pill label={a.seen ? "Seen" : "New"} tone={a.seen ? "plain" : "primary"} />
+				</View>
+				<Txt muted>{`Estimate ${a.estimate_number} version ${a.version} · ${formatWhen(a.answered_at, tz)}`}</Txt>
+				{a.question ? <Txt>{redactCards(a.question)}</Txt> : null}
+				{a.outcome ? <Pill label={ANSWER_WORDS[a.outcome]} tone={tone} /> : null}
+				{a.detail ? (
+					<Txt variant="small" muted>
+						{a.detail}
+					</Txt>
+				) : null}
+			</Card>
 		</View>
 	);
 }
@@ -53,7 +57,10 @@ export default function QuotePreviewScreen() {
 			<ScreenHeader title="The customer's view" back subtitle={r.data ? `Estimate ${r.data.preview.number}, version ${r.data.preview.version}` : undefined} />
 			<Loaded r={r}>
 				{({ preview: p, answers }) => (
-					<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+					<ScrollView
+						contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+					>
 						<Card>
 							<Txt variant="small" muted>
 								{p.business ?? "Your business"}
@@ -63,7 +70,12 @@ export default function QuotePreviewScreen() {
 						</Card>
 						<Card>
 							{p.lines.map((l, i) => (
-								<View key={`${i}_${l.description.slice(0, 10)}`} style={{ gap: 2, paddingBottom: space.s }} accessible accessibilityLabel={`${l.description}, ${l.quantity} ${l.unit}${l.unit_price ? ` at ${formatMoney(l.unit_price)}` : ""}: ${formatMoney(l.amount)}`}>
+								<View
+									key={`${i}_${l.description.slice(0, 10)}`}
+									style={{ gap: 2, paddingBottom: space.s }}
+									accessible
+									accessibilityLabel={`${l.description}, ${l.quantity} ${l.unit}${l.unit_price ? ` at ${formatMoney(l.unit_price)}` : ""}: ${formatMoney(l.amount)}`}
+								>
 									<View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.m }}>
 										<Txt style={{ flex: 1 }}>{redactCards(l.description)}</Txt>
 										<Txt style={{ fontWeight: "700" }}>{formatMoney(l.amount)}</Txt>
@@ -74,7 +86,10 @@ export default function QuotePreviewScreen() {
 								</View>
 							))}
 							<Fact label="Subtotal" value={formatMoney(p.subtotal)} />
-							<Fact label="Tax" value={p.tax_status === "unknown" ? "Not set yet" : p.tax_status === "included" ? "Included" : formatMoney(p.tax, undefined, "Not set yet")} />
+							<Fact
+								label="Tax"
+								value={p.tax_status === "unknown" ? "Not set yet" : p.tax_status === "included" ? "Included" : formatMoney(p.tax, undefined, "Not set yet")}
+							/>
 							<Fact label="Total" value={formatMoney(p.total)} strong />
 						</Card>
 						{p.notes ? (
@@ -92,7 +107,12 @@ export default function QuotePreviewScreen() {
 						<Card tone={p.link_state === "ready" ? "accent" : "plain"}>
 							<Txt variant="heading">Accepting online</Txt>
 							<Txt testID="quote-link-state">{LINK_WORDS[p.link_state]}</Txt>
-							{p.link_state === "ready" ? <Txt variant="small" muted>The customer types their name and ticks that they agree. The record keeps the name, the time and this exact version. Ask counsel before relying on it with a real customer.</Txt> : null}
+							{p.link_state === "ready" ? (
+								<Txt variant="small" muted>
+									The customer types their name and ticks that they agree. The record keeps the name, the time and this exact version. Ask counsel before
+									relying on it with a real customer.
+								</Txt>
+							) : null}
 						</Card>
 						<SectionTitle>Answers on the link</SectionTitle>
 						{answers.length === 0 ? <Txt muted>None yet.</Txt> : answers.map((a) => <AnswerCard key={a.id} a={a} tz={tz} />)}

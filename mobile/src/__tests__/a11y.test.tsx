@@ -2,7 +2,6 @@
 // screen reader or large text would trip on. Contrast of the palettes is checked by numbers.
 import { screen, waitFor } from "@testing-library/react-native";
 import type { ReactElement } from "react";
-import { DARK, LIGHT, type Palette } from "../ui/theme";
 import AlertsScreen from "../screens/AlertsScreen";
 import ApproveScreen from "../screens/ApproveScreen";
 import AskScreen from "../screens/AskScreen";
@@ -13,6 +12,7 @@ import ContactScreen from "../screens/ContactScreen";
 import ContactsScreen from "../screens/ContactsScreen";
 import EstimateScreen from "../screens/EstimateScreen";
 import EstimatesScreen from "../screens/EstimatesScreen";
+import HomeScreen from "../screens/HomeScreen";
 import InboxScreen from "../screens/InboxScreen";
 import InvoiceScreen from "../screens/InvoiceScreen";
 import InvoicesScreen from "../screens/InvoicesScreen";
@@ -32,9 +32,9 @@ import ThreadScreen from "../screens/ThreadScreen";
 import TodayScreen from "../screens/TodayScreen";
 import UnansweredScreen from "../screens/UnansweredScreen";
 import VisitsScreen from "../screens/VisitsScreen";
-import HomeScreen from "../screens/HomeScreen";
 import { DrawerPanel } from "../ui/Drawer";
 import { RecoveryScreen } from "../ui/Recovery";
+import { DARK, LIGHT, type Palette } from "../ui/theme";
 import { renderScreen, setParams } from "./helpers";
 
 jest.mock("expo-router", () => {
@@ -198,7 +198,9 @@ describe("contrast (WCAG AA)", () => {
 		["light", LIGHT],
 		["dark", DARK],
 	] as const)("%s palette: every text pair is at least 4.5:1", (_n, p) => {
-		const low = TEXT_PAIRS.map(([fg, bg]) => [`${fg} on ${bg}`, Math.round(contrast(p[fg] as string, p[bg] as string) * 100) / 100] as const).filter(([, r]) => r < 4.5);
+		const low = TEXT_PAIRS.map(([fg, bg]) => [`${fg} on ${bg}`, Math.round(contrast(p[fg] as string, p[bg] as string) * 100) / 100] as const).filter(
+			([, r]) => r < 4.5,
+		);
 		expect(low).toEqual([]);
 	});
 });

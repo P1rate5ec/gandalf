@@ -52,7 +52,8 @@ export function AuthPhoto({
 			})
 			.catch((e: unknown) => {
 				if (!alive) return;
-				const words = isApiError(e) && e.code === "not_a_photo" ? "Can't show this photo" : isApiError(e) && e.code === "not_found" ? "Photo removed" : "Couldn't load";
+				const words =
+					isApiError(e) && e.code === "not_a_photo" ? "Can't show this photo" : isApiError(e) && e.code === "not_found" ? "Photo removed" : "Couldn't load";
 				setState({ kind: "failed", words });
 			});
 		return () => {
@@ -61,7 +62,13 @@ export function AuthPhoto({
 	}, [api, key, owner, ownerId, photoId]);
 
 	return (
-		<View style={[styles.box, { backgroundColor: t.cardAlt, borderColor: t.border }, style]} accessible accessibilityRole="image" accessibilityLabel={label} testID={testID}>
+		<View
+			style={[styles.box, { backgroundColor: t.cardAlt, borderColor: t.border }, style]}
+			accessible
+			accessibilityRole="image"
+			accessibilityLabel={label}
+			testID={testID}
+		>
 			{state.kind === "shown" ? (
 				<Image source={{ uri: state.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID={testID ? `${testID}-image` : undefined} />
 			) : state.kind === "loading" ? (

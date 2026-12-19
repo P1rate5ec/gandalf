@@ -16,11 +16,12 @@ const BY = "owner";
  */
 export const messagePort = (services: ServiceDeps): MessagePort => ({
 	list: () => listWaitingMessages(services),
-	approve: ({ message_id, content_sha256, document }) =>
+	approve: ({ message_id, content_sha256, document, flags_seen }) =>
 		approveOutboundMessage(services, {
 			message_id,
 			content_sha256,
 			document,
+			flags_seen,
 			by: BY,
 		}),
 	drop: ({ message_id, content_sha256, document }) =>

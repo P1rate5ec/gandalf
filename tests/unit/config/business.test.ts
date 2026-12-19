@@ -69,6 +69,7 @@ describe("defaults: everything unknown", () => {
 			transcript_days: 90,
 			audio_days: 30,
 			record_days: 730,
+			review_days: 730,
 		});
 	});
 

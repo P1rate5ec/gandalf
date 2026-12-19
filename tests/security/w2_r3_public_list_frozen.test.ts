@@ -31,7 +31,7 @@ import {
 import { foreignPublicTool, tryBrainApp } from "./w2_r3_registry_support.js";
 
 const NAMES = PUBLIC_TOOL_DEFINITIONS.map((d) => d.name);
-const EXPECTED_COUNT = 18;
+const EXPECTED_COUNT = 19;
 
 function attempt(run: () => unknown): void {
 	try {

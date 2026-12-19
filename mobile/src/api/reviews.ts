@@ -63,6 +63,8 @@ export type ReportRow = {
 		website: number;
 		email: number;
 		other: number;
+		/** D-187: email-borne leads by marketplace or website form; older servers omit it. */
+		sources?: { source: string; count: number }[];
 		estimate_sent: number;
 		became_job: number;
 		to_estimate_pct: number | null;

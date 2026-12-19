@@ -378,6 +378,9 @@ describe("approvals", () => {
 			payload_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
 			expires_at: null,
 			needs_face_id: true,
+			// FL-340 and D-179 (2026-12-19): additive.
+			can_change_words: true,
+			checks: [],
 		});
 		expect((await h.get("/today")).body.counts.approvals).toBe(1);
 		const wrong = await h.post(`/approvals/${one.id}`, {

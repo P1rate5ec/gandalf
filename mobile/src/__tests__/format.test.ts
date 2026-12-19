@@ -1,9 +1,24 @@
 import type { Today } from "../api/types";
+import {
+	addDays,
+	amountText,
+	containsCardNumber,
+	deliveryLabel,
+	displayName,
+	formatExpires,
+	formatMoney,
+	formatTime,
+	formatWhen,
+	formatYmd,
+	parseAmount,
+	plainWord,
+	redactCards,
+	telUrl,
+	todayIn,
+} from "../lib/format";
 import { needHref } from "../lib/links";
 import { noteWords } from "../screens/JobScreen";
 import { needsOf } from "../screens/TodayScreen";
-import { addDays, amountText, formatYmd, parseAmount, plainWord, todayIn } from "../lib/format";
-import { containsCardNumber, deliveryLabel, displayName, formatExpires, formatMoney, formatTime, formatWhen, redactCards, telUrl } from "../lib/format";
 
 describe("formatMoney (integer minor units, display only)", () => {
 	it("formats CAD cents", () => {
@@ -130,8 +145,22 @@ describe("Today's needs-you list", () => {
 		appointments: [],
 		counts: { calls_today: 0, new_leads: 0, approvals: 2, unpaid_invoices: 0 },
 		needs_you: [
-			{ id: "message:a", kind: "approval", title: "Send this message?", detail: "sms to Ada", at: "2026-12-12T10:00:00Z", link: { tab: "approve", id: "message:a" } },
-			{ id: "campaign:b", kind: "approval", title: "Start this campaign?", detail: "14 people", at: "2026-12-12T10:00:00Z", link: { tab: "approve", id: "campaign:b" } },
+			{
+				id: "message:a",
+				kind: "approval",
+				title: "Send this message?",
+				detail: "sms to Ada",
+				at: "2026-12-12T10:00:00Z",
+				link: { tab: "approve", id: "message:a" },
+			},
+			{
+				id: "campaign:b",
+				kind: "approval",
+				title: "Start this campaign?",
+				detail: "14 people",
+				at: "2026-12-12T10:00:00Z",
+				link: { tab: "approve", id: "campaign:b" },
+			},
 			{ id: "task:t", kind: "callback", title: "Call back Priya", detail: "", at: "2026-12-12T10:00:00Z", link: { tab: "inbox" } },
 			{ id: "invoice:i", kind: "invoice", title: "Invoice 1043 is overdue", detail: "", at: "2026-12-12T10:00:00Z", link: { tab: "money", id: "i" } },
 		],
@@ -143,7 +172,14 @@ describe("Today's needs-you list", () => {
 				...today.needs_you.slice(0, 2),
 				{ id: "alert:al", kind: "alert", title: "Urgent call", detail: "Leak", at: "2026-12-12T09:00:00Z", link: { tab: "alerts", id: "al" } },
 				{ id: "task:t", kind: "callback", title: "Call back Priya", detail: "", at: "2026-12-12T10:00:00Z", link: { tab: "tasks", id: "t" } },
-				{ id: "unanswered:q", kind: "unanswered", title: "Heated floors?", detail: "Heated floors? (asked 3 times)", at: "2026-12-12T00:00:00Z", link: { tab: "unanswered", id: "q" } },
+				{
+					id: "unanswered:q",
+					kind: "unanswered",
+					title: "Heated floors?",
+					detail: "Heated floors? (asked 3 times)",
+					at: "2026-12-12T00:00:00Z",
+					link: { tab: "unanswered", id: "q" },
+				},
 				today.needs_you[3]!,
 			],
 		};
@@ -153,8 +189,22 @@ describe("Today's needs-you list", () => {
 		expect(needs[1]!.title).toBe("2 waiting for your OK");
 	});
 	it("folds several alerts and several unanswered questions into one card each", () => {
-		const al = (n: number) => ({ id: `alert:${n}`, kind: "alert" as const, title: `Alert ${n}`, detail: "", at: "2026-12-12T09:00:00Z", link: { tab: "alerts", id: String(n) } });
-		const q = (n: number) => ({ id: `unanswered:${n}`, kind: "unanswered" as const, title: `Q${n}`, detail: "", at: "2026-12-12T09:00:00Z", link: { tab: "unanswered", id: String(n) } });
+		const al = (n: number) => ({
+			id: `alert:${n}`,
+			kind: "alert" as const,
+			title: `Alert ${n}`,
+			detail: "",
+			at: "2026-12-12T09:00:00Z",
+			link: { tab: "alerts", id: String(n) },
+		});
+		const q = (n: number) => ({
+			id: `unanswered:${n}`,
+			kind: "unanswered" as const,
+			title: `Q${n}`,
+			detail: "",
+			at: "2026-12-12T09:00:00Z",
+			link: { tab: "unanswered", id: String(n) },
+		});
 		const needs = needsOf({ ...today, needs_you: [al(1), al(2), q(1), q(2)] });
 		expect(needs.map((n) => [n.id, n.title])).toEqual([
 			["alerts", "2 urgent alerts"],

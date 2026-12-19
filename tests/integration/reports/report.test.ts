@@ -281,6 +281,7 @@ describe("owner reports", () => {
 			website: 1,
 			email: 1,
 			other: 1,
+			sources: [],
 			estimate_sent: 1,
 			became_job: 1,
 			to_estimate_pct: 25,

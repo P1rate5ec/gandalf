@@ -10,7 +10,11 @@ import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Sheet, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 
-const seenOf = (r: StockRequest): SeenRequest => ({ quantity: r.quantity, unit_price_minor: r.unit_price?.minor ?? null, currency: r.unit_price?.currency ?? null });
+const seenOf = (r: StockRequest): SeenRequest => ({
+	quantity: r.quantity,
+	unit_price_minor: r.unit_price?.minor ?? null,
+	currency: r.unit_price?.currency ?? null,
+});
 
 type RequestView = "pending_owner_approval" | "approved";
 const VIEWS: { value: RequestView; label: string }[] = [
@@ -34,7 +38,8 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 	const [holding, setHolding] = useState<StockRequest | null>(null);
 	const [days, setDays] = useState("3");
 
-	const facts = (q: StockRequest) => `${q.quantity} × ${q.product}${q.unit_price ? ` at ${formatMoney(q.unit_price)} each` : " (no price set)"}\n${plainWord(q.kind)}, asked ${formatShort(q.at, tz)}`;
+	const facts = (q: StockRequest) =>
+		`${q.quantity} × ${q.product}${q.unit_price ? ` at ${formatMoney(q.unit_price)} each` : " (no price set)"}\n${plainWord(q.kind)}, asked ${formatShort(q.at, tz)}`;
 
 	const approve = (q: StockRequest) => {
 		const until = new Date(Date.now() + Number(days) * 86_400_000).toISOString();
@@ -105,17 +110,37 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 								<Card>
 									<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 										<Pill label={plainWord(q.kind)} tone="primary" />
-										{held ? <Pill label={q.hold_ends ? `Held until ${formatWhen(q.hold_ends, tz)}` : "Held"} tone="good" /> : <Pill label="Face ID needed" tone="accent" />}
+										{held ? (
+											<Pill label={q.hold_ends ? `Held until ${formatWhen(q.hold_ends, tz)}` : "Held"} tone="good" />
+										) : (
+											<Pill label="Face ID needed" tone="accent" />
+										)}
 										<Pill label={`Asked ${formatShort(q.at, tz)}`} />
 									</View>
 									<Txt variant="heading">{q.product}</Txt>
 									<Txt>{`${q.quantity} × ${q.unit_price ? formatMoney(q.unit_price) : "no price set"}`}</Txt>
 									{held ? (
-										<Button label="Let it go" kind="danger" icon="scan" onPress={() => cancel(q)} busy={act.busy} testID={`cancel-${q.id}`} accessibilityLabel={`Let the hold go: ${q.product}`} />
+										<Button
+											label="Let it go"
+											kind="danger"
+											icon="scan"
+											onPress={() => cancel(q)}
+											busy={act.busy}
+											testID={`cancel-${q.id}`}
+											accessibilityLabel={`Let the hold go: ${q.product}`}
+										/>
 									) : (
 										<View style={{ flexDirection: "row", gap: space.s }}>
 											<Button label="Decline" kind="secondary" icon="close" onPress={() => decline(q)} style={{ flex: 1 }} testID={`decline-${q.id}`} />
-											<Button label="Approve" kind="good" icon="scan" onPress={() => setHolding(q)} busy={act.busy} style={{ flex: 1.4 }} testID={`approve-${q.id}`} />
+											<Button
+												label="Approve"
+												kind="good"
+												icon="scan"
+												onPress={() => setHolding(q)}
+												busy={act.busy}
+												style={{ flex: 1.4 }}
+												testID={`approve-${q.id}`}
+											/>
 										</View>
 									)}
 								</Card>
@@ -124,7 +149,12 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 					/>
 				)}
 			</Loaded>
-			<Sheet visible={holding !== null} title="Hold it for how long?" detail={holding ? `${holding.quantity} × ${holding.product}` : undefined} onClose={() => setHolding(null)}>
+			<Sheet
+				visible={holding !== null}
+				title="Hold it for how long?"
+				detail={holding ? `${holding.quantity} × ${holding.product}` : undefined}
+				onClose={() => setHolding(null)}
+			>
 				<Chips value={days} onChange={setDays} options={HOLD} testID="hold-days" />
 				<Button label="Next" icon="arrow-forward" onPress={() => holding && approve(holding)} testID="hold-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setHolding(null)} />

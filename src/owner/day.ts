@@ -1,5 +1,6 @@
 import { dayAndPast } from "../domain/owner_agent/schedule.js";
 import { inTransaction, type ServiceDeps } from "../services/deps.js";
+import { settleAnswersTick } from "../services/office/quote_answers.js";
 import { recordEvent } from "../services/owner/agent_events.js";
 import {
 	claimDay,
@@ -82,6 +83,8 @@ export class OwnerDay {
 			await this.#briefing("debrief", this.o.debrief_at);
 			// The weekly brief (D-167): on the owner's chosen day and time, whether a page is open or not.
 			await weeklyBriefTick(this.o.deps).catch(() => null);
+			// Customers' answers on estimate links (FL-272, D-183): applied without anyone reading estimates.
+			await settleAnswersTick(this.o.deps);
 		} finally {
 			this.#busy = false;
 		}

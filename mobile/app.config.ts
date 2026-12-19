@@ -54,8 +54,7 @@ export function withProduction(config: ExpoConfig, variant: Variant): ExpoConfig
 	const v = VARIANTS[variant];
 	const ios = config.ios ?? {};
 	const android = config.android ?? {};
-	if (!ios.bundleIdentifier || !android.package)
-		throw new Error("app.json must name ios.bundleIdentifier and android.package");
+	if (!ios.bundleIdentifier || !android.package) throw new Error("app.json must name ios.bundleIdentifier and android.package");
 	return {
 		...config,
 		name: `${config.name}${v.name_suffix}`,
@@ -77,5 +76,4 @@ export function withProduction(config: ExpoConfig, variant: Variant): ExpoConfig
 	};
 }
 
-export default ({ config }: ConfigContext): ExpoConfig =>
-	withProduction(config as ExpoConfig, variantOf(process.env.APP_VARIANT));
+export default ({ config }: ConfigContext): ExpoConfig => withProduction(config as ExpoConfig, variantOf(process.env.APP_VARIANT));

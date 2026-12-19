@@ -7,6 +7,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { readEmailEvent } from "../adapters/messaging/svix_webhook.js";
+import { paymentWebhookOf } from "../adapters/payments/from_settings.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -14,6 +15,7 @@ import {
 } from "../config/business.js";
 import { carrierServerProblems } from "../config/carrier_env.js";
 import { type EnvWith, loadEnv } from "../config/env.js";
+import { paymentsSettingsOf } from "../config/payments_env.js";
 import type { DatabaseHandle } from "../db/client.js";
 import { buildCarrierApp, type CarrierAppDeps } from "../http/carrier/app.js";
 import { HttpBrain } from "../http/carrier/brain.js";
@@ -22,6 +24,7 @@ import { allDelivered, sendReply } from "../services/delivery/replies.js";
 import { recordDeliveryStatus } from "../services/delivery/status.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { recordInboundMessage } from "../services/follow_ups/inbound_messages.js";
+import { recordPaymentEvent } from "../services/payments/events.js";
 import { deliverySender, deliverySettings } from "./carrier_settings.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
@@ -36,6 +39,11 @@ export function carrierProblems(env: Env): string[] {
 		...carrierServerProblems(env),
 		...(env.CARRIER_TEXTS && env.DATABASE_URL === undefined
 			? ["DATABASE_URL is required with CARRIER_TEXTS on"]
+			: []),
+		...(env.PAYMENTS_PROVIDER !== "off" &&
+		env.STRIPE_WEBHOOK_SECRET !== undefined &&
+		env.DATABASE_URL === undefined
+			? ["DATABASE_URL is required to take payment events"]
 			: []),
 		...(resolve(env.CARRIER_SPOOL_DIR) === brainSpool
 			? ["CARRIER_SPOOL_DIR must not be the brain's spool directory"]
@@ -97,9 +105,24 @@ export function databasePorts(
 	env: Env,
 	services: () => Promise<ServiceDeps>,
 	sender = deliverySender(env),
-): Pick<CarrierAppDeps, "record" | "reply" | "delivered" | "delivery_status"> {
+	now: () => Date = () => new Date(),
+): Pick<
+	CarrierAppDeps,
+	"record" | "reply" | "delivered" | "delivery_status" | "payment_events"
+> {
 	const settings = deliverySettings(env);
+	// D-182: off unless PAYMENTS_PROVIDER and STRIPE_WEBHOOK_SECRET are both set (by Bobby).
+	const webhook = paymentWebhookOf(paymentsSettingsOf(env), now);
 	return {
+		...(webhook === undefined
+			? {}
+			: {
+					payment_events: {
+						webhook,
+						record: async (event) =>
+							recordPaymentEvent(await services(), event),
+					},
+				}),
 		record: async (message) =>
 			recordInboundMessage(await services(), {
 				channel: "sms",
@@ -171,12 +194,17 @@ async function main(): Promise<void> {
 		ids,
 		spool,
 		log: (event, fields) => logger.info({ event, ...fields }),
-		...databasePorts(env, async () => ({
-			db: (await database.get()).db,
-			clock,
-			ids,
-			config,
-		})),
+		...databasePorts(
+			env,
+			async () => ({
+				db: (await database.get()).db,
+				clock,
+				ids,
+				config,
+			}),
+			undefined,
+			() => clock.now(),
+		),
 		...(secret === undefined
 			? {}
 			: {

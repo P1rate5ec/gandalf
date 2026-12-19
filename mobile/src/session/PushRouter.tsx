@@ -1,5 +1,5 @@
-import { useRouter } from "expo-router";
 import * as Notifications from "expo-notifications";
+import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import { configureForeground, pushHref, turnOnPush } from "../lib/push";

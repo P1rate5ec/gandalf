@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import {
 	cardlessPair,
+	holdsCardNumber,
+	mayBeCardAddress,
 	mayHoldCard,
 	shownAddress,
 } from "../../domain/delivery/card_address.js";
+import { flagsSeen } from "../../domain/delivery/draft_check.js";
 import type {
 	ApprovalView,
 	AssistantSurface,
@@ -71,6 +74,13 @@ export interface PhoneApproval {
 	readonly expires_at: string | null;
 	readonly money?: Money;
 	readonly needs_face_id: boolean;
+	/**
+	 * `message` only: new words may be written (`POST /messages/:id/change`). True also for one
+	 * whose words alone may hold a card number (FL-340): it cannot be approved until they are.
+	 */
+	readonly can_change_words?: boolean;
+	/** `message` only: what the written-draft check found (D-179), in the program's words. */
+	readonly checks?: readonly string[];
 }
 
 export interface ApprovalSources {
@@ -131,6 +141,14 @@ function payloadOf(
 						]),
 				"",
 				body ?? "",
+				// D-179: what the written-draft check found is part of what a yes covers.
+				...(item.flags.length === 0 || (shown && itemHoldsCard(item))
+					? []
+					: [
+							"",
+							"Look before you approve:",
+							...item.flags.map((flag) => `- ${flag.why}`),
+						]),
 			];
 			return {
 				payload: lines.join("\n"),
@@ -165,6 +183,13 @@ function payloadOf(
 			return undefined;
 	}
 }
+
+/** New words can mend it: its address and the person's name alone hold no card number (FL-340). */
+const wordsCanMend = (item: {
+	readonly to: string | null;
+	readonly recipient_name: string | null;
+}): boolean =>
+	!mayBeCardAddress(item.to) && !holdsCardNumber(item.recipient_name, null);
 
 /**
  * A yes never covers words the phone could not show whole: a card number anywhere in them as
@@ -241,6 +266,14 @@ export async function phoneApprovals(
 			...(made.money === undefined ? {} : { money: made.money }),
 			// Each sends to a customer.
 			needs_face_id: true,
+			...(item.kind === "message"
+				? {
+						can_change_words: item.document === null && wordsCanMend(item),
+						checks: itemHoldsCard(item)
+							? []
+							: item.flags.map((flag) => clean(flag.why)),
+					}
+				: {}),
 		});
 	}
 	// The office list leaves out an assistant line that asks about an item it already shows.
@@ -444,6 +477,8 @@ export async function decidePhoneApproval(
 			const seen = {
 				message_id: item.id,
 				content_sha256: item.content_sha256,
+				// The payload the phone showed, and hashed, holds what the check found (D-179).
+				flags_seen: flagsSeen(item.flags),
 				document:
 					item.document === null
 						? null

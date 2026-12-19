@@ -29,8 +29,11 @@ function when(s: RoutineSchedule): string {
 
 /** The mock's reader: a handful of shapes, and a question for the rest. */
 export function mockRead(words: string): { schedule: RoutineSchedule; instruction: string } {
-	const m = /^every\s+(day|weekday|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[\s,:]+(.+)$/i.exec(words.trim());
-	if (!m) refuse(422, "not_understood", "When should I do this? Say the days and the time. For example: every Monday at 8 AM, check unpaid invoices and tell me.");
+	const m = /^every\s+(day|weekday|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[\s,:]+(.+)$/i.exec(
+		words.trim(),
+	);
+	if (!m)
+		refuse(422, "not_understood", "When should I do this? Say the days and the time. For example: every Monday at 8 AM, check unpaid invoices and tell me.");
 	const [, day = "", hText = "", mText = "00", half, rest = ""] = m;
 	let hour = Number(hText);
 	if (half) hour = (hour % 12) + (half.toLowerCase() === "pm" ? 12 : 0);
@@ -39,7 +42,11 @@ export function mockRead(words: string): { schedule: RoutineSchedule; instructio
 	const time = `${String(hour).padStart(2, "0")}:${mText}`;
 	const d = day.toLowerCase();
 	const schedule: RoutineSchedule =
-		d === "day" ? { kind: "daily", time } : d === "weekday" ? { kind: "weekly", days: [1, 2, 3, 4, 5], time } : { kind: "weekly", days: [DAYS.indexOf(d)], time };
+		d === "day"
+			? { kind: "daily", time }
+			: d === "weekday"
+				? { kind: "weekly", days: [1, 2, 3, 4, 5], time }
+				: { kind: "weekly", days: [DAYS.indexOf(d)], time };
 	return { schedule, instruction: rest.trim().replace(/[.!]+$/, "") };
 }
 
@@ -160,7 +167,17 @@ export class MockRoutines {
 		if (list.some((x) => x.state === "due" || x.state === "running" || x.state === "waiting_approval"))
 			refuse(409, "running", "It is already running, or waiting to run. Wait for it to finish.");
 		const at = this.now().toISOString();
-		const run: RoutineRun = { id: id(), trigger: "run_now", state: "due", due_at: at, missed: 0, result: null, created_at: at, started_at: null, finished_at: null };
+		const run: RoutineRun = {
+			id: id(),
+			trigger: "run_now",
+			state: "due",
+			due_at: at,
+			missed: 0,
+			result: null,
+			created_at: at,
+			started_at: null,
+			finished_at: null,
+		};
 		list.unshift(run);
 		this.runs.set(rid, list);
 		r.last_run = run;

@@ -62,10 +62,26 @@ export default function StockIntakeScreen({ pick = pickPhoto }: { pick?: (source
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
 				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.l, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
 					<PhotoButtons onPick={(src) => void choose(src)} preview={preview} />
-					<Field label="What is it?" value={words} onChangeText={setWords} placeholder="e.g. 10 boxes of oak flooring, unopened" multiline maxLength={2000} testID="intake-words" />
+					<Field
+						label="What is it?"
+						value={words}
+						onChangeText={setWords}
+						placeholder="e.g. 10 boxes of oak flooring, unopened"
+						multiline
+						maxLength={2000}
+						testID="intake-words"
+					/>
 					{card ? <Txt color={t.danger}>A card number is never kept.</Txt> : null}
 					<Button label="Add to stock" icon="cloud-upload-outline" onPress={() => void send()} busy={busy} disabled={!photo || card} testID="intake-send" />
-					{made ? <Button label="Open the new item" kind="secondary" icon="cube-outline" onPress={() => router.push(`/stock/${encodeURIComponent(made)}` as never)} testID="intake-open" /> : null}
+					{made ? (
+						<Button
+							label="Open the new item"
+							kind="secondary"
+							icon="cube-outline"
+							onPress={() => router.push(`/stock/${encodeURIComponent(made)}` as never)}
+							testID="intake-open"
+						/>
+					) : null}
 					<Card>
 						<Txt variant="small" muted>
 							Gandalf makes a proposal from the photo and your words. It reaches the catalogue, and buyers, only when you confirm its facts on the computer.

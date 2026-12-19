@@ -36,12 +36,28 @@ const uid = () => `00000000-0000-4000-8000-${String(900 + ++counter).padStart(12
 
 export class MockLiveCalls {
 	private readonly calls: MockCall[] = [];
-	private tb: { on: boolean; sending: TextBackSending; words: { body: string; version: number } | null } = { on: false, sending: "owner_approves_each", words: null };
+	private tb: { on: boolean; sending: TextBackSending; words: { body: string; version: number } | null } = {
+		on: false,
+		sending: "owner_approves_each",
+		words: null,
+	};
 
 	constructor(private readonly now: () => Date) {
 		const at = (minAgo: number) => new Date(now().getTime() - minAgo * 60_000).toISOString();
 		this.calls.push({
-			summary: { id: uid(), channel: "call", started_at: at(3), last_at: at(0), from: "+15550100142", contact_id: null, contact: "Sam Rivera", urgent: false, simulated: true, intent: "Wants: gutter cleaning", taken_over: false },
+			summary: {
+				id: uid(),
+				channel: "call",
+				started_at: at(3),
+				last_at: at(0),
+				from: "+15550100142",
+				contact_id: null,
+				contact: "Sam Rivera",
+				urgent: false,
+				simulated: true,
+				intent: "Wants: gutter cleaning",
+				taken_over: false,
+			},
 			ended_at: null,
 			intent_lines: ["Wants: gutter cleaning", "Where: Maple Street"],
 			turns: [
@@ -53,7 +69,19 @@ export class MockLiveCalls {
 			held: false,
 		});
 		this.calls.push({
-			summary: { id: uid(), channel: "web_chat", started_at: at(2), last_at: at(1), from: null, contact_id: null, contact: null, urgent: false, simulated: true, intent: "Asked about: a used table saw", taken_over: false },
+			summary: {
+				id: uid(),
+				channel: "web_chat",
+				started_at: at(2),
+				last_at: at(1),
+				from: null,
+				contact_id: null,
+				contact: null,
+				urgent: false,
+				simulated: true,
+				intent: "Asked about: a used table saw",
+				taken_over: false,
+			},
 			ended_at: null,
 			intent_lines: ["Asked about: a used table saw"],
 			turns: [{ seq: 1, role: "caller", text: "Do you still have the table saw?", at: at(2) }],

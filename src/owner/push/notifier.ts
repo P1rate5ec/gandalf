@@ -18,6 +18,7 @@ import {
 	sentSince,
 	settleMessage,
 } from "../../services/owner/phone_push.js";
+import { settlePaymentEvents } from "../../services/payments/settle.js";
 import type { ApprovalSources } from "../phone_api/approvals.js";
 import {
 	eventSignals,
@@ -199,6 +200,10 @@ export class PushNotifier {
 			if (now - entry.at > EVENT_KEEP_MS) this.pending.delete(key);
 		const tokens = await activeTokens(this.deps);
 		if (tokens.length === 0) return { sent: 0, held: 0, dropped: 0 };
+		// D-182: a provider's events are applied first, so money that came in is pushed on this beat.
+		await settlePaymentEvents(this.deps, this.options.logger).catch(
+			() => undefined,
+		);
 		const open = await openSignals(this.options.sources);
 		const signals = [
 			...open,

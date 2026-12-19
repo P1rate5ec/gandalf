@@ -122,7 +122,9 @@ export function webCryptoCipher(subtle: SubtleCrypto = globalThis.crypto.subtle)
 	return {
 		async seal(plain, name) {
 			const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-			const out = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(name) as BufferSource }, await getKey(), plain as BufferSource));
+			const out = new Uint8Array(
+				await subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(name) as BufferSource }, await getKey(), plain as BufferSource),
+			);
 			const joined = new Uint8Array(iv.length + out.length);
 			joined.set(iv);
 			joined.set(out, iv.length);
@@ -131,7 +133,11 @@ export function webCryptoCipher(subtle: SubtleCrypto = globalThis.crypto.subtle)
 		async open(sealed, name) {
 			if (sealed.length < 12 + 16) return null;
 			try {
-				const plain = await subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12) as BufferSource, additionalData: utf8(name) as BufferSource }, await getKey(), sealed.slice(12) as BufferSource);
+				const plain = await subtle.decrypt(
+					{ name: "AES-GCM", iv: sealed.slice(0, 12) as BufferSource, additionalData: utf8(name) as BufferSource },
+					await getKey(),
+					sealed.slice(12) as BufferSource,
+				);
 				return new Uint8Array(plain);
 			} catch {
 				return null;

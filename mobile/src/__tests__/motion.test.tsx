@@ -67,7 +67,13 @@ describe("press feedback", () => {
 	it("passes the pressed state to a style function", async () => {
 		await prime();
 		await render(
-			<PressableScale onPress={() => {}} accessibilityRole="button" accessibilityLabel="Go" testID="p" style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+			<PressableScale
+				onPress={() => {}}
+				accessibilityRole="button"
+				accessibilityLabel="Go"
+				testID="p"
+				style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+			>
 				<Text>Go</Text>
 			</PressableScale>,
 		);

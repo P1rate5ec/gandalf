@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { RefreshControl, ScrollView, View } from "react-native";
-import { STATE_WORDS, type SetupStep, stepHref } from "../api/onboard";
+import { type SetupStep, STATE_WORDS, stepHref } from "../api/onboard";
 import { useResource } from "../hooks/useResource";
 import { Button, Card, ErrorView, LoadingView, Pill, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
@@ -23,7 +23,10 @@ export default function SetupScreen() {
 			) : !v ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView
+					contentContainerStyle={{ paddingBottom: space.xxl }}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+				>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						<Card>
 							<Txt variant="heading" testID="setup-progress" accessibilityRole="header">
@@ -57,7 +60,15 @@ export default function SetupScreen() {
 									<Txt variant="small" muted>
 										{s.detail}
 									</Txt>
-									{href ? <Button label="Go there" kind="ghost" icon="arrow-forward-outline" onPress={() => router.push(href as never)} testID={`setup-go-${s.key}`} /> : null}
+									{href ? (
+										<Button
+											label="Go there"
+											kind="ghost"
+											icon="arrow-forward-outline"
+											onPress={() => router.push(href as never)}
+											testID={`setup-go-${s.key}`}
+										/>
+									) : null}
 								</Card>
 							);
 						})}

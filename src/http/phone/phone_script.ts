@@ -461,7 +461,7 @@ export const PHONE_JS = `"use strict";
   // ---- what the call put on the record -----------------------------------------------------
   var last = null;
   var TOOL = {
-    get_business_info: "Looked up a business fact", save_caller_details: "Took contact details",
+    get_business_info: "Looked up a business fact", check_service_area: "Checked the service area", save_caller_details: "Took contact details",
     create_lead: "Opened a lead", find_appointment_slots: "Checked the calendar",
     book_appointment: "Booked a visit", get_my_appointments: "Asked about appointments",
     reschedule_appointment: "Move request", cancel_appointment: "Cancel request",

@@ -1,5 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
+	LEAD_EMAIL_SOURCES,
+	type LeadEmailSource,
+} from "../../domain/lead_email/index.js";
+import {
 	type Bucket,
 	DEFAULT_BUCKETS,
 	median,
@@ -17,6 +21,9 @@ import type { ServiceDeps } from "../deps.js";
  *              and said apart. A call still under way is in neither.
  *   leads      new leads by where they came from (email: imported from Gmail; website: a web
  *              inquiry; phone: a call; other), and how many of them got an estimate sent and a job.
+ *              `sources` (D-187) breaks the email ones down by the marketplace or website form
+ *              whose notification they came in. A lead of a call screened as spam (D-188) is not
+ *              counted.
  *   estimates  sent, and accepted, in the period.
  *   money      invoiced (issued, not void, by issue day) and paid (payments by the day received,
  *              reversals taken off), each per currency in integer minor units; overdue is as of now.
@@ -48,6 +55,11 @@ export interface ReportRow {
 		readonly website: number;
 		readonly email: number;
 		readonly other: number;
+		/** D-187: leads from lead-notification emails, by marketplace or website form; none at 0. */
+		readonly sources: readonly {
+			readonly source: LeadEmailSource;
+			readonly count: number;
+		}[];
 		readonly estimate_sent: number;
 		readonly became_job: number;
 		/** Whole percents of `total`; null with no leads. */
@@ -101,6 +113,11 @@ function bucketsSql(buckets: readonly Bucket[]): SQL {
 }
 
 type Rows = Record<string, unknown>[];
+
+/** A lead of a call screened as spam (D-188) is left out; an urgent call is never spam. */
+const NOT_SPAM = sql.raw(
+	"not exists (select 1 from calls sc where sc.id = l.call_id and sc.spam_reason is not null and not sc.urgent)",
+);
 
 async function rows(deps: ServiceDeps, query: SQL): Promise<Rows> {
 	const result = await deps.db.execute(query);
@@ -166,9 +183,22 @@ export async function reportFor(
 					exists (select 1 from jobs j where j.lead_id = l.id and j.status <> 'cancelled') as job
 				from leads l
 				where l.created_at >= b.s and l.created_at < b.e and not l.is_seeded
+					and ${NOT_SPAM}
 			) x on true
 			group by b.i`,
 		),
+	);
+	const sourceRows = await rows(
+		deps,
+		sql`select b.i, l.source, count(*) as n
+			from ${b} join leads l
+				on l.created_at >= b.s and l.created_at < b.e and not l.is_seeded
+				and l.source in (${sql.join(
+					LEAD_EMAIL_SOURCES.map((s) => sql`${s}`),
+					sql`, `,
+				)})
+				and ${NOT_SPAM}
+			group by b.i, l.source`,
 	);
 	const estimateRows = byBucket(
 		await rows(
@@ -202,7 +232,7 @@ export async function reportFor(
 					where m.contact_id = l.contact_id and m.status = 'sent' and m.sent_at >= l.created_at) as minutes
 			from ${b} join leads l
 				on l.created_at >= b.s and l.created_at < b.e and not l.is_seeded
-				and l.contact_id is not null
+				and l.contact_id is not null and ${NOT_SPAM}
 				and (l.call_id is null or exists (select 1 from web_inquiries w where w.lead_id = l.id))`,
 	);
 	const overdueRows = await rows(
@@ -242,6 +272,12 @@ export async function reportFor(
 				website: num(l.website),
 				email: num(l.email),
 				other: num(l.other),
+				sources: LEAD_EMAIL_SOURCES.flatMap((source) => {
+					const count = num(
+						sourceRows.find((r) => num(r.i) === i && r.source === source)?.n,
+					);
+					return count > 0 ? [{ source, count }] : [];
+				}),
 				estimate_sent,
 				became_job,
 				to_estimate_pct: percent(estimate_sent, total),

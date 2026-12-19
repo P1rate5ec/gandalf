@@ -9,7 +9,7 @@ import { behindSwitch, type NetworkSwitch } from "../api/mockNetwork";
 import type { PhotoUpload } from "../api/types";
 import { ReadCache } from "../offline/cache";
 import { QUEUED_WORDS } from "../offline/FieldContext";
-import { memoryKit } from "../offline/kit";
+import { blobPhotoIo, memoryKit } from "../offline/kit";
 import { Connectivity } from "../offline/net";
 import { cachedAt, withOffline } from "../offline/offlineApi";
 import { ActionQueue, queueable, type SafeAction } from "../offline/queue";
@@ -18,7 +18,6 @@ import JobScreen, { NOTE_WORDS } from "../screens/JobScreen";
 import QueueScreen from "../screens/QueueScreen";
 import TasksScreen, { URGENT_NEEDS_COMPUTER } from "../screens/TasksScreen";
 import TodayScreen from "../screens/TodayScreen";
-import { blobPhotoIo } from "../offline/kit";
 import { renderScreen, setParams } from "./helpers";
 
 jest.mock("expo-router", () => {
@@ -122,11 +121,19 @@ describe("the read cache behind the app's calls", () => {
 		const TOKEN = "device-token-abcdefghijklmnop";
 		const fetch = jest.fn(async (url: string) => {
 			const path = new URL(url).pathname;
-			const body = path.endsWith("/today") ? { greeting: "Morning", brief: "Quiet day", needs_you: [], counts: {} } : path.endsWith("/me") ? { owner: { name: "Bobby" }, business: { name: "Birchline", timezone: "America/Toronto" } } : { jobs: [] };
+			const body = path.endsWith("/today")
+				? { greeting: "Morning", brief: "Quiet day", needs_you: [], counts: {} }
+				: path.endsWith("/me")
+					? { owner: { name: "Bobby" }, business: { name: "Birchline", timezone: "America/Toronto" } }
+					: { jobs: [] };
 			return new Response(JSON.stringify(body), { status: 200 });
 		});
 		const { raw, store } = sealed();
-		const api = withOffline(new GandalfClient({ baseUrl: "https://office.example/m/v1", token: TOKEN, fetch: fetch as never }), new ReadCache(store), new Connectivity());
+		const api = withOffline(
+			new GandalfClient({ baseUrl: "https://office.example/m/v1", token: TOKEN, fetch: fetch as never }),
+			new ReadCache(store),
+			new Connectivity(),
+		);
 		await api.today();
 		await api.me();
 		await api.jobs();
@@ -168,7 +175,13 @@ describe("the client sends the replay key", () => {
 });
 
 describe("the queue of safe actions", () => {
-	const photo: PhotoUpload = { uri: "", name: "deck.jpg", type: "image/jpeg", size: 4, blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0x00])], { type: "image/jpeg" }) };
+	const photo: PhotoUpload = {
+		uri: "",
+		name: "deck.jpg",
+		type: "image/jpeg",
+		size: 4,
+		blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0x00])], { type: "image/jpeg" }),
+	};
 	let n = 0;
 	const key = () => `queue-key-${String(++n).padStart(12, "0")}`;
 
@@ -375,7 +388,10 @@ describe("screens in the field", () => {
 	it("the waiting list shows a refused change with the computer's reason; the owner removes it", async () => {
 		const kit = memoryKit();
 		const mock = new MockGandalf({ delayMs: 0 });
-		await kit.queue.add({ kind: "task_close", task_id: U(602), title: "Call Okafor back", updated_at: "2020-01-01T00:00:00.000Z", urgent: false }, "stale-close-key-00000001");
+		await kit.queue.add(
+			{ kind: "task_close", task_id: U(602), title: "Call Okafor back", updated_at: "2020-01-01T00:00:00.000Z", urgent: false },
+			"stale-close-key-00000001",
+		);
 		await renderScreen(<QueueScreen />, mock, kit);
 		expect(await screen.findByText("Close task: Call Okafor back")).toBeTruthy();
 		await fireEvent.press(screen.getByTestId("queue-send"));
