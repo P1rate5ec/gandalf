@@ -29,7 +29,7 @@ export interface PendingLiveRequest {
 }
 
 /**
- * D-175: an open web chat the owner holds, as the database has it: the call row is not ended and
+ * D-189: an open web chat the owner holds, as the database has it: the call row is not ended and
  * the last take-over or hand-back the brain carried out (outcome `said`) is a take-over. This is
  * the durable record of who holds a chat; a session's own flag is rebuilt from it after a restart.
  */
@@ -49,7 +49,7 @@ export const MAX_HELD_CHATS = 50;
 
 /** What the session reads and writes, so a test can stand in for the database. */
 export interface LiveRequestsPort {
-	/** D-175: the call as a held chat, or undefined when it is ended, not a chat or not held. */
+	/** D-189: the call as a held chat, or undefined when it is ended, not a chat or not held. */
 	held?(call_id: string): Promise<HeldChat | undefined>;
 	pending(call_id: string): Promise<PendingLiveRequest[]>;
 	settle(
@@ -65,7 +65,7 @@ const isKind = (value: string): value is LiveRequestKind =>
 
 const REASON = /^[a-z_]{1,40}$/;
 
-/** D-175: the open web chats the owner holds now (all of them, or the one call), newest first. */
+/** D-189: the open web chats the owner holds now (all of them, or the one call), newest first. */
 export async function heldWebChats(
 	deps: ServiceDeps,
 	only: { call_id?: string } = {},

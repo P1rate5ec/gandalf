@@ -28,7 +28,7 @@ import { endWithoutSession } from "./session_lost.js";
  *   turn_id: that is the transport's word that the reply was delivered before it was answered.
  * - STOP, START and HELP are decided here by code, before any model (stops.ts).
  * - A session that went idle is gone, read-back included; the next message starts a new one.
- * - D-175: a web chat the owner holds is the one thing rebuilt after a restart (`restoreHeld`),
+ * - D-189: a web chat the owner holds is the one thing rebuilt after a restart (`restoreHeld`),
  *   from the call's own rows, so the receptionist stays quiet in it until he hands it back.
  */
 export interface TextMessage {
@@ -167,7 +167,7 @@ export class TextConversations {
 	}
 
 	/**
-	 * D-175 (FL-261): start-up. Every open web chat the database says the owner holds gets its
+	 * D-189 (FL-261): start-up. Every open web chat the database says the owner holds gets its
 	 * session back, held, under its own call id; the conversation id is the part of the call's
 	 * provider id before the `#` (see `identity`). A hold silent for longer than the hold limit,
 	 * or an older open call of a conversation already taken up, is closed instead (its row is

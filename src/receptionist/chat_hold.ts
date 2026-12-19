@@ -4,7 +4,7 @@ import { buildTurnContext } from "./prompt.js";
 import type { SessionCore } from "./session_core.js";
 
 /*
- * D-175: a web chat the owner holds, across a brain restart. Who holds a chat is durable in the
+ * D-189: a web chat the owner holds, across a brain restart. Who holds a chat is durable in the
  * call's own rows (the take-over and hand-back requests the brain carried out); a session's
  * `ownerHolds` is only this process's copy of it.
  *

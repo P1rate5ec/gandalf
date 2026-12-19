@@ -468,7 +468,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	// Task 13: a previous process's sessions are gone; their pending actions are closed now.
 	app.addHook("onReady", async () => {
 		await closeOrphans(services, [], logger);
-		// D-175 (FL-261): the web chats the owner holds get their sessions back, still held.
+		// D-189 (FL-261): the web chats the owner holds get their sessions back, still held.
 		// Never fails the start: a chat not taken up is answered by the receptionist as before.
 		if (live === undefined) return;
 		try {

@@ -25,7 +25,7 @@ export type LlmSource = LlmClient | ((call: CallStartInfo) => LlmClient);
 export interface BrainLimits {
 	max_active_calls?: number;
 	idle_session_ms?: number;
-	/** D-176: the idle limit of a web chat the owner holds (default HELD_CHAT_IDLE_MS). */
+	/** D-190: the idle limit of a web chat the owner holds (default HELD_CHAT_IDLE_MS). */
 	held_idle_session_ms?: number;
 	/** EC-8: how long after `/end` caller input is still screened and kept (ended_calls.ts). */
 	late_input_grace_ms?: number;
@@ -63,7 +63,7 @@ export interface StartParams {
 	channel?: "text";
 }
 
-/** D-175: an open web chat the owner holds, to be taken up again after a restart. */
+/** D-189: an open web chat the owner holds, to be taken up again after a restart. */
 export interface ResumeParams {
 	provider: string;
 	provider_call_id: string;

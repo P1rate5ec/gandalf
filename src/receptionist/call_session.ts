@@ -150,7 +150,7 @@ class ReceptionistSession implements CallSession {
 		return this.core.ownerHolds;
 	}
 
-	/** D-175: see CallSession.resumeHeld (chat_hold.ts). */
+	/** D-189: see CallSession.resumeHeld (chat_hold.ts). */
 	async resumeHeld(call_id: string): Promise<boolean> {
 		if (
 			this.ending !== undefined ||
@@ -161,7 +161,7 @@ class ReceptionistSession implements CallSession {
 		return true;
 	}
 
-	/** D-175: see CallSession.suspendHeld (chat_hold.ts). */
+	/** D-189: see CallSession.suspendHeld (chat_hold.ts). */
 	async suspendHeld(): Promise<boolean> {
 		return this.ending === undefined && (await suspendHeldChat(this.core));
 	}

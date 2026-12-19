@@ -44,7 +44,7 @@ import { upsertTaskForCall } from "../tasks.js";
 export const LIVE_IDLE_MS = 15 * 60_000;
 /**
  * Nothing older than this is live, whatever its row says (a row the brain never closed).
- * D-176: a web chat the owner holds is the exception: it is live while its last turn is younger
+ * D-190: a web chat the owner holds is the exception: it is live while its last turn is younger
  * than HELD_CHAT_IDLE_MS, however long ago it began (the brain keeps it for as long).
  */
 export const LIVE_MAX_AGE_MS = 2 * 60 * 60_000;
@@ -349,7 +349,7 @@ export async function listLiveCalls(
 		and(
 			isNull(calls.endedAt),
 			eq(calls.direction, "inbound"),
-			// D-176: a chat the owner holds may have begun longer ago (isLive decides).
+			// D-190: a chat the owner holds may have begun longer ago (isLive decides).
 			or(
 				gt(calls.startedAt, new Date(now - LIVE_MAX_AGE_MS)),
 				eq(calls.provider, WEB_CHAT_PROVIDER),

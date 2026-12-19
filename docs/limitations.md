@@ -2371,7 +2371,7 @@ gate was not run on this branch). FL numbers below may collide with other open b
 Implemented and tested in simulation (PGlite, scripted model, a second brain on the same database) only; not
 run on PostgreSQL, not in staging, no real chat. Proof: `npx vitest run
 tests/integration/livecalls/chat_takeover.test.ts` (14 passed; of the 8 "FL-338" and "FL-261" tests, 5 fail on the
-old code and 3 guard what must not change). Decisions D-175, D-176.
+old code and 3 guard what must not change). Decisions D-189, D-190.
 
 - **FL-338** closed in simulation: a web chat the owner holds has its own idle limit, `HELD_CHAT_IDLE_MS`
   (4 hours, `src/domain/shared/chat_hold.ts`), in the brain's idle sweep and in the owner's live view alike.

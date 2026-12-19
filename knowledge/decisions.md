@@ -1660,7 +1660,7 @@ still his to check.
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
 
-- **D-175 Who holds a web chat is durable and rebuilt after a brain restart (lane chathold, 2026-12-19).**
+- **D-189 Who holds a web chat is durable and rebuilt after a brain restart (lane chathold, 2026-12-19).**
   Closes FL-261. The record is the call's own rows: the last take-over or hand-back the brain carried out
   (`live_call_request_outcomes.outcome = 'said'`) on an open, non-simulated web-chat call
   (`heldWebChats` in `src/services/live_requests.ts`); no new table, no migration. The session's
@@ -1672,7 +1672,7 @@ still his to check.
   handed back, or one silent past the hold limit is closed instead. A failure never stops the start: that
   chat is answered by the receptionist as before. The receptionist reads the hold through the
   `LiveRequestsPort` it already had; it imports no owner code. Limits FL-342 to FL-346.
-- **D-176 A held web chat has a 4-hour idle limit (lane chathold, 2026-12-19).** Closes FL-338.
+- **D-190 A held web chat has a 4-hour idle limit (lane chathold, 2026-12-19).** Closes FL-338.
   `HELD_CHAT_IDLE_MS` (4 hours, `src/domain/shared/chat_hold.ts`; `limits.held_idle_session_ms` overrides it
   and is never shorter than the ordinary limit) applies while the owner holds a web chat, in the brain's
   idle sweep and in the owner's live view, so both agree on when it is over. Reason: the owner may answer

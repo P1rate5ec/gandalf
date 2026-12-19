@@ -85,7 +85,7 @@ export class LiveCalls {
 		this.work = deps.capture_work ?? new CaptureWork();
 		this.maxActive = deps.limits?.max_active_calls ?? DEFAULT_MAX_ACTIVE_CALLS;
 		this.idleMs = deps.limits?.idle_session_ms ?? DEFAULT_IDLE_SESSION_MS;
-		// D-176: never shorter than the ordinary limit.
+		// D-190: never shorter than the ordinary limit.
 		this.heldIdleMs = Math.max(
 			this.idleMs,
 			deps.limits?.held_idle_session_ms ?? HELD_CHAT_IDLE_MS,
@@ -104,7 +104,7 @@ export class LiveCalls {
 		return this.idleMs;
 	}
 
-	/** D-176: how long a chat the owner holds may stay silent. */
+	/** D-190: how long a chat the owner holds may stay silent. */
 	get heldIdleSessionMs(): number {
 		return this.heldIdleMs;
 	}
@@ -240,7 +240,7 @@ export class LiveCalls {
 	}
 
 	/**
-	 * D-175: takes up an open web chat the owner holds (a restart lost its session). No greeting,
+	 * D-189: takes up an open web chat the owner holds (a restart lost its session). No greeting,
 	 * no new row: the session stands in for the stored call, held from its first turn. False, with
 	 * nothing kept, when the call is already here or ended here, the slots are full, or the
 	 * database no longer says the chat is held.
@@ -519,7 +519,7 @@ export class LiveCalls {
 			(live) =>
 				!live.lock.busy &&
 				live.ending === undefined &&
-				// D-176 (FL-338): a chat the owner holds has its own, longer limit.
+				// D-190 (FL-338): a chat the owner holds has its own, longer limit.
 				now - live.lastActivityMs >=
 					(live.session.ownerHolds === true ? this.heldIdleMs : this.idleMs),
 		);
@@ -545,7 +545,7 @@ export class LiveCalls {
 	}
 
 	/**
-	 * D-175: at a shutdown a chat the owner holds is not ended: its session is dropped and its call
+	 * D-189: at a shutdown a chat the owner holds is not ended: its session is dropped and its call
 	 * row stays open for the next process (resume). A session that cannot say it is safe to drop
 	 * (a turn running, something owed to storage, the record unreadable) is ended like the rest.
 	 */
