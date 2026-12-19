@@ -58,8 +58,22 @@ export default function MoneyScreen() {
 						</View>
 					</View>
 					<View style={{ paddingHorizontal: space.l, paddingTop: space.l, flexDirection: "row", gap: space.s }}>
-						<Button label="All invoices" kind="secondary" icon="receipt-outline" onPress={() => router.push("/invoices" as never)} style={{ flex: 1 }} testID="money-invoices" />
-						<Button label="Estimates" kind="secondary" icon="document-text-outline" onPress={() => router.push("/estimates" as never)} style={{ flex: 1 }} testID="money-estimates" />
+						<Button
+							label="All invoices"
+							kind="secondary"
+							icon="receipt-outline"
+							onPress={() => router.push("/invoices" as never)}
+							style={{ flex: 1 }}
+							testID="money-invoices"
+						/>
+						<Button
+							label="Estimates"
+							kind="secondary"
+							icon="document-text-outline"
+							onPress={() => router.push("/estimates" as never)}
+							style={{ flex: 1 }}
+							testID="money-estimates"
+						/>
 					</View>
 					<SectionTitle>Unpaid invoices</SectionTitle>
 					<View style={{ paddingHorizontal: space.l }}>

@@ -20,7 +20,19 @@ export const ALERT_WORDS = {
 	noSpokenApprovals: "Nothing is ever approved by voice: approvals are a tap and Face ID.",
 } as const;
 
-function Toggle({ value, onChange, disabled, label, testID }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; testID: string }) {
+function Toggle({
+	value,
+	onChange,
+	disabled,
+	label,
+	testID,
+}: {
+	value: boolean;
+	onChange: (v: boolean) => void;
+	disabled?: boolean;
+	label: string;
+	testID: string;
+}) {
 	const t = useTheme();
 	return (
 		<Switch
@@ -82,7 +94,20 @@ export function AlertsAndVoice() {
 			<SectionTitle>Alerts on this phone</SectionTitle>
 			<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 				<Card style={{ padding: 0, gap: 0 }}>
-					<Row icon="notifications-outline" title="Send alerts to this phone" detail={push === null ? "Can't tell right now" : registered ? "On" : "Off"} right={<Toggle value={registered} onChange={(v) => void setAlerts(v)} disabled={busy !== null || push === null} label="Send alerts to this phone" testID="alerts-toggle" />} />
+					<Row
+						icon="notifications-outline"
+						title="Send alerts to this phone"
+						detail={push === null ? "Can't tell right now" : registered ? "On" : "Off"}
+						right={
+							<Toggle
+								value={registered}
+								onChange={(v) => void setAlerts(v)}
+								disabled={busy !== null || push === null}
+								label="Send alerts to this phone"
+								testID="alerts-toggle"
+							/>
+						}
+					/>
 					<Row
 						divider
 						icon="alert-circle-outline"
@@ -102,7 +127,15 @@ export function AlertsAndVoice() {
 				{push?.sending === "off" && registered ? <Notice text={ALERT_WORDS.sendingOff} tone="plain" testID="alerts-sending-off" /> : null}
 				{push?.dropped === "device_not_registered" && !registered ? <Notice text={ALERT_WORDS.dead} tone="danger" testID="alerts-dead" /> : null}
 				{note ? <Notice text={note.text} tone={note.tone} testID="alerts-note" /> : null}
-				{note?.settings ? <Button label="Open phone Settings" kind="secondary" icon="settings-outline" onPress={() => void Linking.openSettings()} testID="alerts-open-settings" /> : null}
+				{note?.settings ? (
+					<Button
+						label="Open phone Settings"
+						kind="secondary"
+						icon="settings-outline"
+						onPress={() => void Linking.openSettings()}
+						testID="alerts-open-settings"
+					/>
+				) : null}
 				{registered && push?.sending === "on" ? (
 					<Button
 						label="Send a test alert"
@@ -126,7 +159,11 @@ export function AlertsAndVoice() {
 			<SectionTitle>Voice</SectionTitle>
 			<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 				<Card style={{ padding: 0, gap: 0 }}>
-					<Row icon="mic-outline" title={voice === null ? "Can't tell right now" : voice.hear ? "The computer can hear you" : "Voice is off on the computer"} detail={voice?.hear ? `Up to ${voice.max_seconds} seconds at a time` : null} />
+					<Row
+						icon="mic-outline"
+						title={voice === null ? "Can't tell right now" : voice.hear ? "The computer can hear you" : "Voice is off on the computer"}
+						detail={voice?.hear ? `Up to ${voice.max_seconds} seconds at a time` : null}
+					/>
 					<Row
 						divider
 						icon="volume-high-outline"

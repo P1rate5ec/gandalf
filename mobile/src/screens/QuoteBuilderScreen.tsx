@@ -70,7 +70,15 @@ export function builderLinesOf(lines: EditLine[], currency: string): { ok: true;
 				price = m.minor;
 			}
 		}
-		out.push({ item_code: l.item_code, description: l.description.trim(), quantity: l.quantity.trim(), unit: l.unit.trim(), unit_price_minor: price, markup_bps: markup, tax_class: l.tax_class });
+		out.push({
+			item_code: l.item_code,
+			description: l.description.trim(),
+			quantity: l.quantity.trim(),
+			unit: l.unit.trim(),
+			unit_price_minor: price,
+			markup_bps: markup,
+			tax_class: l.tax_class,
+		});
 	}
 	const missing = needsPrice(out);
 	return missing === null ? { ok: true, lines: out } : { ok: false, message: missing };
@@ -87,7 +95,9 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 	const [loading, setLoading] = useState(editing !== null);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [seen, setSeen] = useState<QuoteForEdit | null>(null);
-	const [contact, setContact] = useState<{ id: string; name: string } | null>(params.contact ? { id: String(params.contact), name: params.name ? String(params.name) : "This customer" } : null);
+	const [contact, setContact] = useState<{ id: string; name: string } | null>(
+		params.contact ? { id: String(params.contact), name: params.name ? String(params.name) : "This customer" } : null,
+	);
 	const [subjects, setSubjects] = useState<QuoteSubjects | null>(null);
 	const [subject, setSubject] = useState<Subject>(null);
 	const [title, setTitle] = useState("");
@@ -189,9 +199,38 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 
 	const change = (k: string, patch: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));
 	const remove = (k: string) => setLines((ls) => ls.filter((l) => l.key !== k));
-	const addOwn = () => setLines((ls) => [...ls, { key: key(), item_code: null, description: "", unit: "", quantity: "1", priceText: "", markupText: "", tax_class: "standard", book_price: null, note: null }]);
+	const addOwn = () =>
+		setLines((ls) => [
+			...ls,
+			{
+				key: key(),
+				item_code: null,
+				description: "",
+				unit: "",
+				quantity: "1",
+				priceText: "",
+				markupText: "",
+				tax_class: "standard",
+				book_price: null,
+				note: null,
+			},
+		]);
 	const addBook = (i: PriceBookItem) => {
-		setLines((ls) => [...ls, { key: key(), item_code: i.code, description: "", unit: i.unit, quantity: "1", priceText: "", markupText: "", tax_class: i.tax_class, book_price: i.price, note: null }]);
+		setLines((ls) => [
+			...ls,
+			{
+				key: key(),
+				item_code: i.code,
+				description: "",
+				unit: i.unit,
+				quantity: "1",
+				priceText: "",
+				markupText: "",
+				tax_class: i.tax_class,
+				book_price: i.price,
+				note: null,
+			},
+		]);
 		setCurrency(i.price.currency);
 		setSheet(null);
 	};
@@ -201,7 +240,10 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 		if (d.terms && terms.trim() === "") setTerms(d.terms);
 		setSheet(null);
 		const unpriced = d.lines.filter((l) => l.status === "needs_price").length;
-		setNotice({ text: `${from}: ${d.lines.length} ${d.lines.length === 1 ? "line" : "lines"} added.${unpriced ? ` ${unpriced} need${unpriced === 1 ? "s" : ""} a price from you.` : ""} Check them before you create the estimate.`, tone: "plain" });
+		setNotice({
+			text: `${from}: ${d.lines.length} ${d.lines.length === 1 ? "line" : "lines"} added.${unpriced ? ` ${unpriced} need${unpriced === 1 ? "s" : ""} a price from you.` : ""} Check them before you create the estimate.`,
+			tone: "plain",
+		});
 	};
 
 	const save = async () => {
@@ -209,11 +251,20 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 		const built = builderLinesOf(lines, currency);
 		if (!built.ok) return setNotice({ text: built.message, tone: "danger" });
 		if (title.trim().length === 0) return setNotice({ text: "Give the estimate a title.", tone: "danger" });
-		if (validUntil.trim() !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil.trim())) return setNotice({ text: "Type the last day like 2027-03-31, or leave it empty.", tone: "danger" });
+		if (validUntil.trim() !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil.trim()))
+			return setNotice({ text: "Type the last day like 2027-03-31, or leave it empty.", tone: "danger" });
 		setSaving(true);
 		try {
 			if (seen) {
-				const made = await api.reviseQuote(seen.estimate_id, { version: seen.version, title: title.trim(), notes, terms, valid_until: validUntil.trim(), lines: built.lines, reopen: seen.state !== "draft" });
+				const made = await api.reviseQuote(seen.estimate_id, {
+					version: seen.version,
+					title: title.trim(),
+					notes,
+					terms,
+					valid_until: validUntil.trim(),
+					lines: built.lines,
+					reopen: seen.state !== "draft",
+				});
 				router.replace(`/estimates/${encodeURIComponent(made.estimate_id)}` as never);
 			} else {
 				if (contact === null) {
@@ -255,7 +306,10 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 		);
 
 	const subjectOptions = subjects
-		? [...subjects.leads.map((l) => ({ value: `lead:${l.id}`, label: `Lead: ${l.job_type ?? "no job type"}` })), ...subjects.jobs.map((j) => ({ value: `job:${j.id}`, label: `Job: ${j.job_type ?? "no job type"}` }))]
+		? [
+				...subjects.leads.map((l) => ({ value: `lead:${l.id}`, label: `Lead: ${l.job_type ?? "no job type"}` })),
+				...subjects.jobs.map((j) => ({ value: `job:${j.id}`, label: `Job: ${j.job_type ?? "no job type"}` })),
+			]
 		: [];
 
 	return (
@@ -263,16 +317,33 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 			<ScreenHeader title={seen ? `Change estimate ${seen.number}` : "New estimate"} back subtitle={seen ? `Now version ${seen.version}` : undefined} />
 			<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
 				{notice ? <Notice text={notice.text} tone={notice.tone} testID="quote-notice" /> : null}
-				{seen && seen.state !== "draft" ? <Notice text={`This estimate is ${seen.state.replace(/_/g, " ")}. Saving makes version ${seen.version + 1}, back in draft: approve it and send it again. A link the customer has stops working for the old version.`} tone="plain" /> : null}
+				{seen && seen.state !== "draft" ? (
+					<Notice
+						text={`This estimate is ${seen.state.replace(/_/g, " ")}. Saving makes version ${seen.version + 1}, back in draft: approve it and send it again. A link the customer has stops working for the old version.`}
+						tone="plain"
+					/>
+				) : null}
 
 				{seen ? null : (
 					<Card>
 						<Txt variant="small" muted>
 							Customer
 						</Txt>
-						<Row title={contact ? contact.name : "Choose the customer"} icon="person-outline" onPress={() => setSheet("contact")} testID="quote-contact" accessibilityHint="Opens the list of contacts" />
+						<Row
+							title={contact ? contact.name : "Choose the customer"}
+							icon="person-outline"
+							onPress={() => setSheet("contact")}
+							testID="quote-contact"
+							accessibilityHint="Opens the list of contacts"
+						/>
 						{contact && subjects && subjectOptions.length > 0 ? (
-							<Chips label="For" value={subject ? `${subject.kind}:${subject.id}` : ""} onChange={(v) => setSubject({ kind: v.startsWith("job:") ? "job" : "lead", id: v.slice(v.indexOf(":") + 1) })} options={subjectOptions} testID="quote-subject" />
+							<Chips
+								label="For"
+								value={subject ? `${subject.kind}:${subject.id}` : ""}
+								onChange={(v) => setSubject({ kind: v.startsWith("job:") ? "job" : "lead", id: v.slice(v.indexOf(":") + 1) })}
+								options={subjectOptions}
+								testID="quote-subject"
+							/>
 						) : null}
 						{contact && subjects && subjectOptions.length === 0 ? <Txt muted>No open lead or job: the estimate is for the customer only.</Txt> : null}
 					</Card>
@@ -288,7 +359,14 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 				<SectionTitle>Lines</SectionTitle>
 				{lines.length === 0 ? <EmptyView icon="list-outline" title="No lines yet" detail="Add from the price book, or a line of your own." /> : null}
 				{lines.map((l, i) => (
-					<LineEditor key={l.key} line={l} n={i + 1} amount={priced?.lines[i]?.amount ?? null} onChange={(p) => change(l.key, p)} onRemove={() => remove(l.key)} />
+					<LineEditor
+						key={l.key}
+						line={l}
+						n={i + 1}
+						amount={priced?.lines[i]?.amount ?? null}
+						onChange={(p) => change(l.key, p)}
+						onRemove={() => remove(l.key)}
+					/>
 				))}
 				<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 					<Button label="From the price book" icon="pricetags-outline" onPress={() => setSheet("book")} testID="quote-add-book" />
@@ -306,21 +384,53 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 							<Txt variant="title" testID="quote-total">{`Total ${formatMoney(priced.total)}`}</Txt>
 						</View>
 					) : (
-						<Txt muted testID="quote-price-problem">{pricing ? "Pricing…" : (priceProblem ?? "Add a line to see the total.")}</Txt>
+						<Txt muted testID="quote-price-problem">
+							{pricing ? "Pricing…" : (priceProblem ?? "Add a line to see the total.")}
+						</Txt>
 					)}
 				</Card>
 
 				<Field label="Notes for the customer" value={notes} onChangeText={setNotes} maxLength={2000} multiline testID="quote-notes" />
-				<Field label="Terms" value={terms} onChangeText={setTerms} maxLength={4000} multiline placeholder="Half before we start, the rest on completion." testID="quote-terms" />
-				<Field label="Good until (YYYY-MM-DD, optional)" value={validUntil} onChangeText={setValidUntil} maxLength={10} autoCapitalize="none" keyboardType="numbers-and-punctuation" testID="quote-valid-until" />
+				<Field
+					label="Terms"
+					value={terms}
+					onChangeText={setTerms}
+					maxLength={4000}
+					multiline
+					placeholder="Half before we start, the rest on completion."
+					testID="quote-terms"
+				/>
+				<Field
+					label="Good until (YYYY-MM-DD, optional)"
+					value={validUntil}
+					onChangeText={setValidUntil}
+					maxLength={10}
+					autoCapitalize="none"
+					keyboardType="numbers-and-punctuation"
+					testID="quote-valid-until"
+				/>
 
-				<Button label={seen ? "Save the new version" : "Create estimate"} icon="checkmark" kind="good" onPress={() => void save()} busy={saving} testID="quote-save" />
+				<Button
+					label={seen ? "Save the new version" : "Create estimate"}
+					icon="checkmark"
+					kind="good"
+					onPress={() => void save()}
+					busy={saving}
+					testID="quote-save"
+				/>
 				<Txt variant="small" muted>
 					Nothing goes to the customer from here. On the estimate's page you approve it, then send it; text and email wait in Approve for Face ID.
 				</Txt>
 			</ScrollView>
 
-			<ContactSheet visible={sheet === "contact"} onClose={() => setSheet(null)} onPick={(c) => { setContact({ id: c.id, name: displayName(c.name, c.phone) }); setSheet(null); }} />
+			<ContactSheet
+				visible={sheet === "contact"}
+				onClose={() => setSheet(null)}
+				onPick={(c) => {
+					setContact({ id: c.id, name: displayName(c.name, c.phone) });
+					setSheet(null);
+				}}
+			/>
 			<PriceBookSheet visible={sheet === "book"} onClose={() => setSheet(null)} onPick={addBook} />
 			<TemplatesSheet visible={sheet === "templates"} onClose={() => setSheet(null)} onPick={(t) => takeProposal(t, `Template ${t.name}`)} />
 			<DraftSheet visible={sheet === "draft"} onClose={() => setSheet(null)} onTake={(d) => takeProposal(d, "Drafted from your words")} />
@@ -328,7 +438,19 @@ export default function QuoteBuilderScreen({ priceDelayMs = 400 }: { priceDelayM
 	);
 }
 
-function LineEditor({ line: l, n, amount, onChange, onRemove }: { line: EditLine; n: number; amount: Money | null; onChange: (p: Partial<EditLine>) => void; onRemove: () => void }) {
+function LineEditor({
+	line: l,
+	n,
+	amount,
+	onChange,
+	onRemove,
+}: {
+	line: EditLine;
+	n: number;
+	amount: Money | null;
+	onChange: (p: Partial<EditLine>) => void;
+	onRemove: () => void;
+}) {
 	const book = l.item_code !== null;
 	const unpriced = !book && l.priceText.trim() === "";
 	return (
@@ -340,26 +462,67 @@ function LineEditor({ line: l, n, amount, onChange, onRemove }: { line: EditLine
 				{unpriced ? <Pill label="Needs a price" tone="danger" /> : amount ? <Txt testID={`quote-line-amount-${n}`}>{formatMoney(amount)}</Txt> : null}
 			</View>
 			{book ? <Txt muted>{`${redactCards(l.description) || "From the price book"} · ${formatMoney(l.book_price)} per ${l.unit || "unit"}`}</Txt> : null}
-			{l.note ? <Txt variant="small" muted>{l.note}</Txt> : null}
-			{book ? null : <Field label={`Line ${n} description`} value={l.description} onChangeText={(v) => onChange({ description: v })} maxLength={500} testID={`quote-line-desc-${n}`} />}
+			{l.note ? (
+				<Txt variant="small" muted>
+					{l.note}
+				</Txt>
+			) : null}
+			{book ? null : (
+				<Field
+					label={`Line ${n} description`}
+					value={l.description}
+					onChangeText={(v) => onChange({ description: v })}
+					maxLength={500}
+					testID={`quote-line-desc-${n}`}
+				/>
+			)}
 			<View style={{ flexDirection: "row", gap: space.s }}>
 				<View style={{ flex: 1 }}>
-					<Field label={`Line ${n} quantity`} value={l.quantity} onChangeText={(v) => onChange({ quantity: v })} keyboardType="decimal-pad" maxLength={12} testID={`quote-line-qty-${n}`} />
+					<Field
+						label={`Line ${n} quantity`}
+						value={l.quantity}
+						onChangeText={(v) => onChange({ quantity: v })}
+						keyboardType="decimal-pad"
+						maxLength={12}
+						testID={`quote-line-qty-${n}`}
+					/>
 				</View>
 				{book ? null : (
 					<View style={{ flex: 1 }}>
-						<Field label={`Line ${n} unit`} value={l.unit} onChangeText={(v) => onChange({ unit: v })} maxLength={20} placeholder="hour" testID={`quote-line-unit-${n}`} />
+						<Field
+							label={`Line ${n} unit`}
+							value={l.unit}
+							onChangeText={(v) => onChange({ unit: v })}
+							maxLength={20}
+							placeholder="hour"
+							testID={`quote-line-unit-${n}`}
+						/>
 					</View>
 				)}
 			</View>
 			<View style={{ flexDirection: "row", gap: space.s }}>
 				{book ? null : (
 					<View style={{ flex: 1 }}>
-						<Field label={`Line ${n} price each`} value={l.priceText} onChangeText={(v) => onChange({ priceText: v })} keyboardType="decimal-pad" maxLength={16} testID={`quote-line-price-${n}`} />
+						<Field
+							label={`Line ${n} price each`}
+							value={l.priceText}
+							onChangeText={(v) => onChange({ priceText: v })}
+							keyboardType="decimal-pad"
+							maxLength={16}
+							testID={`quote-line-price-${n}`}
+						/>
 					</View>
 				)}
 				<View style={{ flex: 1 }}>
-					<Field label={`Line ${n} markup percent`} value={l.markupText} onChangeText={(v) => onChange({ markupText: v })} keyboardType="decimal-pad" maxLength={7} placeholder="0" testID={`quote-line-markup-${n}`} />
+					<Field
+						label={`Line ${n} markup percent`}
+						value={l.markupText}
+						onChangeText={(v) => onChange({ markupText: v })}
+						keyboardType="decimal-pad"
+						maxLength={7}
+						placeholder="0"
+						testID={`quote-line-markup-${n}`}
+					/>
 				</View>
 			</View>
 			<Button label={`Take out line ${n}`} kind="ghost" icon="trash-outline" onPress={onRemove} testID={`quote-line-remove-${n}`} />
@@ -396,7 +559,17 @@ function ContactSheet({ visible, onClose, onPick }: { visible: boolean; onClose:
 			<Field label="Search contacts" value={s.q} onChangeText={s.setQ} autoCapitalize="words" testID="quote-contact-search" />
 			{s.problem ? <Notice text={s.problem} tone="danger" /> : null}
 			{s.items?.length === 0 ? <Txt muted>No contact matches. Add them on the computer or from a call first.</Txt> : null}
-			{s.items?.map((c, i) => <Row key={c.id} divider={i > 0} icon="person-outline" title={displayName(c.name, c.phone)} detail={c.email} onPress={() => onPick(c)} testID={`quote-contact-${c.id}`} />)}
+			{s.items?.map((c, i) => (
+				<Row
+					key={c.id}
+					divider={i > 0}
+					icon="person-outline"
+					title={displayName(c.name, c.phone)}
+					detail={c.email}
+					onPress={() => onPick(c)}
+					testID={`quote-contact-${c.id}`}
+				/>
+			))}
 			<Button label="Cancel" kind="secondary" onPress={onClose} />
 		</Sheet>
 	);
@@ -406,19 +579,40 @@ function PriceBookSheet({ visible, onClose, onPick }: { visible: boolean; onClos
 	const { api } = useSession();
 	const s = useSearch(visible, async (q) => (await api.quotePriceBook(q)).items);
 	return (
-		<Sheet visible={visible} title="Add from the price book" detail="Prices come from the price book on the computer. You set the quantity and any markup." onClose={onClose}>
+		<Sheet
+			visible={visible}
+			title="Add from the price book"
+			detail="Prices come from the price book on the computer. You set the quantity and any markup."
+			onClose={onClose}
+		>
 			<Field label="Search the price book" value={s.q} onChangeText={s.setQ} testID="quote-book-search" />
 			{s.problem ? <Notice text={s.problem} tone="danger" /> : null}
 			{s.items?.length === 0 ? <Txt muted>Nothing matches. Prices are added to the price book on the computer.</Txt> : null}
 			{s.items?.map((i, n) => (
-				<Row key={i.code} divider={n > 0} icon="pricetag-outline" title={`${i.code} · ${formatMoney(i.price)} per ${i.unit}`} detail={i.description} onPress={() => onPick(i)} testID={`quote-book-${i.code}`} />
+				<Row
+					key={i.code}
+					divider={n > 0}
+					icon="pricetag-outline"
+					title={`${i.code} · ${formatMoney(i.price)} per ${i.unit}`}
+					detail={i.description}
+					onPress={() => onPick(i)}
+					testID={`quote-book-${i.code}`}
+				/>
 			))}
 			<Button label="Cancel" kind="secondary" onPress={onClose} />
 		</Sheet>
 	);
 }
 
-function TemplatesSheet({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (t: { name: string; title: string; terms: string; lines: DraftLine[] }) => void }) {
+function TemplatesSheet({
+	visible,
+	onClose,
+	onPick,
+}: {
+	visible: boolean;
+	onClose: () => void;
+	onPick: (t: { name: string; title: string; terms: string; lines: DraftLine[] }) => void;
+}) {
 	const { api } = useSession();
 	const [list, setList] = useState<QuoteTemplate[] | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
@@ -464,8 +658,22 @@ function TemplatesSheet({ visible, onClose, onPick }: { visible: boolean; onClos
 			{list?.length === 0 ? <Txt muted>No templates yet. Save one from an estimate's page.</Txt> : null}
 			{list?.map((t, i) => (
 				<View key={t.id}>
-					<Row divider={i > 0} icon="copy-outline" title={t.name} detail={`${t.title} · ${t.lines} ${t.lines === 1 ? "line" : "lines"}`} onPress={() => void pick(t.id)} testID={`quote-template-${t.id}`} />
-					<Button label={`Remove template ${t.name}`} kind="ghost" icon="trash-outline" onPress={() => void remove(t)} busy={removing === t.id} testID={`quote-template-remove-${t.id}`} />
+					<Row
+						divider={i > 0}
+						icon="copy-outline"
+						title={t.name}
+						detail={`${t.title} · ${t.lines} ${t.lines === 1 ? "line" : "lines"}`}
+						onPress={() => void pick(t.id)}
+						testID={`quote-template-${t.id}`}
+					/>
+					<Button
+						label={`Remove template ${t.name}`}
+						kind="ghost"
+						icon="trash-outline"
+						onPress={() => void remove(t)}
+						busy={removing === t.id}
+						testID={`quote-template-remove-${t.id}`}
+					/>
 				</View>
 			))}
 			<Button label="Cancel" kind="secondary" onPress={onClose} />
@@ -497,11 +705,38 @@ function DraftSheet({ visible, onClose, onTake }: { visible: boolean; onClose: (
 		onClose();
 	};
 	return (
-		<Sheet visible={visible} title="Draft it for me" detail="Describe the job. Lines come only from your price book; anything else comes back needing a price from you." onClose={close}>
-			<Field label="The job, in your words" value={words} onChangeText={setWords} multiline maxLength={2000} placeholder="A 12 by 16 cedar deck with aluminum railing and three steps" testID="quote-draft-words" />
+		<Sheet
+			visible={visible}
+			title="Draft it for me"
+			detail="Describe the job. Lines come only from your price book; anything else comes back needing a price from you."
+			onClose={close}
+		>
+			<Field
+				label="The job, in your words"
+				value={words}
+				onChangeText={setWords}
+				multiline
+				maxLength={2000}
+				placeholder="A 12 by 16 cedar deck with aluminum railing and three steps"
+				testID="quote-draft-words"
+			/>
 			<View style={{ flexDirection: "row", alignItems: "center", gap: space.s }}>
-				<HoldToTalk size="composer" testID="quote-draft-mic" onHeard={(w) => setWords((old) => (old.trim() ? `${old.trim()} ${w}` : w))} onProblem={setProblem} onTap={() => setProblem("Hold the mic while you talk, then let go.")} />
-				<Button label="Draft the lines" icon="sparkles-outline" onPress={() => void ask()} busy={busy} disabled={words.trim().length < 3} style={{ flex: 1 }} testID="quote-draft-go" />
+				<HoldToTalk
+					size="composer"
+					testID="quote-draft-mic"
+					onHeard={(w) => setWords((old) => (old.trim() ? `${old.trim()} ${w}` : w))}
+					onProblem={setProblem}
+					onTap={() => setProblem("Hold the mic while you talk, then let go.")}
+				/>
+				<Button
+					label="Draft the lines"
+					icon="sparkles-outline"
+					onPress={() => void ask()}
+					busy={busy}
+					disabled={words.trim().length < 3}
+					style={{ flex: 1 }}
+					testID="quote-draft-go"
+				/>
 			</View>
 			{problem ? <Notice text={problem} tone="danger" testID="quote-draft-problem" /> : null}
 			{draft ? (
@@ -510,7 +745,9 @@ function DraftSheet({ visible, onClose, onTake }: { visible: boolean; onClose: (
 					{draft.lines.length === 0 ? <Txt muted>No lines matched the price book.</Txt> : null}
 					{draft.lines.map((l, i) => (
 						<Txt key={`${i}_${l.item_code ?? l.description}`} testID={`quote-draft-line-${i + 1}`}>
-							{l.status === "needs_price" ? `${l.quantity} × ${l.description} (needs a price)` : `${l.quantity} ${l.unit} × ${l.item_code} at ${formatMoney(l.book_price)}`}
+							{l.status === "needs_price"
+								? `${l.quantity} × ${l.description} (needs a price)`
+								: `${l.quantity} ${l.unit} × ${l.item_code} at ${formatMoney(l.book_price)}`}
 						</Txt>
 					))}
 					{draft.questions.map((q) => (
@@ -519,11 +756,21 @@ function DraftSheet({ visible, onClose, onTake }: { visible: boolean; onClose: (
 					<Txt variant="small" muted>
 						{draft.note}
 					</Txt>
-					<Button label="Use these lines" kind="good" icon="checkmark" onPress={() => { onTake(draft); setDraft(null); setWords(""); }} disabled={draft.lines.length === 0} testID="quote-draft-take" />
+					<Button
+						label="Use these lines"
+						kind="good"
+						icon="checkmark"
+						onPress={() => {
+							onTake(draft);
+							setDraft(null);
+							setWords("");
+						}}
+						disabled={draft.lines.length === 0}
+						testID="quote-draft-take"
+					/>
 				</View>
 			) : null}
 			<Button label="Cancel" kind="secondary" onPress={close} />
 		</Sheet>
 	);
 }
-

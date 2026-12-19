@@ -3,23 +3,47 @@
 // and connecting itself is done on the computer. Fictional accounts and invoices only.
 
 import { ApiError } from "./client";
-import type { Connection, ConnectionGone, ConnectionsList, ConnectionSync, ConnectionUse, QuickBooksInvoice } from "./types";
+import type { Connection, ConnectionGone, ConnectionSync, ConnectionsList, ConnectionUse, QuickBooksInvoice } from "./types";
 
 const USES: Record<string, Omit<ConnectionUse, "on" | "granted">[]> = {
 	gmail: [
-		{ key: "read_inquiries", title: "Read new inquiries", plain: "Reads new mail in the one label you pick and adds it to your inbox and leads. Nothing is changed in Gmail." },
-		{ key: "draft_replies", title: "Draft replies", plain: "Puts replies and reminders you approve into your Gmail drafts. Gandalf never sends mail; you send it from Gmail." },
+		{
+			key: "read_inquiries",
+			title: "Read new inquiries",
+			plain: "Reads new mail in the one label you pick and adds it to your inbox and leads. Nothing is changed in Gmail.",
+		},
+		{
+			key: "draft_replies",
+			title: "Draft replies",
+			plain: "Puts replies and reminders you approve into your Gmail drafts. Gandalf never sends mail; you send it from Gmail.",
+		},
 	],
 	calendar: [
-		{ key: "busy_times", title: "See when you're busy", plain: "Reads only busy and free times on the calendars you pick, so callers are not booked then. Event names are not read." },
+		{
+			key: "busy_times",
+			title: "See when you're busy",
+			plain: "Reads only busy and free times on the calendars you pick, so callers are not booked then. Event names are not read.",
+		},
 		{ key: "write_visits", title: "Add visits", plain: "Adds booked visits to the calendar you pick, each one after you approve it." },
 	],
 	quickbooks: [
-		{ key: "read_invoices", title: "Read open invoices", plain: "Reads open invoices and balances so you can see them next to Money. Nothing is changed in QuickBooks." },
-		{ key: "draft_reminders", title: "Prepare overdue reminders", plain: "Writes a reminder for each overdue invoice for your yes; an approved one goes to your Gmail drafts." },
+		{
+			key: "read_invoices",
+			title: "Read open invoices",
+			plain: "Reads open invoices and balances so you can see them next to Money. Nothing is changed in QuickBooks.",
+		},
+		{
+			key: "draft_reminders",
+			title: "Prepare overdue reminders",
+			plain: "Writes a reminder for each overdue invoice for your yes; an approved one goes to your Gmail drafts.",
+		},
 	],
 	google_business: [
-		{ key: "read_reviews", title: "Read reviews", plain: "Reads your business's Google reviews, flags low ratings and writes replies for your yes. Nothing is posted by itself." },
+		{
+			key: "read_reviews",
+			title: "Read reviews",
+			plain: "Reads your business's Google reviews, flags low ratings and writes replies for your yes. Nothing is posted by itself.",
+		},
 		{ key: "reply_reviews", title: "Post replies you approve", plain: "Posts on Google the exact reply you approve in Approve, one at a time." },
 	],
 };
@@ -107,7 +131,8 @@ export class MockConnections {
 	all(): ConnectionsList {
 		return {
 			connections: this.list,
-			how_to_connect: "Connecting happens on the computer, where you sign in to Google or QuickBooks in your own browser: run the command shown for each connection. Everything starts off.",
+			how_to_connect:
+				"Connecting happens on the computer, where you sign in to Google or QuickBooks in your own browser: run the command shown for each connection. Everything starts off.",
 			can_reach_providers: true,
 		};
 	}
@@ -138,7 +163,14 @@ export class MockConnections {
 		if (c.state !== "on") return { outcome: "skipped", note: "It is off, so nothing was read.", connection: c };
 		c.last_sync_at = this.now().toISOString();
 		c.last_sync = "ok";
-		c.last_sync_note = name === "gmail" ? "0 new messages read." : name === "calendar" ? "4 busy times read." : name === "google_business" ? "3 reviews read, 1 low." : "0 open invoices read.";
+		c.last_sync_note =
+			name === "gmail"
+				? "0 new messages read."
+				: name === "calendar"
+					? "4 busy times read."
+					: name === "google_business"
+						? "3 reviews read, 1 low."
+						: "0 open invoices read.";
 		return { outcome: "ok", note: c.last_sync_note, connection: c };
 	}
 
@@ -146,7 +178,11 @@ export class MockConnections {
 		const c = this.find(name);
 		if (c.state === "not_connected") refuse(409, "not_connected", `${c.title} is not connected.`);
 		Object.assign(c, blank(name));
-		return { disconnected: true, revoked: "revoked", note: "Disconnected. The provider no longer lets Gandalf in, and what was read through it is deleted here." };
+		return {
+			disconnected: true,
+			revoked: "revoked",
+			note: "Disconnected. The provider no longer lets Gandalf in, and what was read through it is deleted here.",
+		};
 	}
 
 	quickBooks(): { invoices: QuickBooksInvoice[]; as_of: string | null } {

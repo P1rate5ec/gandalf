@@ -134,7 +134,11 @@ export default function ImportWebsiteScreen() {
 			) : !v ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView
+					contentContainerStyle={{ paddingBottom: space.xxl }}
+					keyboardShouldPersistTaps="handled"
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+				>
 					<View style={{ paddingHorizontal: space.l, gap: space.m }}>
 						{v.on === false ? (
 							<Card>
@@ -145,21 +149,40 @@ export default function ImportWebsiteScreen() {
 							</Card>
 						) : (
 							<>
-								<Field label="Your website's address" value={address} onChangeText={setAddress} placeholder="www.example.com" autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={300} testID="import-address" />
+								<Field
+									label="Your website's address"
+									value={address}
+									onChangeText={setAddress}
+									placeholder="www.example.com"
+									autoCapitalize="none"
+									autoCorrect={false}
+									keyboardType="url"
+									maxLength={300}
+									testID="import-address"
+								/>
 								<Txt variant="small" muted>
 									Your computer reads a few pages of your own site, as its robots.txt allows. Nothing is saved until you accept it.
 								</Txt>
-								<Button label={busy === "read" ? "Reading a few pages…" : "Read my website"} icon="globe-outline" busy={busy === "read"} disabled={address.trim().length < 3 || (busy !== null && busy !== "read")} onPress={() => void read()} testID="import-read" />
+								<Button
+									label={busy === "read" ? "Reading a few pages…" : "Read my website"}
+									icon="globe-outline"
+									busy={busy === "read"}
+									disabled={address.trim().length < 3 || (busy !== null && busy !== "read")}
+									onPress={() => void read()}
+									testID="import-read"
+								/>
 							</>
 						)}
 						{v.import?.state === "failed" && v.import.failure_words ? <Notice text={v.import.failure_words} tone="danger" testID="import-failed" /> : null}
 					</View>
-					{v.import ? (
-						<SectionTitle>{left > 0 ? `${left} to look at, from ${v.import.address}` : `From ${v.import.address}`}</SectionTitle>
-					) : null}
+					{v.import ? <SectionTitle>{left > 0 ? `${left} to look at, from ${v.import.address}` : `From ${v.import.address}`}</SectionTitle> : null}
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 						{v.import && v.facts.length === 0 && v.import.state === "done" ? (
-							<EmptyView icon="document-text-outline" title="Nothing found" detail="The website did not state anything Gandalf can use. What it does not say stays unknown." />
+							<EmptyView
+								icon="document-text-outline"
+								title="Nothing found"
+								detail="The website did not state anything Gandalf can use. What it does not say stays unknown."
+							/>
 						) : null}
 						{v.facts.map((f) => (
 							<FactCard key={f.proposal_id} f={f} busy={busy} onAccept={() => void decide("accept", f)} onReject={() => void decide("reject", f)} />

@@ -15,8 +15,7 @@ export function minorDigits(currency: string): number | null {
 
 function fractionDigits(currency: string): number | null {
 	try {
-		return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-			.maximumFractionDigits ?? 2;
+		return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
 	} catch {
 		return null;
 	}
@@ -207,7 +206,11 @@ export function containsCardNumber(text: string): boolean {
 export function parseAmount(text: string, currency: string): Money | null {
 	const digits = fractionDigits(currency.toUpperCase());
 	if (digits === null) return null;
-	const t = text.trim().replace(/^[$€£]/, "").replace(/,/g, "").trim();
+	const t = text
+		.trim()
+		.replace(/^[$€£]/, "")
+		.replace(/,/g, "")
+		.trim();
 	const m = /^(\d{1,12})(?:\.(\d*))?$/.exec(t);
 	if (!m) return null;
 	const frac = m[2] ?? "";

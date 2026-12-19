@@ -122,7 +122,19 @@ export const NeedCard = memo(function NeedCard({ n, onOpen }: { n: Need; onOpen:
 });
 
 /** A compact result line with one action ("4 more waiting · Open Approvals"). */
-export const ResultLine = memo(function ResultLine({ icon, text, action, onPress, testID }: { icon: IconName; text: string; action: string; onPress: () => void; testID?: string }) {
+export const ResultLine = memo(function ResultLine({
+	icon,
+	text,
+	action,
+	onPress,
+	testID,
+}: {
+	icon: IconName;
+	text: string;
+	action: string;
+	onPress: () => void;
+	testID?: string;
+}) {
 	const t = useTheme();
 	return (
 		<PressableScale
@@ -239,7 +251,14 @@ export type Chip = { key: string; label: string; ask: string };
 export function SuggestionChips({ chips, onPick, onMore }: { chips: Chip[]; onPick: (c: Chip) => void; onMore: () => void }) {
 	const t = useTheme();
 	return (
-		<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled" testID="home-chips">
+		<ScrollView
+			horizontal
+			showsHorizontalScrollIndicator={false}
+			style={{ flexGrow: 0, flexShrink: 0 }}
+			contentContainerStyle={styles.chips}
+			keyboardShouldPersistTaps="handled"
+			testID="home-chips"
+		>
 			{chips.map((c) => (
 				<PressableScale
 					key={c.key}
@@ -349,7 +368,14 @@ const styles = StyleSheet.create({
 	mine: { maxWidth: "84%", borderRadius: radius.l, paddingHorizontal: space.l, paddingVertical: space.m },
 	note: { borderRadius: radius.s, paddingHorizontal: space.m, paddingVertical: space.s },
 	chips: { gap: space.s, paddingHorizontal: space.l, paddingBottom: space.s },
-	chip: { minHeight: 40, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.l, alignItems: "center", justifyContent: "center" },
+	chip: {
+		minHeight: 40,
+		borderRadius: radius.pill,
+		borderWidth: StyleSheet.hairlineWidth,
+		paddingHorizontal: space.l,
+		alignItems: "center",
+		justifyContent: "center",
+	},
 	voice: { zIndex: 20, alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.xl },
 	voiceMiddle: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.l },
 	orbHalo: { width: 200, height: 200, borderRadius: 100, alignItems: "center", justifyContent: "center", marginBottom: space.xl },

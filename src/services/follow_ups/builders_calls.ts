@@ -74,6 +74,8 @@ export const missedCall: Builder = {
 					eq(calls.direction, "inbound"),
 					isNotNull(calls.fromE164),
 					isNotNull(calls.endedAt),
+					// D-188: a call screened as spam is never texted back.
+					isNull(calls.spamReason),
 					source_id === undefined
 						? gte(calls.endedAt, new Date(ctx.now_ms - wait - DAY_MS))
 						: eq(calls.id, source_id),

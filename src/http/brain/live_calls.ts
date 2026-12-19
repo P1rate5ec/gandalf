@@ -1,3 +1,4 @@
+import { HELD_CHAT_IDLE_MS } from "../../domain/shared/chat_hold.js";
 import type { CallEndReason } from "../../domain/shared/enums.js";
 import { createCallSession } from "../../receptionist/call_session.js";
 import type {
@@ -20,6 +21,7 @@ import { greetingEvents } from "./greeting_events.js";
 import type {
 	BegunInput,
 	LiveCallsDeps,
+	ResumeParams,
 	StartParams,
 	StartResult,
 } from "./live_types.js";
@@ -74,6 +76,7 @@ export class LiveCalls {
 	private readonly tombstones = new Tombstones();
 	private readonly maxActive: number;
 	private readonly idleMs: number;
+	private readonly heldIdleMs: number;
 	private readonly orphans: OrphanPass;
 	private readonly ended: EndedCalls;
 	readonly work: CaptureWork; // SB-1 r2 C1: capture work upstream of the spool
@@ -82,6 +85,11 @@ export class LiveCalls {
 		this.work = deps.capture_work ?? new CaptureWork();
 		this.maxActive = deps.limits?.max_active_calls ?? DEFAULT_MAX_ACTIVE_CALLS;
 		this.idleMs = deps.limits?.idle_session_ms ?? DEFAULT_IDLE_SESSION_MS;
+		// D-190: never shorter than the ordinary limit.
+		this.heldIdleMs = Math.max(
+			this.idleMs,
+			deps.limits?.held_idle_session_ms ?? HELD_CHAT_IDLE_MS,
+		);
 		this.orphans = new OrphanPass(deps.services, deps.logger, this.idleMs);
 		this.ended = new EndedCalls({
 			now: () => this.nowMs(),
@@ -94,6 +102,11 @@ export class LiveCalls {
 
 	get idleSessionMs(): number {
 		return this.idleMs;
+	}
+
+	/** D-190: how long a chat the owner holds may stay silent. */
+	get heldIdleSessionMs(): number {
+		return this.heldIdleMs;
 	}
 
 	get maxActiveCalls(): number {
@@ -126,42 +139,8 @@ export class LiveCalls {
 		if (this.byProvider.size >= this.maxActive) {
 			throw new BrainHttpError(429, "too_many_calls");
 		}
-		const { llm, services } = this.deps;
-		const client =
-			typeof llm === "function"
-				? llm({
-						provider: params.provider,
-						provider_call_id: params.provider_call_id,
-					})
-				: llm;
-		const created = createCallSession(
-			{
-				services,
-				llm: client,
-				registry: this.deps.registry,
-				lexicon: this.deps.lexicon,
-				spool: this.deps.spool,
-				monotonic_ms: this.deps.monotonic_ms,
-				llm_timeout_ms: this.deps.llm_timeout_ms,
-				...(this.deps.model_failures_tolerated === undefined
-					? {}
-					: { model_failures_tolerated: this.deps.model_failures_tolerated }),
-				reply_judge: this.deps.reply_judge,
-				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
-				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
-				...(this.deps.io_timer === undefined
-					? {}
-					: { io_timer: this.deps.io_timer }),
-				...(this.deps.owner_alerts === undefined
-					? {}
-					: { owner_alerts: this.deps.owner_alerts }),
-				...(this.deps.live_requests === undefined
-					? {}
-					: { live_requests: this.deps.live_requests }),
-			},
-			{ ...params, is_simulated: false },
-		);
-		const session = watchSession(created, this.work);
+		const { services } = this.deps;
+		const session = this.sessionOf(params);
 		let resolveReady: (id: string) => void = () => {};
 		let rejectReady: (error: unknown) => void = () => {};
 		const ready = new Promise<string>((resolve, reject) => {
@@ -219,6 +198,91 @@ export class LiveCalls {
 			call_id: live.id,
 			events: turnStream(events, running.cut),
 		};
+	}
+
+	private sessionOf(params: StartParams): CallSession {
+		const { llm, services } = this.deps;
+		const client =
+			typeof llm === "function"
+				? llm({
+						provider: params.provider,
+						provider_call_id: params.provider_call_id,
+					})
+				: llm;
+		const created = createCallSession(
+			{
+				services,
+				llm: client,
+				registry: this.deps.registry,
+				lexicon: this.deps.lexicon,
+				spool: this.deps.spool,
+				monotonic_ms: this.deps.monotonic_ms,
+				llm_timeout_ms: this.deps.llm_timeout_ms,
+				...(this.deps.model_failures_tolerated === undefined
+					? {}
+					: { model_failures_tolerated: this.deps.model_failures_tolerated }),
+				reply_judge: this.deps.reply_judge,
+				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
+				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
+				...(this.deps.io_timer === undefined
+					? {}
+					: { io_timer: this.deps.io_timer }),
+				...(this.deps.owner_alerts === undefined
+					? {}
+					: { owner_alerts: this.deps.owner_alerts }),
+				...(this.deps.live_requests === undefined
+					? {}
+					: { live_requests: this.deps.live_requests }),
+			},
+			{ ...params, is_simulated: false },
+		);
+		return watchSession(created, this.work);
+	}
+
+	/**
+	 * D-189: takes up an open web chat the owner holds (a restart lost its session). No greeting,
+	 * no new row: the session stands in for the stored call, held from its first turn. False, with
+	 * nothing kept, when the call is already here or ended here, the slots are full, or the
+	 * database no longer says the chat is held.
+	 */
+	async resume(params: ResumeParams): Promise<boolean> {
+		const key = providerKey(params.provider, params.provider_call_id);
+		if (
+			this.byProvider.has(key) ||
+			this.byId.has(params.call_id) ||
+			this.tombstones.idOfProvider(key) !== undefined ||
+			this.tombstones.get(params.call_id) !== undefined ||
+			this.byProvider.size >= this.maxActive
+		)
+			return false;
+		const { call_id, last_activity_ms, ...start } = params;
+		const session = this.sessionOf({
+			...start,
+			to_e164: null,
+			channel: "text",
+		});
+		const live: Live = {
+			id: call_id,
+			providerKey: key,
+			session,
+			lastActivityMs: last_activity_ms,
+			lock: new CallLock(),
+			ending: undefined,
+			late: false,
+			ready: Promise.resolve(call_id),
+		};
+		// Held before the first await, as start() does: a second resume or start finds it.
+		this.byProvider.set(key, live);
+		const release = await live.lock.acquireTurn();
+		let resumed = false;
+		try {
+			resumed = (await session.resumeHeld?.(call_id)) === true;
+		} finally {
+			release?.();
+			if (resumed) this.byId.set(call_id, live);
+			else this.byProvider.delete(key);
+		}
+		return resumed;
 	}
 
 	/** A live session that can take work, or a 404 for anything else (unknown, ended, ending). */
@@ -455,7 +519,9 @@ export class LiveCalls {
 			(live) =>
 				!live.lock.busy &&
 				live.ending === undefined &&
-				now - live.lastActivityMs >= this.idleMs,
+				// D-190 (FL-338): a chat the owner holds has its own, longer limit.
+				now - live.lastActivityMs >=
+					(live.session.ownerHolds === true ? this.heldIdleMs : this.idleMs),
 		);
 		await this.endMany(idle, "provider_failure", "idle_session_finalized");
 		// EC-8: due capture retries and the grace's end ride this tick (never a timer of their own).
@@ -469,12 +535,44 @@ export class LiveCalls {
 
 	/** Shutdown: every live session is finalized; each unwritten capture gets one last try. */
 	async endAll(reason: CallEndReason): Promise<void> {
+		await this.suspendHeld();
 		await this.endMany(
 			[...this.byId.values()],
 			reason,
 			"session_finalized_on_shutdown",
 		);
 		await this.ended.shutdown();
+	}
+
+	/**
+	 * D-189: at a shutdown a chat the owner holds is not ended: its session is dropped and its call
+	 * row stays open for the next process (resume). A session that cannot say it is safe to drop
+	 * (a turn running, something owed to storage, the record unreadable) is ended like the rest.
+	 */
+	private async suspendHeld(): Promise<void> {
+		for (const live of [...this.byId.values()]) {
+			if (live.ending !== undefined || live.session.ownerHolds !== true)
+				continue;
+			const release = await live.lock.acquireTurn();
+			if (release === undefined) continue;
+			try {
+				if (
+					live.ending !== undefined ||
+					(await live.session.suspendHeld?.()) !== true
+				)
+					continue;
+				this.byId.delete(live.id);
+				this.byProvider.delete(live.providerKey);
+				this.deps.logger?.warn(
+					{ call_id: live.id, event: "held_chat_kept_for_restart" },
+					"held chat kept for restart",
+				);
+			} catch {
+				// Not safe to drop: it is ended below.
+			} finally {
+				release();
+			}
+		}
 	}
 
 	private async endMany(

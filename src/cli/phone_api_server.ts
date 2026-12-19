@@ -23,9 +23,11 @@
  *                        (src/owner/estimate_drafter.ts, D-166)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
+
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { createLogger } from "../adapters/logging/logger.js";
+import { paymentPortOf } from "../adapters/payments/from_settings.js";
 import {
 	DEFAULT_PHOTO_DIR,
 	FolderPhotoStore,
@@ -35,6 +37,7 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { paymentsSettings } from "../config/payments_env.js";
 import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
 import { estimateDrafterOf } from "../owner/estimate_drafter.js";
@@ -46,7 +49,11 @@ import {
 } from "../owner/phone_api/pairing_key.js";
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
-import { weeklyBriefTick } from "../services/owner/weekly_brief_send.js";
+import {
+	MINUTE_TICK_MS,
+	ownerMinuteTick,
+} from "../services/owner/minute_tick.js";
+import { closeCancelledPages } from "../services/payments/close_pages.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
@@ -66,8 +73,6 @@ import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const RESUME_MS = 60_000;
-/** How often the phone server looks whether the weekly brief is due (D-167). */
-const WEEKLY_BRIEF_EVERY_MS = 60_000;
 
 export interface PhoneApiSettings {
 	readonly host: string;
@@ -187,6 +192,13 @@ async function main(): Promise<void> {
 		await handle.close();
 		throw new EnvError([...onboard.problems]);
 	}
+	// D-181: online payment by link, off unless Bobby set a provider and its key.
+	const pay = paymentsSettings(process.env);
+	if (pay.problems.length > 0) {
+		await handle.close();
+		throw new EnvError(pay.problems);
+	}
+	const payments = paymentPortOf(pay.settings);
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
 	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
 	const messages = messagePort(deps);
@@ -215,6 +227,7 @@ async function main(): Promise<void> {
 		website: onboard.website,
 		fact_pointer: onboard.fact_pointer,
 		practice: onboard.practice,
+		payments,
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
 	let weekly: ReturnType<typeof setInterval> | undefined;
@@ -245,14 +258,16 @@ async function main(): Promise<void> {
 		RESUME_MS,
 	);
 	resumer.unref();
-	// The weekly brief (D-167): sent when due, once across every process; off until the owner picks a day.
-	weekly = setInterval(
-		() => void weeklyBriefTick(deps).catch(() => null),
-		WEEKLY_BRIEF_EVERY_MS,
-	);
+	// Each minute: customers' estimate answers are settled (FL-272, D-183), and the weekly brief
+	// (D-167) is sent when due, once across every process; off until the owner picks a day.
+	// FL-411: pay links cancelled anywhere (the computer, the assistant) have their pages closed.
+	weekly = setInterval(() => {
+		void ownerMinuteTick(deps).catch(() => undefined);
+		void closeCancelledPages(deps, payments).catch(() => undefined);
+	}, MINUTE_TICK_MS);
 	weekly.unref();
 	process.stdout.write(
-		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, pay links ${pay.settings.provider}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
 }
 

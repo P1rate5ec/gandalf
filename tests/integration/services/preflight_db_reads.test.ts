@@ -231,9 +231,10 @@ describe("readRoleFacts", () => {
 					noAccessTables("public").length,
 			);
 			// Two phone tables (0019), three push tables (0024, D-158), the phone's replay keys (0029,
-			// D-168); seven owner records (D-161), three of D-167 (reviews), the job notes (D-168).
+			// D-168); seven owner records (D-161), three of D-167 (reviews), the job notes (D-168),
+			// a job's checklist, its templates and the time worked (D-185, D-186).
 			expect(NO_ACCESS_TABLES.length).toBe(6);
-			expect(noAccessTables("public").length).toBe(17);
+			expect(noAccessTables("public").length).toBe(20);
 			expect(facts.grants_missing).toEqual([]);
 		});
 

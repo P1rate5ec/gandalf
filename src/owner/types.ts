@@ -44,6 +44,7 @@ export type Devices = Pick<
 	| "skills"
 	| "business_file"
 	| "practice"
+	| "payments"
 >;
 
 export interface RunnerOptions {

@@ -165,6 +165,8 @@ async function message(
 			return refused("This cannot be answered here.");
 		case "holds_card":
 			return refused(CANNOT_APPROVE);
+		case "flagged":
+			return refused(`Look at these words first. ${error.reasons.join(" ")}`);
 	}
 }
 
@@ -180,23 +182,52 @@ function ofOwner(result: OwnerResult<unknown>): Said {
 		: refused(reason);
 }
 
-const onMessage = z.strictObject({ id, content_sha256: sha, document, from });
+/** The written-draft check's codes the card showed (D-179): `none`, or codes joined by commas. */
+const flagsSeen = z.string().regex(/^[a-z_]{1,40}(?:,[a-z_]{1,40}){0,19}$/);
+/** A no needs nothing of the check; the field is let in (and not used) so a yes's fields still say no. */
+const onMessage = z.strictObject({
+	id,
+	content_sha256: sha,
+	document,
+	flags_seen: flagsSeen.optional(),
+	from,
+});
+/** A yes says what the check had found where it was given (D-179); the page always sends it. */
+const onApprove = z.strictObject({
+	id,
+	content_sha256: sha,
+	document,
+	flags_seen: flagsSeen,
+	from,
+});
 const onCampaign = z.strictObject({ id, content_sha256: sha, from });
 
-const messageAnswer = (which: "approve" | "drop") =>
-	answer(onMessage, (deps, input) =>
-		message(deps, input, (port) =>
-			port[which]({
-				message_id: input.id,
-				content_sha256: input.content_sha256,
-				document: input.document,
-			}),
-		),
-	);
-
 export const APPROVAL_ANSWERS: ReadonlyMap<string, ApprovalAnswer> = new Map([
-	["message/approve", messageAnswer("approve")],
-	["message/drop", messageAnswer("drop")],
+	[
+		"message/approve",
+		answer(onApprove, (deps, input) =>
+			message(deps, input, (port) =>
+				port.approve({
+					message_id: input.id,
+					content_sha256: input.content_sha256,
+					document: input.document,
+					flags_seen: input.flags_seen,
+				}),
+			),
+		),
+	],
+	[
+		"message/drop",
+		answer(onMessage, (deps, input) =>
+			message(deps, input, (port) =>
+				port.drop({
+					message_id: input.id,
+					content_sha256: input.content_sha256,
+					document: input.document,
+				}),
+			),
+		),
+	],
 	[
 		"message/change",
 		answer(

@@ -23,10 +23,13 @@ import {
 } from "../../services/owner/phone_reads.js";
 import { buildBriefing } from "../../services/owner_day/briefing.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
+import { unseenOnlinePayments } from "../../services/payments/pay_links.js";
+import { settlePaymentEvents } from "../../services/payments/settle.js";
 import { listStock } from "../../services/resale/stock.js";
 import { type PhoneContext, send } from "./app.js";
 import { decidePhoneApproval, phoneApprovals } from "./approvals.js";
 import { automationOf } from "./automations.js";
+import { ASK_STATES } from "./routes_ask.js";
 import {
 	afterQuery,
 	askBody,
@@ -77,14 +80,6 @@ interface NeedsYou {
 	link: Link;
 }
 
-const ASK_STATES = new Set([
-	"running",
-	"waiting_approval",
-	"waiting_owner",
-	"done",
-	"failed",
-	"stopped",
-]);
 const MAX_STEPS = 100;
 /** `GET /events?after=0` answers only the events of the last this many ids. */
 const RECENT_EVENTS = 50;
@@ -187,6 +182,8 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 	});
 
 	app.get("/today", async () => {
+		// D-182: a provider's events are applied first, so a payment shows without anyone asking.
+		await settlePaymentEvents(services).catch(() => undefined);
 		const now = services.clock.now();
 		const day = businessDay(services) ?? {
 			start: new Date(now.getTime() - (now.getTime() % 86_400_000)),
@@ -202,6 +199,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			owed,
 			alerts,
 			unanswered,
+			paidOnline,
 		] = await Promise.all([
 			buildBriefing(services, "briefing"),
 			phoneApprovals(sources),
@@ -212,6 +210,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			owedInvoices(services),
 			listOwnerAlerts(services, { unacknowledged: true }),
 			listUnanswered(services),
+			unseenOnlinePayments(services),
 		]);
 		const needs: NeedsYou[] = [
 			...approvals.map((a) => ({
@@ -264,6 +263,19 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 				at: iso(q.last_at),
 				link: { tab: "unanswered" as const, id: q.id },
 			})),
+			// D-181: money that came in on a pay link, until the owner opens the invoice.
+			...paidOnline.map((p) => ({
+				id: `pay_link:${p.link_id}`,
+				kind: "invoice" as const,
+				title: p.applied
+					? `Invoice ${p.number} was paid online`
+					: `An online payment for invoice ${p.number} needs you`,
+				detail: p.applied
+					? "Recorded on the invoice."
+					: "Not put on the invoice: open it to see why.",
+				at: iso(p.settled_at ?? now),
+				link: { tab: "money" as const, id: p.invoice_id },
+			})),
 			...owed
 				.filter((i) => i.overdue)
 				.map((i) => ({
@@ -278,6 +290,14 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 		return {
 			greeting: greetingAt(localHour(now, timezone())),
 			brief: clean(brief.words),
+			// Approved messages unsent past the threshold: a count and the oldest age, no more.
+			sending_stalled:
+				brief.sending_stalled === undefined
+					? null
+					: {
+							count: brief.sending_stalled.count,
+							oldest_minutes: brief.sending_stalled.oldest_minutes,
+						},
 			needs_you: needs,
 			appointments: visits
 				.filter((v) => v.status === "booked")

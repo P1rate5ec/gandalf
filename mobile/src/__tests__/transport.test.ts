@@ -25,7 +25,9 @@ describe("an answer from another origin is refused (R2)", () => {
 		"https://user@office.tail1234.ts.net/m/v1/inbox",
 		"not a url",
 	])("%s", async (url) => {
-		const err = await client(answeredFrom(url)).inbox().catch((e) => e);
+		const err = await client(answeredFrom(url))
+			.inbox()
+			.catch((e) => e);
 		expect(err).toMatchObject({ kind: "bad_answer", code: "redirected" });
 		expect(String(err.message)).not.toContain("secret-token");
 		expect(String(err.message)).not.toContain("evil");
@@ -65,9 +67,13 @@ describe("answers from the paired computer are taken", () => {
 
 describe("the computer's new refusals in plain words (D-159)", () => {
 	it("rate_limited and wrong_host", async () => {
-		const limited = await client(answeredFrom("", 429, { error: "rate_limited", message: "Too many requests from this phone." })).inbox().catch((e) => e);
+		const limited = await client(answeredFrom("", 429, { error: "rate_limited", message: "Too many requests from this phone." }))
+			.inbox()
+			.catch((e) => e);
 		expect(refusalWords(limited)).toBe("The computer is getting too many requests from this phone. Wait a few seconds and try again. Nothing was done.");
-		const host = await client(answeredFrom("", 421, { error: "wrong_host", message: "x" })).inbox().catch((e) => e);
+		const host = await client(answeredFrom("", 421, { error: "wrong_host", message: "x" }))
+			.inbox()
+			.catch((e) => e);
 		expect(refusalWords(host)).toBe(
 			"The computer doesn't answer to the name this phone uses. Pair again with the address pnpm phone:pair shows. Nothing was done.",
 		);
@@ -84,9 +90,7 @@ describe("offline: what the phone can honestly say (D-159)", () => {
 		const c = new GandalfClient({ baseUrl: "https://office.tail1234.ts.net", token: "t", fetch: hang() as never, timeoutMs: 10 });
 		const err = await c.stopEverything().catch((e) => e);
 		expect(err).toMatchObject({ kind: "offline", code: "no_answer" });
-		expect(refusalWords(err)).toBe(
-			"The computer didn't answer in time, so the phone can't tell whether it was done. Look again before trying it again.",
-		);
+		expect(refusalWords(err)).toBe("The computer didn't answer in time, so the phone can't tell whether it was done. Look again before trying it again.");
 	});
 
 	it("a read that got no answer in time is plainly offline", async () => {

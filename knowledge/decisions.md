@@ -1668,3 +1668,183 @@ still his to check.
   the CSP is unchanged) on a light square and shows the code to type and the address. Not on the
   inspection UI (`pnpm admin`): it runs as the office role, which by design cannot touch the phone tables
   (statement 9). Invariant 12 holds: a code is made only when Bobby presses the button on his own page.
+- **D-189 Who holds a web chat is durable and rebuilt after a brain restart (lane chathold, 2026-12-19).**
+  Closes FL-261. The record is the call's own rows: the last take-over or hand-back the brain carried out
+  (`live_call_request_outcomes.outcome = 'said'`) on an open, non-simulated web-chat call
+  (`heldWebChats` in `src/services/live_requests.ts`); no new table, no migration. The session's
+  `ownerHolds` is only this process's copy. At a shutdown (`LiveCalls.endAll`) a held chat with nothing owed
+  to storage is dropped without ending its call row (`suspendHeld`); anything else is ended as before. At
+  start-up (`onReady`, after the orphan pass) `TextConversations.restoreHeld` gives each held chat a new
+  session that takes up the same call id (`resumeHeld`, `src/receptionist/chat_hold.ts`): no greeting, no
+  new row, held from the first turn, idle counted from the last stored turn. A chat nobody holds, one
+  handed back, or one silent past the hold limit is closed instead. A failure never stops the start: that
+  chat is answered by the receptionist as before. The receptionist reads the hold through the
+  `LiveRequestsPort` it already had; it imports no owner code. Limits FL-342 to FL-346.
+- **D-190 A held web chat has a 4-hour idle limit (lane chathold, 2026-12-19).** Closes FL-338.
+  `HELD_CHAT_IDLE_MS` (4 hours, `src/domain/shared/chat_hold.ts`; `limits.held_idle_session_ms` overrides it
+  and is never shorter than the ordinary limit) applies while the owner holds a web chat, in the brain's
+  idle sweep and in the owner's live view, so both agree on when it is over. Reason: the owner may answer
+  from a job site; 15 minutes of silence is ordinary for him, while a tab left open for hours is not a
+  conversation. After a hand-back the 15-minute limit applies again. Limit FL-347.
+- **D-177 The phone's Recent chats are read from the computer (2026-12-19, lane phoneroutes).** Closes FL-301
+  and FL-302 in simulation. (1) Two read-only routes in the owner world, behind the paired phone's token:
+  `GET /m/v1/ask/conversations` (paged by a `<last activity>_<id>` marker, newest activity first, a title
+  that is the first question as one line of at most 80 characters, the last activity time, the number of
+  turns, the newest turn's state) and `GET /m/v1/ask/conversations/:id` (the newest 100 turns, oldest
+  first, without steps). (2) No table and no migration: a chat is the `owner_agent_tasks` rows that share
+  a `conversation_id`; migration 0033 was not used. (3) Only chats in which the phone asked something are
+  listed or opened; the computer page's, the terminal's, spoken ones and routine runs are left out
+  (FL-350), so Recent shows what the owner did on the phone and a routine's run can't be continued as a
+  chat by mistake. (4) On the phone the drawer asks for the list each time it opens and merges it with the
+  session's chats, which stay as the fallback when the computer can't be reached or is older than the
+  route. Opening a chat reads it again from the computer and polls a turn that is still live, so an answer
+  that came while another chat was open shows there. Nothing of a chat is stored on the phone (FL-352).
+  Alternatives not taken: keeping chats in the phone's sealed store (a second copy of the owner's words to
+  erase and keep in step), and listing every source (clutter from routine runs).
+
+- **D-178 Home's "Job note" saves the note on the job itself (2026-12-19, lane phoneroutes).** Closes FL-307
+  in simulation. The direct route already existed (`POST /jobs/:id/notes`, lane field, D-168) and is one
+  of the six queued actions (FL-291), so no route was added: Home's "Job note" now opens a sheet with a
+  job picker (`GET /jobs`, kept offline by the read cache) and a note box, and saves through the same
+  `job_note` action as the job's own screen (replay key, kept on the phone when the computer can't be
+  reached). The box is no longer pre-filled with "Add a note to the job for " for the assistant; asking
+  the assistant in words still works as any question does. Typed only; a spoken note stays on the job's
+  screen (FL-354).
+- **D-179 A written-draft check before the owner's yes and before anything goes by itself (2026-12-19).**
+  Lane delsafety. Every written message to a customer is read by code (`src/domain/delivery/draft_check.ts`)
+  for: a link to a host that is not the business's website (`website.address`), an allowed host
+  (`messaging.allowed_link_domains`) or the owner's booking or review link; a phone number that is not the
+  business's (`website.contact.phone_e164`, the hand-off number, `messaging.business_numbers_e164`) or the
+  person's own; card details, gift cards, wire or money transfers and digital currencies; and payment asked
+  for in a message that carries no estimate or invoice. The program's own "never send a card number"
+  warning is read past. It says why in its own words (never a whole number, never a card). (1) A message
+  that goes with no yes (an automatic follow-up) does not go when flagged: blocked `draft_flagged`, owner
+  told by a task. (2) A one-by-one message shows the findings beside its Approve (desk) and in its payload
+  (phone, so the hash covers them); a yes must name the findings it was shown (`flags_seen`), anything
+  else is `changed`, none is `flagged`. The owner may still approve: the check informs, it does not decide
+  for him. Unknown config allows nothing (invariant 2). Limits FL-360 to FL-362.
+
+- **D-180 Card numbers at the last moment, and new words for a message that may hold one (2026-12-19).**
+  Lane delsafety. (1) The delivery worker asks the one card rule (`card_address.ts`) once more of exactly
+  what would leave for a customer; a match never goes (blocked `may_hold_card`, a task for the owner that
+  quotes nothing); an error in the check refuses (FL-339). The owner's own alerts are not judged by it. (2)
+  Words alone that may hold a card number can be replaced: an empty box on the desk, the change route on
+  the phone; the new words are screened alone and beside the person's name, and words that may have held
+  a card teach the writing style nothing. An address or name that may hold one is not mended by words
+  (FL-340). (3) "Sending stalled": approved messages unsent past `messaging.stalled_after_minutes`
+  (default 30) are said in the briefing and in the phone's `/today` as a count and the oldest age only
+  (FL-363).
+- **D-181 Online invoice payment by link, behind a payment port (lane payments, 2026-12-19).** From the
+  competitor matrix gap "Take card payments" (P1). (1) Hosted checkout only: the customer types the card
+  on the provider's page; no card detail reaches Gandalf, a prompt or a transcript (invariant 6). (2) The
+  provider is a port (`src/adapters/payments/port.ts`) with a fake for tests and a Stripe-Checkout-shaped
+  HTTP adapter (no SDK), off unless `PAYMENTS_PROVIDER=stripe` with `STRIPE_SECRET_KEY` and
+  `PAYMENTS_RETURN_URL`, all set by Bobby (`docs/runbooks/payments.md`). (3) The amount is the invoice's
+  remaining balance, decided by `payLinkAmount` in `src/domain/pricing/` in integer minor units, only
+  for currencies the ledger keeps in hundredths, never for a disputed invoice; the owner's seen number,
+  total and balance must still hold. (4) One open link per invoice; a new link, a manual payment or a
+  void closes it and withdraws its unsent message. (5) The message carrying the link goes through the
+  normal approval queue. (6) Phone: `pay_link` on invoice detail, `POST /invoices/:id/pay-link`
+  (Face ID), `POST /invoices/:id/pay-link/seen`; assistant: `invoice_pay_link` (approval) on a
+  `pay-links` desk. Migration 0031. Limits FL-370 to FL-379.
+
+- **D-182 A payment provider's event is written by the public line and applied by the owner's side
+  (lane payments, 2026-12-19).** As with estimate answers (D-166): `pnpm carrier` verifies the
+  signature (`Stripe-Signature`, HMAC-SHA256, 5-minute tolerance; fail closed, 403 with no words) and
+  only inserts into `payment_provider_events`, once per (provider, event id); the public role writes
+  nothing else of payments. The owner's side (`settlePaymentEvents`, run before Today, the invoice and
+  on the push beat) applies each event once (`payment_event_outcomes`), with the invoice locked: a paid
+  page with exactly the link's amount and currency on a still-owed invoice becomes a payment of method
+  `card_online`, recorded by `payment_provider`, through the same `putPayment` as a manual one;
+  anything else is kept `unapplied` for the owner and the invoice is untouched. The owner is told by a
+  Today card and a push in fixed words with no amount or name.
+- **D-183 Estimate answers settle on the owner's timers; winning the lead stays one owner tap (2026-12-19,
+  lane settler).** (1) FL-272: `settleAnswersTick` (src/services/office/quote_answers.ts) runs the same
+  settling as a read, never throws, on the owner server's day tick (`OwnerDay.tick`, every 15 s; no change
+  to `src/cli/owner_server.ts`) and on the phone API's 60-second tick (`ownerMinuteTick`,
+  src/services/owner/minute_tick.ts, which also carries the weekly brief of D-167). Every answer is settled
+  once whoever settles it, so the push "A customer answered an estimate." is raised once. Reading still
+  settles. (2) FL-273: an acceptance does not mark the lead won (that edge stays the owner's). The phone's
+  estimate carries `suggestion: mark_lead_won` while the estimate is accepted and the lead is neither won
+  nor lost, computed from the records (nothing stored, so it cannot go stale). The tap
+  (`POST /estimates/:id/lead-won`, `markLeadWon`) moves the lead through the lead machine as the owner and
+  audits `lead_won_after_acceptance`; a second tap changes nothing; a lost lead is refused. No Face ID:
+  no money moves and nothing reaches a customer.
+
+- **D-184 Usage against the call caps; reviews purged by age (2026-12-19, lane settler).** (1)
+  `GET /usage` (src/services/owner/usage.ts) counts this month's calls, chats, sent messages and the owner
+  assistant's turns and tokens by SQL, and each configured call cap over the caps' own 24-hour window and
+  rows. A cap at or over 80% (`USAGE_WARN_PCT`) is flagged and named in `warning`, which Today shows.
+  There is no money spend cap in the code, and neither the receptionist's tokens nor a model price are
+  recorded, so `spend` and `receptionist_tokens` are null ("Not measured yet"), never zero (FL-381). (2)
+  FL-310: `retention.review_days` (default 730, a placeholder until Q-19) ends a stored Google review once
+  its last change on Google, the review's or its reply's, is older; its kept replies go with it. Purged by
+  `pnpm retention:purge` (dry run counts; `--confirm` deletes and audits `reviews_expired` with counts and
+  the cutoff only) and after every read; a read does not keep a review already that old. Google is not
+  touched.
+- **D-185 Job checklists are the owner's own lines, with saved lists by job type (2026-12-19, lane
+  jobsched).** For the competitor matrix row "Scheduling, dispatch, job checklists, time tracking" (P1).
+  (1) A checklist line is one line of the owner's words (1 to 200 characters, no control character, no card
+  number), at most 100 per job; removed lines keep their row out of view (the office role holds no DELETE);
+  the words are blanked when the job's contact is erased. (2) A "template" is only what the owner saved from
+  a job for that job's type (`jobs.service_id`); nothing is made up, a type with nothing saved offers
+  nothing, and saved lines are added to a job only when he asks (lines it already has are skipped). (3) The
+  tables are `owner_job_...` and the public role has no grant on them. (4) Adding and ticking may wait in the
+  phone's field queue (replay key; the tick carries the time it was done); reorder, remove and templates
+  need the computer. Limits FL-390, FL-391, FL-395.
+
+- **D-186 Time tracking is the owner's own clock, UTC inside, corrections audited (2026-12-19, lane
+  jobsched).** (1) There is no crew or staff record, so none is invented: only the owner is clocked, one
+  clock at a time (a partial unique index decides a race); `worker` is kept on each entry for a later crew
+  record (FL-392). (2) Entries are UTC instants; the office and the phone show and take wall times in the
+  business's zone (a skipped wall time is refused, a repeated one is the earlier). (3) The job's total is
+  the closed entries; the phone adds the running clock on screen. (4) Every clock in, clock out, correction
+  and removal is one audit row with the times before and after; removing keeps the row. (5) Clock in and out
+  may wait in the field queue with the time the owner tapped (at most seven days back, two minutes ahead);
+  the phone always sends `at`, so a live send and its replay are the same bytes. Corrections are never
+  queued. Limits FL-392 to FL-399.
+- **D-187 Lead intake by code: notification emails, lead source, service area (lane leadintake, 2026-12-19).**
+  (1) Lead-notification emails are parsed by code (`src/domain/lead_email/`), never a model. The source is
+  decided from the From address alone: each marketplace's own domains (subdomains count) plus senders the
+  owner lists in `lead_intake.senders`; a website form has no sender until one is configured. Mail that only
+  looks like a notification is an ordinary email from its sender. Only labelled values are taken ("Phone:
+  ..."), plus a name in a few fixed subject shapes; anything else is unknown. The customer in the body
+  becomes the contact (matched by email or phone first), never the sender, and no reply is drafted to a
+  marketplace. Card numbers are removed before parsing. (2) `leads.source` (migration 0034) is set by code:
+  phone, website (chat or form), email, website_form or a marketplace; null on older rows, shown as phone
+  when the lead has a call. It is shown in the CRM, on the phone and in reports (`sources`). (3) The
+  service area is optional configuration (`service_area.zones` of postal prefixes and towns); absent means
+  unknown. A place outside every zone is outside only when the owner says the list is complete. The
+  public tool `check_service_area` (tier 0) speaks server-built words; a trip fee comes only from
+  `tripFeeFor` in `src/domain/pricing` with a configured fee in the business currency. The client's
+  `business.yaml` was not changed. Limits FL-400 to FL-402, FL-406 to FL-408.
+
+- **D-188 Spam screening after a call, owner-blocked numbers, nothing deleted (lane leadintake, 2026-12-19).**
+  (1) When a call ends, code screens it (`src/domain/spam/`): an emergency always wins (urgent, the
+  emergency script heard, or any caller words the emergency lexicon matches); otherwise a number the owner
+  blocked, a spam phrase in a short call (at most 4 caller turns) that left nothing and did not ask for a
+  person, or `repeat_calls` earlier empty calls from the number in `repeat_window_hours`. A screen that
+  cannot be read screens nothing. (2) A spam call is answered like any other; afterwards it gets no task,
+  its summary starts with code's words, `calls.spam_reason` is set, and its lead and tasks are left out of
+  the lists and reports and it is never texted back. Every reader treats an urgent call as not spam.
+  (3) `blocked_numbers` (owner-only writes; the public role reads it) keeps every block: unblocking sets
+  `unblocked_at` and lifts the `blocked_number` mark from that number's calls. The phone gets
+  `POST /calls/:id/block`, `/unblock` and `/not-spam`; an urgent call's number is never blocked from it.
+  Limits FL-403 to FL-405, FL-409.
+
+- **D-191 A pay-link message carries its invoice; its stored checkout address is the only link let through (review fixes, 2026-12-19).**
+  (1) The written-draft check counts a message named by `invoice_pay_links.message_id` as carrying its
+  invoice. (2) Each payment adapter names its checkout hosts (`PaymentPort.link_hosts`, one table in
+  `src/adapters/payments/port.ts`: Stripe `checkout.stripe.com`, the fake `pay.example.test`).
+  `createPayLink` refuses and closes a page on any other host. The check reads past the stored address only
+  where it stands whole in the words and is on its provider's host; every other link, number and word is
+  checked as before. (3) A cancelled link whose page has not lapsed is the queue of pages to close: whoever
+  holds the provider port closes them and sets `expires_at` to the moment it did (no migration). (4) A
+  dispute is part of the pay-link decision under the invoice's lock, and pricing's `judgeOnlinePayment`
+  keeps a payment on a disputed invoice unapplied (`invoice_disputed`). Limits FL-410, FL-411, FL-415, FL-418.
+
+- **D-192 Spam needs a call that left nothing, a blocked number included (review fixes, 2026-12-19).**
+  Amends D-188 (1): `blocked_number` applies only when the call left nothing; a lead, task or product request
+  from a blocked number stays listed. An earlier call is empty for `repeat_caller` only with no contact,
+  lead, visit, task or product request, the post-screen review tasks (`SCREENED_CALL_TASKS`) excepted.
+  Limits FL-413, FL-414.

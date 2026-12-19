@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { createHash } from "node:crypto";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { GandalfClient } from "../api/client";
 import { MockGandalf } from "../api/mock";

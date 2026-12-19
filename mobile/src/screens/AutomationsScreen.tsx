@@ -4,8 +4,8 @@ import type { Automation } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatWhen } from "../lib/format";
-import { useSession } from "../session/SessionContext";
 import { refusalWords } from "../lib/refusals";
+import { useSession } from "../session/SessionContext";
 import { Button, Card, ErrorView, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { space, TAP, useTheme, webThumb } from "../ui/theme";
 
@@ -35,7 +35,10 @@ export default function AutomationsScreen() {
 		setResult(null);
 		try {
 			const res = await api.tryAutomation(a.number);
-			setResult({ text: `${a.name}: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.owner_tasks} tasks for you. Nothing was sent.`, tone: "good" });
+			setResult({
+				text: `${a.name}: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.owner_tasks} tasks for you. Nothing was sent.`,
+				tone: "good",
+			});
 		} catch (e) {
 			setResult({ text: `${a.name}: ${refusalWords(e)}`, tone: "danger" });
 		} finally {
@@ -47,7 +50,10 @@ export default function AutomationsScreen() {
 		setResult(null);
 		try {
 			const res = await api.runAutomations();
-			setResult({ text: `Ran everything that's due: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.skipped} skipped, ${res.failed} failed. Nothing was sent.`, tone: res.failed > 0 ? "danger" : "good" });
+			setResult({
+				text: `Ran everything that's due: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.skipped} skipped, ${res.failed} failed. Nothing was sent.`,
+				tone: res.failed > 0 ? "danger" : "good",
+			});
 			void r.refresh();
 		} catch (e) {
 			setResult({ text: refusalWords(e), tone: "danger" });
@@ -90,7 +96,14 @@ export default function AutomationsScreen() {
 					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
 				>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
-						<Button label="Run what's due now" kind="secondary" icon="play-outline" onPress={() => void runAll()} busy={trying === "all"} testID="automations-run" />
+						<Button
+							label="Run what's due now"
+							kind="secondary"
+							icon="play-outline"
+							onPress={() => void runAll()}
+							busy={trying === "all"}
+							testID="automations-run"
+						/>
 						<Txt variant="small" muted>
 							Running and trying write to the practice outbox only. Nothing goes to a customer from here.
 						</Txt>

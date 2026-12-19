@@ -1,16 +1,19 @@
-import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
+import type { ChatsApi } from "./chats";
 import type { FieldApi, Replay } from "./field";
-import type { StyleOverrides, StylePreview, StyleView } from "./style";
+import type { JobschedApi } from "./jobsched";
+import type { LiveCallsApi } from "./livecalls";
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 
 import type { QuotesApi } from "./quotes";
 import type { RoutinesApi } from "./routines";
-import type { LiveCallsApi } from "./livecalls";
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
 
 import type { PushVoiceApi } from "./pushvoice";
 import type { ReviewsApi } from "./reviews";
+import type { LeadWonSuggestion, UsageApi } from "./usage";
 
 export type Money = { minor: number; currency: string };
 
@@ -139,13 +142,7 @@ export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired" | 
  */
 export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card" | "refused";
 
-export type AskState =
-	| "running"
-	| "waiting_approval"
-	| "waiting_owner"
-	| "done"
-	| "failed"
-	| "stopped";
+export type AskState = "running" | "waiting_approval" | "waiting_owner" | "done" | "failed" | "stopped";
 
 export type AskStep = { kind: string; text: string; at: string };
 
@@ -245,9 +242,26 @@ export type CallSummary = {
 	urgent: boolean;
 	simulated: boolean;
 	end_reason: string | null;
+	/** D-188: why code screened it as spam ("blocked_number", "repeat_caller", "spam_phrase"); null when not. Older servers omit it. */
+	spam?: string | null;
 };
 
-export type Call = CallSummary & {
+/** D-188: the spam part of a call's page. */
+export type CallSpam = {
+	reason: string | null;
+	/** Code's words for the reason; null when the call is not spam. */
+	words: string | null;
+	/** The number this call came from is blocked now. */
+	blocked: boolean;
+	/** False on an urgent call or one with no number. */
+	can_block: boolean;
+};
+
+export type SpamActionResult = { first: boolean; spam: CallSpam | null } & ({ blocked: boolean } | { cleared: true });
+
+export type Call = Omit<CallSummary, "spam"> & {
+	/** Older servers omit it. */
+	spam?: CallSpam | null;
 	note: { left: string | null; summary: string | null; ended: boolean };
 	turns: { role: "caller" | "assistant"; text: string; at: string }[];
 };
@@ -278,6 +292,10 @@ export type Lead = {
 	details: string | null;
 	verified: boolean;
 	call_id: string | null;
+	/** Where it came from (D-187), e.g. "phone" or "homestars"; null when not recorded. Older servers omit it. */
+	source?: string | null;
+	/** Fixed words for the source from the server ("HomeStars", "Unknown"). */
+	source_words?: string;
 };
 
 export type Visit = { id: string; starts_at: string; ends_at: string; status: string; what: string | null; contact: string | null };
@@ -358,6 +376,8 @@ export type Estimate = {
 	total: Money;
 	valid_until: string | null;
 	lines: Line[];
+	/** Lane settler (FL-273): "Mark lead won" once accepted while the lead is open; older computers leave it out. */
+	suggestion?: LeadWonSuggestion | null;
 };
 
 /** What the phone saw of a document; the computer refuses (`409 changed`) if it says something else now. */
@@ -382,6 +402,25 @@ export type InvoiceSummary = {
 
 export type Payment = { id: string; amount: Money; method: string; received_at: string; reversed: boolean; reverses_id: string | null };
 
+/**
+ * Online payment by link (contract section "payments", D-181). `waiting`: its message is in Approve;
+ * `approved`: approved, not delivered yet; `sent`: delivered; `paid_online`: paid on the provider's
+ * page and recorded on the invoice; `paid_unapplied`: paid there but NOT recorded (the owner looks).
+ */
+export type PayLinkState = "none" | "waiting" | "approved" | "sent" | "expired" | "paid_online" | "paid_unapplied";
+export type PayLink = {
+	state: PayLinkState;
+	/** A payment provider is set up on the computer: "Send pay link" can work. */
+	available: boolean;
+	amount: Money | null;
+	created_at: string | null;
+	expires_at: string | null;
+	settled_at: string | null;
+	/** False: a payment came in on it that the owner has not looked at. */
+	seen: boolean;
+};
+export type PayLinkChannel = "sms" | "email";
+
 export type Invoice = {
 	id: string;
 	number: number;
@@ -404,6 +443,8 @@ export type Invoice = {
 	disputed: boolean;
 	lines: Line[];
 	payments: Payment[];
+	/** Absent on a computer from before online payment (2026-12-19). */
+	pay_link?: PayLink;
 };
 
 export type PaymentMethod = "cash" | "cheque" | "e_transfer" | "bank_transfer" | "other";
@@ -500,11 +541,23 @@ export type Connection = {
 };
 export type ConnectionsList = { connections: Connection[]; how_to_connect: string; can_reach_providers: boolean };
 export type ConnectionSync = { outcome: "ok" | "failed" | "skipped"; note: string; connection: Connection };
-export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
-export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
+export type ConnectionGone = {
+	disconnected: true;
+	revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up";
+	note: string;
+};
+export type QuickBooksInvoice = {
+	id: string;
+	number: string | null;
+	customer: string | null;
+	balance: Money;
+	total: Money;
+	due_on: string | null;
+	overdue: boolean;
+};
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi, ChatsApi, UsageApi, JobschedApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
@@ -531,6 +584,10 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, Quo
 	// v2
 	calls(before?: string): Promise<{ calls: CallSummary[]; next_before: string | null }>;
 	call(id: string): Promise<Call>;
+	/** D-188: block or unblock the number a call came from; say a screened call is not spam. */
+	blockNumber(callId: string): Promise<SpamActionResult>;
+	unblockNumber(callId: string): Promise<SpamActionResult>;
+	callNotSpam(callId: string): Promise<SpamActionResult>;
 	contacts(q?: string): Promise<{ contacts: ContactSummary[] }>;
 	contact(id: string): Promise<ContactDetail>;
 	editContact(id: string, change: { name?: string; notes?: string }): Promise<ContactDetail>;
@@ -546,14 +603,38 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, Quo
 	changeMessage(messageId: string, shownSha256: string, body: string): Promise<ChangeResult>;
 	estimates(): Promise<{ estimates: EstimateSummary[] }>;
 	estimate(id: string): Promise<Estimate>;
-	sendEstimate(id: string, seen: SeenEstimate, channel: DocChannel, byOwner: boolean): Promise<{ estimate_id: string; message_id: string | null; quote_event_id?: string | null }>;
+	sendEstimate(
+		id: string,
+		seen: SeenEstimate,
+		channel: DocChannel,
+		byOwner: boolean,
+	): Promise<{ estimate_id: string; message_id: string | null; quote_event_id?: string | null }>;
 	stepEstimate(id: string, seen: SeenEstimate, to: EstimateStep): Promise<{ estimate_id: string; state: string }>;
 	invoices(): Promise<{ invoices: InvoiceSummary[] }>;
 	invoice(id: string): Promise<Invoice>;
-	issueInvoice(id: string, seen: SeenInvoice, dueOn: string, channel: DocChannel, byOwner: boolean): Promise<{ invoice_id: string; message_id?: string | null }>;
-	recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string): Promise<{ payment_id: string; state: string; due_minor: number; due: Money }>;
+	issueInvoice(
+		id: string,
+		seen: SeenInvoice,
+		dueOn: string,
+		channel: DocChannel,
+		byOwner: boolean,
+	): Promise<{ invoice_id: string; message_id?: string | null }>;
+	recordPayment(
+		id: string,
+		seen: SeenInvoice,
+		amount: Money,
+		method: PaymentMethod,
+		receivedOn: string,
+	): Promise<{ payment_id: string; state: string; due_minor: number; due: Money }>;
 	voidInvoice(id: string, seen: SeenInvoice): Promise<{ invoice_id: string }>;
 	disputeInvoice(id: string, disputed: boolean): Promise<{ invoice_id: string }>;
+	sendPayLink(
+		id: string,
+		seen: SeenInvoice,
+		balanceMinor: number,
+		channel: PayLinkChannel,
+	): Promise<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>;
+	payLinkSeen(id: string): Promise<{ seen: number }>;
 	stockItem(id: string): Promise<StockDetail>;
 	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */
 	photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto>;

@@ -1,12 +1,14 @@
 import { and, asc, eq, gte } from "drizzle-orm";
 import { followUpOutbox, followUpQueue } from "../../db/schema.js";
 import { STOP_CONFIRMATION } from "../../domain/automations/run/templates.js";
+import { DRAFT_FLAGGED } from "../../domain/delivery/draft_check.js";
 import type { ServiceDeps } from "../deps.js";
 import { bodyOf, claimFactsFor, plan } from "../follow_ups/assemble.js";
 import type { FollowUpContext } from "../follow_ups/context.js";
 import type { Recipient } from "../follow_ups/drafts.js";
 import { claimRowOf, type QueueRow } from "../follow_ups/queue.js";
 import { rebuild } from "../follow_ups/run.js";
+import { flagsWith } from "./draft_rules.js";
 import { at, countsOf, isMadeUp, optOutOf, quietFor } from "./people.js";
 import {
 	type Candidate,
@@ -130,7 +132,18 @@ export async function loadFollowUp(
 		engine.person === undefined
 			? undefined
 			: at(engine.person, channel, outbox.toAddress);
-	const willing = engine.wanted === true && person !== undefined;
+	/* D-179: nobody reads this one before it goes, so what the written-draft check finds stops it. */
+	const flags =
+		engine.wanted === true
+			? flagsWith(deps.config, ctx.settings, {
+					body: outbox.body,
+					own_numbers: [outbox.toAddress, engine.person?.phone],
+					carries_document: false,
+				})
+			: [];
+	const wanted: Loaded["facts"]["wanted"] =
+		flags.length > 0 ? { block: DRAFT_FLAGGED } : engine.wanted;
+	const willing = wanted === true && person !== undefined;
 	return {
 		contact_id: outbox.contactId,
 		channel,
@@ -146,7 +159,7 @@ export async function loadFollowUp(
 			address: outbox.toAddress,
 			allow_list: settings.allow_list,
 			simulated: await isMadeUp(deps, outbox.contactId),
-			wanted: engine.wanted,
+			wanted,
 			opted_out: willing
 				? await optOutOf(ctx, person, channel, outbox.toAddress)
 				: "uncertain",
@@ -164,5 +177,6 @@ export async function loadFollowUp(
 			daily_cap_per_recipient: settings.daily_cap_per_recipient,
 			exempt: { opt_out: false, consent: false, quiet: false, caps: false },
 		},
+		...(flags.length === 0 ? {} : { flags }),
 	};
 }

@@ -5,6 +5,10 @@ import type {
 	CarrierProtocol,
 	FormParams,
 } from "../../adapters/carrier/port.js";
+import type {
+	PaymentEvent,
+	PaymentWebhookPort,
+} from "../../adapters/payments/port.js";
 import type { BrainPort } from "./brain.js";
 import { CLOSE } from "./frames.js";
 import type { RelayTimer } from "./keypad.js";
@@ -34,6 +38,7 @@ import {
  *   POST /twilio/sms             a text or a WhatsApp message
  *   POST /twilio/message-status  what became of one we sent
  *   POST /email/status           the same for an email
+ *   POST /payments/events        a payment provider's signed event about a pay link (D-182)
  *   GET  /healthz                liveness, no data
  *
  * Every POST and the socket's upgrade carry the carrier's signature, checked over the configured
@@ -67,6 +72,15 @@ export interface DeliveryStatusPort {
 	}): Promise<void>;
 }
 
+/**
+ * A payment provider's signed events (D-182). The line only writes an event down, once by its id;
+ * the owner's side applies it to the invoice. Absent (no signing secret): the route is 404.
+ */
+export interface PaymentEventsPort {
+	readonly webhook: PaymentWebhookPort;
+	record(event: PaymentEvent): Promise<"recorded" | "duplicate">;
+}
+
 export interface CarrierAppDeps extends LeadDeps, TextPorts {
 	readonly settings: CarrierSettings;
 	readonly protocol: CarrierProtocol;
@@ -77,6 +91,7 @@ export interface CarrierAppDeps extends LeadDeps, TextPorts {
 	readonly parse_form: (body: string) => FormParams | undefined;
 	readonly delivery_status: DeliveryStatusPort;
 	readonly email_status?: EmailStatusPort | undefined;
+	readonly payment_events?: PaymentEventsPort | undefined;
 	readonly socket?: Partial<SocketOptions>;
 	/** How long a new socket has to say which call it is. */
 	readonly setup_ms?: number;
@@ -303,6 +318,26 @@ export function buildCarrierApp(deps: CarrierAppDeps): CarrierApp {
 				status: event.status,
 				error_code: undefined,
 			});
+		return reply.code(200).send();
+	});
+	// D-182: verified over the body exactly as received; a failure to write is 500 (told again).
+	app.post("/payments/events", async (req, reply) => {
+		const port = deps.payment_events;
+		if (port === undefined) return reply.code(404).send();
+		const event =
+			typeof req.body === "string"
+				? port.webhook.read({
+						raw: req.body,
+						headers: {
+							"stripe-signature": headerOf(req.headers, "stripe-signature"),
+						},
+					})
+				: undefined;
+		if (event === undefined) {
+			deps.log("request_refused", { path: "/payments/events" });
+			return reply.code(403).send();
+		}
+		if (event !== "ignored") await port.record(event);
 		return reply.code(200).send();
 	});
 	app.get("/healthz", async () => ({ status: "ok" }));

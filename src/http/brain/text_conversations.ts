@@ -9,6 +9,7 @@ import type { CallAction, OutputEvent } from "../../receptionist/types.js";
 import { appendTurn, endCall, startCall } from "../../services/calls.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { upsertTaskForCall } from "../../services/intake.js";
+import { heldWebChats } from "../../services/live_requests.js";
 import {
 	hasTextOptOut,
 	recordTextConsent,
@@ -16,6 +17,7 @@ import {
 import { raiseUrgent } from "../../services/urgent.js";
 import { BrainHttpError } from "./errors.js";
 import type { LiveCalls } from "./live_calls.js";
+import { endWithoutSession } from "./session_lost.js";
 
 /**
  * Text conversations (sms, web chat) over the live sessions of the brain: each is one session of
@@ -26,6 +28,8 @@ import type { LiveCalls } from "./live_calls.js";
  *   turn_id: that is the transport's word that the reply was delivered before it was answered.
  * - STOP, START and HELP are decided here by code, before any model (stops.ts).
  * - A session that went idle is gone, read-back included; the next message starts a new one.
+ * - D-189: a web chat the owner holds is the one thing rebuilt after a restart (`restoreHeld`),
+ *   from the call's own rows, so the receptionist stays quiet in it until he hands it back.
  */
 export interface TextMessage {
 	channel: "sms" | "web_chat";
@@ -160,6 +164,81 @@ export class TextConversations {
 		});
 		conversation.tail = run.catch(() => undefined);
 		return run;
+	}
+
+	/**
+	 * D-189 (FL-261): start-up. Every open web chat the database says the owner holds gets its
+	 * session back, held, under its own call id; the conversation id is the part of the call's
+	 * provider id before the `#` (see `identity`). A hold silent for longer than the hold limit,
+	 * or an older open call of a conversation already taken up, is closed instead (its row is
+	 * ended, so the owner's view no longer shows it as his). Returns how many were taken up. One
+	 * chat failing does not stop the others.
+	 */
+	async restoreHeld(): Promise<number> {
+		const { services, logger } = this.deps;
+		const calls = this.deps.calls();
+		const now = services.clock.now().getTime();
+		const cap = Math.max(1, Math.floor(calls.maxActiveCalls / 2));
+		let restored = 0;
+		for (const chat of await heldWebChats(services)) {
+			const cut = chat.provider_call_id.lastIndexOf("#");
+			if (cut <= 0) continue;
+			const key = `web_chat\u0000${chat.provider_call_id.slice(0, cut)}`;
+			try {
+				const last = chat.last_activity.getTime();
+				// FL-416: a hold past its limit, or over the cap at the restart, ends as a limit (the
+				// enum has no reason of its own for it; a dedicated one needs a migration).
+				const lapsed = restored >= cap || now - last >= calls.heldIdleSessionMs;
+				const taken =
+					!this.byKey.has(key) &&
+					!lapsed &&
+					(await calls.resume({
+						provider: chat.provider,
+						provider_call_id: chat.provider_call_id,
+						from_e164: null,
+						call_id: chat.call_id,
+						last_activity_ms: last,
+					}));
+				if (!taken) {
+					// Already live here (nothing to do), or not taken up: its row is closed.
+					if (!calls.isLive(chat.call_id))
+						await endWithoutSession(
+							services,
+							chat.call_id,
+							lapsed && !this.byKey.has(key)
+								? "limit_reached"
+								: "provider_failure",
+						);
+					continue;
+				}
+				// FL-417: the repeat-message guard starts empty. The transport's message_id is not
+				// stored with the call's turns, so it cannot be rebuilt from them; a message sent again
+				// across the restart is taken as new (the owner holds the chat, so no model answers it).
+				this.byKey.set(key, {
+					from_e164: null,
+					tail: Promise.resolve(),
+					seen: new Map(),
+					session: {
+						call_id: chat.call_id,
+						sent: [],
+						last_turn: null,
+						awaits_digits: false,
+					},
+				});
+				restored++;
+			} catch (error) {
+				logger?.warn(
+					{
+						call_id: chat.call_id,
+						event: "held_chat_not_restored",
+						error_class:
+							error instanceof Error ? error.constructor.name : typeof error,
+					},
+					"a held web chat could not be taken up after the restart",
+				);
+			}
+		}
+		return restored;
 	}
 
 	private conversationOf(message: TextMessage): Conversation {

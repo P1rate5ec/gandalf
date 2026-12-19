@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ManualClock } from "../../../src/adapters/clock/manual.js";
 import {
@@ -7,6 +8,8 @@ import {
 	say,
 } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
+import { calls } from "../../../src/db/schema.js";
+import { HELD_CHAT_IDLE_MS } from "../../../src/domain/shared/chat_hold.js";
 import { BrainHttpError } from "../../../src/http/brain/errors.js";
 import {
 	DEFAULT_IDLE_SESSION_MS,
@@ -87,7 +90,24 @@ async function setUp(steps: ScriptedStep[]) {
 			in_reply_to: null,
 		});
 	const updates = () => post("/chat/updates", { token });
-	return { services, write, updates, post, brain };
+	/** A second brain on the same database and the same address, as after a restart. */
+	const restart = async (steps: ScriptedStep[], how: "crash" | "shutdown") => {
+		if (how === "shutdown") await brain.close();
+		else {
+			// The process is gone: nothing is finalized, only the address is free again.
+			brain.server.closeAllConnections();
+			await new Promise((done) => brain.server.close(done));
+		}
+		const next = fx.build({
+			llm: new ScriptedLlmClient(steps),
+			reply_judge: new ScriptedReplyJudge([]),
+			site_token: SITE_TOKEN,
+			live_requests: liveRequestsOf(services),
+		});
+		await next.listen({ host: "127.0.0.1", port });
+		return next;
+	};
+	return { services, write, updates, post, brain, restart };
 }
 
 describe("taking a web chat over", () => {
@@ -215,5 +235,177 @@ describe("taking a web chat over", () => {
 		clock.advance(2000);
 		await brain.brain.sweepIdle();
 		expect(brain.brain.activeCalls()).toBe(1);
+	});
+
+	test("FL-338: a held chat that is silent for 15 minutes is not ended, the visitor is not told it ended, and the owner can still write", async () => {
+		const { services, write, updates, brain } = await setUp([words("Hello.")]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		const clock = services.clock as ManualClock;
+		await askHold(services, id, "take_over", "owner_phone");
+		expect((await updates()).body.replies).toHaveLength(1);
+		clock.advance(DEFAULT_IDLE_SESSION_MS + 60_000);
+		await brain.brain.sweepIdle();
+		expect(brain.brain.activeCalls()).toBe(1);
+		expect((await updates()).body).toMatchObject({ replies: [], ended: false });
+		// The owner's side still shows it and lets him write.
+		expect((await listLiveCalls(services)).map((c) => c.id)).toEqual([id]);
+		const view = await liveCallView(services, id);
+		expect(view).toMatchObject({ live: true, taken_over: true });
+		expect(view?.can).toMatchObject({ say: true, hand_back: true });
+		expect(
+			(await askSay(services, id, "Sorry for the wait.", "owner_phone")).ok,
+		).toBe(true);
+		expect((await updates()).body.replies).toEqual([
+			"From the team: Sorry for the wait.",
+		]);
+		const more = await write("No problem.");
+		expect(more.body).toMatchObject({ replies: [], ended: false });
+	});
+
+	test("FL-338: a held chat with nothing from either side for the hold limit is ended, and the visitor is told once", async () => {
+		const { services, write, updates, brain } = await setUp([words("Hello.")]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		const clock = services.clock as ManualClock;
+		await askHold(services, id, "take_over", "owner_phone");
+		await updates();
+		clock.advance(HELD_CHAT_IDLE_MS - 60_000);
+		await brain.brain.sweepIdle();
+		expect(brain.brain.activeCalls()).toBe(1);
+		expect((await liveCallView(services, id))?.live).toBe(true);
+		clock.advance(2 * 60_000);
+		expect((await liveCallView(services, id))?.live).toBe(false);
+		expect(await listLiveCalls(services)).toEqual([]);
+		await brain.brain.sweepIdle();
+		expect(brain.brain.activeCalls()).toBe(0);
+		expect((await updates()).body).toMatchObject({ ended: true });
+	});
+
+	test("FL-338: once handed back, the 15 minute rule applies again", async () => {
+		const { services, write, updates, brain } = await setUp([words("Hello.")]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		const clock = services.clock as ManualClock;
+		await askHold(services, id, "take_over", "owner_phone");
+		await updates();
+		clock.advance(1000);
+		await askHold(services, id, "hand_back", "owner_phone");
+		expect((await updates()).body.replies).toHaveLength(1);
+		clock.advance(DEFAULT_IDLE_SESSION_MS + 1000);
+		expect((await liveCallView(services, id))?.live).toBe(false);
+		await brain.brain.sweepIdle();
+		expect(brain.brain.activeCalls()).toBe(0);
+	});
+
+	for (const how of ["crash", "shutdown"] as const)
+		test(`FL-261: after a brain restart (${how}) the receptionist stays quiet in a held chat, the owner's word still arrives, and a hand-back gives it back`, async () => {
+			const { services, write, updates, restart } = await setUp([
+				words("Hello! What can I help with?"),
+			]);
+			await write("Do you build decks?");
+			const [live] = await listLiveCalls(services);
+			const id = String(live?.id);
+			await askHold(services, id, "take_over", "owner_phone");
+			expect((await updates()).body.replies).toHaveLength(1);
+
+			// Requests made in the same millisecond have no order of their own: time moves on.
+			const clock = services.clock as ManualClock;
+			clock.advance(1000);
+			const next = await restart([words("We can come out and measure.")], how);
+			expect(next.brain.activeCalls()).toBe(1);
+			// The same chat, still his: nothing ended, nothing new begun.
+			expect((await liveCallView(services, id))?.ended_at).toBeNull();
+			expect((await listLiveCalls(services)).map((c) => c.id)).toEqual([id]);
+			// His word reaches the visitor's open tab before the visitor writes again.
+			expect(
+				(await askSay(services, id, "Yes, we build decks.", "owner_phone")).ok,
+			).toBe(true);
+			expect((await updates()).body).toMatchObject({
+				replies: ["From the team: Yes, we build decks."],
+				ended: false,
+			});
+			const held = await write("Great, about 12 by 16 feet.");
+			expect(held.body).toMatchObject({ replies: [], ended: false });
+			const view = await liveCallView(services, id);
+			expect(view).toMatchObject({ live: true, taken_over: true });
+			expect(view?.turns.map((t) => t.text)).toContain(
+				"Great, about 12 by 16 feet.",
+			);
+			expect((await listLiveCalls(services)).map((c) => c.id)).toEqual([id]);
+
+			clock.advance(1000);
+			expect((await askHold(services, id, "hand_back", "owner_phone")).ok).toBe(
+				true,
+			);
+			expect((await updates()).body.replies).toEqual([
+				"The automated assistant will answer you again from here.",
+			]);
+			const back = await write("Can someone measure next week?");
+			expect(back.body.replies).toEqual(["We can come out and measure."]);
+			expect((await liveCallView(services, id))?.taken_over).toBe(false);
+		});
+
+	test("FL-261: a chat nobody holds is not rebuilt: after a restart the receptionist answers a new conversation", async () => {
+		const { services, write, restart } = await setUp([words("Hello.")]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const next = await restart([words("Hello again.")], "shutdown");
+		expect(next.brain.activeCalls()).toBe(0);
+		expect(
+			(await liveCallView(services, String(live?.id)))?.ended_at,
+		).not.toBeNull();
+		const again = await write("Still there?");
+		expect((again.body.replies as string[]).join(" ")).toContain(
+			"Hello again.",
+		);
+	});
+
+	test("FL-261: a chat handed back before the restart is not held after it", async () => {
+		const { services, write, updates, restart } = await setUp([
+			words("Hello."),
+		]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		await askHold(services, id, "take_over", "owner_phone");
+		await updates();
+		(services.clock as ManualClock).advance(1000);
+		await askHold(services, id, "hand_back", "owner_phone");
+		await updates();
+		const next = await restart([words("Hello again.")], "crash");
+		expect(next.brain.activeCalls()).toBe(0);
+		const again = await write("Still there?");
+		expect((again.body.replies as string[]).join(" ")).toContain(
+			"Hello again.",
+		);
+	});
+
+	test("FL-261: a hold older than the hold limit at the restart is not rebuilt, and its chat is closed", async () => {
+		const { services, write, updates, restart } = await setUp([
+			words("Hello."),
+		]);
+		await write("Hi");
+		const [live] = await listLiveCalls(services);
+		const id = String(live?.id);
+		await askHold(services, id, "take_over", "owner_phone");
+		await updates();
+		(services.clock as ManualClock).advance(HELD_CHAT_IDLE_MS + 60_000);
+		const next = await restart([words("Hello again.")], "crash");
+		expect(next.brain.activeCalls()).toBe(0);
+		expect((await liveCallView(services, id))?.ended_at).not.toBeNull();
+		// FL-416: a hold that lapsed is closed as a limit, not as a provider failure.
+		const [row] = await services.db
+			.select({ end_reason: calls.endReason })
+			.from(calls)
+			.where(eq(calls.id, id));
+		expect(row?.end_reason).toBe("limit_reached");
+		const again = await write("Still there?");
+		expect((again.body.replies as string[]).join(" ")).toContain(
+			"Hello again.",
+		);
 	});
 });

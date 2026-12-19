@@ -12,26 +12,53 @@ import { PAIRING } from "./helpers";
 
 describe("shareEqual", () => {
 	it("never matches a number id to a string id, or an id to a contact_id of the same value", () => {
-		const prev = [{ id: 1, n: "a" }, { contact_id: "2", n: "b" }];
-		const next = [{ id: "1", n: "a" }, { id: "2", n: "b" }];
+		const prev = [
+			{ id: 1, n: "a" },
+			{ contact_id: "2", n: "b" },
+		];
+		const next = [
+			{ id: "1", n: "a" },
+			{ id: "2", n: "b" },
+		];
 		const out = shareEqual(prev, next);
 		expect(out).toEqual(next);
 		expect(out[0]).not.toBe(prev[0]);
 		expect(out[1]).not.toBe(prev[1]);
 		// The same id of the same kind still keeps its object.
-		const again = shareEqual(out, [{ id: "1", n: "a" }, { id: "2", n: "b" }]);
+		const again = shareEqual(out, [
+			{ id: "1", n: "a" },
+			{ id: "2", n: "b" },
+		]);
 		expect(again).toBe(out);
 	});
 
 	it("gives back the old value itself when nothing changed", () => {
-		const prev = { jobs: [{ id: "a", v: { minor: 1, currency: "CAD" } }, { id: "b", v: null }], n: 2 };
+		const prev = {
+			jobs: [
+				{ id: "a", v: { minor: 1, currency: "CAD" } },
+				{ id: "b", v: null },
+			],
+			n: 2,
+		};
 		const next = JSON.parse(JSON.stringify(prev));
 		expect(shareEqual(prev, next)).toBe(prev);
 	});
 
 	it("keeps unchanged rows and replaces only the changed one", () => {
-		const prev = { jobs: [{ id: "a", t: "x" }, { id: "b", t: "y" }, { id: "c", t: "z" }] };
-		const next = { jobs: [{ id: "a", t: "x" }, { id: "b", t: "Y" }, { id: "c", t: "z" }] };
+		const prev = {
+			jobs: [
+				{ id: "a", t: "x" },
+				{ id: "b", t: "y" },
+				{ id: "c", t: "z" },
+			],
+		};
+		const next = {
+			jobs: [
+				{ id: "a", t: "x" },
+				{ id: "b", t: "Y" },
+				{ id: "c", t: "z" },
+			],
+		};
 		const out = shareEqual(prev, next);
 		expect(out).not.toBe(prev);
 		expect(out).toEqual(next);

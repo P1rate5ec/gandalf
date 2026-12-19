@@ -49,7 +49,13 @@ export function bulkJobs(n: number): JobSummary[] {
 }
 
 export function bulkContacts(n: number): ContactSummary[] {
-	return Array.from({ length: n }, (_, i) => ({ id: `bulk_c_${i}`, name: name(i), phone: phone(i), email: i % 2 ? `person${i}@example.com` : null, created_at: at(i * 3) }));
+	return Array.from({ length: n }, (_, i) => ({
+		id: `bulk_c_${i}`,
+		name: name(i),
+		phone: phone(i),
+		email: i % 2 ? `person${i}@example.com` : null,
+		created_at: at(i * 3),
+	}));
 }
 
 export function bulkCalls(n: number): CallSummary[] {

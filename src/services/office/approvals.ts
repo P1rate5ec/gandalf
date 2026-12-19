@@ -70,6 +70,7 @@ async function messages(deps: ServiceDeps, port: MessagePort): Promise<Read> {
 				body: row.body,
 				content_sha256: row.content_sha256,
 				document,
+				flags: row.flags ?? [],
 				about_visit: isAboutVisit(row.template),
 			};
 		}),

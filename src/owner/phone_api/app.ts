@@ -5,6 +5,7 @@ import Fastify, {
 	type FastifyRequest,
 } from "fastify";
 import type { EstimateDrafter } from "../../adapters/estimate_drafter/port.js";
+import type { PaymentPort } from "../../adapters/payments/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
@@ -31,14 +32,17 @@ import {
 	type PhoneApiLimits,
 	RateLimiter,
 } from "./guard.js";
+import { registerAsk } from "./routes_ask.js";
 import { registerConnections } from "./routes_connections.js";
 import { registerField } from "./routes_field.js";
+import { registerJobsched } from "./routes_jobsched.js";
 import { registerLiveCalls } from "./routes_livecalls.js";
 import { registerOnboard } from "./routes_onboard.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerQuotes } from "./routes_quotes.js";
 import { registerReviews } from "./routes_reviews.js";
 import { registerStyle } from "./routes_style.js";
+import { registerUsage } from "./routes_usage.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -107,6 +111,8 @@ export interface PhoneApiDeps {
 	readonly practice?: PracticeRunner | undefined;
 	/** "Draft it for me" (OWNER_ESTIMATE_DRAFTER, lane quotes, D-166); absent: drafting is off. */
 	readonly drafter?: EstimateDrafter | undefined;
+	/** Online payment by link (PAYMENTS_PROVIDER, lane payments, D-181); absent: "Send pay link" is off. */
+	readonly payments?: PaymentPort | undefined;
 }
 
 /**
@@ -365,6 +371,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			// First: its replay hooks cover the safe actions registered below (lane field, D-168).
 			registerField(scoped, ctx);
 			registerV1(scoped, ctx);
+			registerAsk(scoped, ctx);
 			registerV2(scoped, ctx);
 			registerStyle(scoped, ctx);
 			registerConnections(scoped, ctx);
@@ -373,6 +380,8 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerLiveCalls(scoped, ctx);
 			registerQuotes(scoped, ctx);
 			registerReviews(scoped, ctx);
+			registerUsage(scoped, ctx);
+			registerJobsched(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

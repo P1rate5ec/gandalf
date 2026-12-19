@@ -5,12 +5,12 @@ import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { displayName, formatMoney, formatPhone, formatWhen, plainWord, redactCards, telUrl } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
+import { OfflineNote } from "../offline/ui";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Field, Loaded, Notice, Pill, Row, RowCard, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { ComposeSheet } from "./parts/ComposeSheet";
-import { OfflineNote } from "../offline/ui";
 
 export default function ContactScreen() {
 	const { id } = useLocalSearchParams<{ id: string }>();
@@ -66,12 +66,24 @@ export default function ContactScreen() {
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="contact-notice" /> : null}
 			<Loaded r={r}>
 				{(c) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						<View style={{ paddingHorizontal: space.l, flexDirection: "row", gap: space.s }}>
 							{tel ? <Button label="Call" icon="call" onPress={() => void Linking.openURL(tel)} style={{ flex: 1 }} /> : null}
-							<Button label="Message" kind={tel ? "secondary" : "primary"} icon="chatbubble-outline" onPress={() => setComposing(true)} style={{ flex: 1 }} testID="contact-message" />
+							<Button
+								label="Message"
+								kind={tel ? "secondary" : "primary"}
+								icon="chatbubble-outline"
+								onPress={() => setComposing(true)}
+								style={{ flex: 1 }}
+								testID="contact-message"
+							/>
 						</View>
-						<SectionTitle right={<Button label="Edit" kind="ghost" icon="pencil" onPress={openEdit} style={{ minHeight: 36 }} testID="contact-edit" />}>Details</SectionTitle>
+						<SectionTitle right={<Button label="Edit" kind="ghost" icon="pencil" onPress={openEdit} style={{ minHeight: 36 }} testID="contact-edit" />}>
+							Details
+						</SectionTitle>
 						<RowCard>
 							<Row icon="person-outline" title={c.name ?? "No name yet"} detail="Name" />
 							<Row divider icon="call-outline" title={c.phone ? formatPhone(c.phone) : "No number yet"} detail="Phone" />
@@ -88,7 +100,13 @@ export default function ContactScreen() {
 						</View>
 						<SectionTitle>Conversation</SectionTitle>
 						<RowCard>
-							<Row icon="chatbubbles-outline" title="Open the conversation" detail="Calls, texts and emails with them" onPress={() => router.push(`/thread/${encodeURIComponent(c.id)}` as never)} testID="contact-thread" />
+							<Row
+								icon="chatbubbles-outline"
+								title="Open the conversation"
+								detail="Calls, texts and emails with them"
+								onPress={() => router.push(`/thread/${encodeURIComponent(c.id)}` as never)}
+								testID="contact-thread"
+							/>
 						</RowCard>
 						<SectionTitle>{`Jobs (${c.jobs.length})`}</SectionTitle>
 						<RowCard>

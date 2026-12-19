@@ -13,7 +13,8 @@ import { NATIVE_DRIVER, PressableScale, useReduceMotion } from "./motion";
 import { radius, space, useTheme } from "./theme";
 
 /*
- * The side drawer (D-170) that replaced the five-tab bar: New chat, this session's chats, then every
+ * The side drawer (D-170) that replaced the five-tab bar: New chat, the recent chats (read from the
+ * computer each time it opens, D-177; this session's when it can't be reached), then every
  * place, driven by `moreMenu.ts` through `drawerMenu.ts`. Opened by the menu button on Home or a swipe
  * from the left edge; closed by a tap outside, a swipe left, or the Close button.
  */
@@ -61,7 +62,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 	const insets = useSafeAreaInsets();
 	const { width } = useWindowDimensions();
 	const panelWidth = Math.min(330, Math.round(width * 0.84));
-	const { versions, me } = useSession();
+	const { versions, me, api } = useSession();
 	const { approvalsCount } = useLive();
 	const chats = useChats();
 	const x = useRef(new Animated.Value(-panelWidth)).current;
@@ -74,6 +75,11 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 	// Modal, or it would sit over the app and swallow every touch (review 2026-12-14, deferred item 1).
 	const visibleRef = useRef(visible);
 	visibleRef.current = visible;
+	// Each time the drawer opens, the computer's list of chats is read again (FL-301).
+	const refreshChats = chats.refresh;
+	useEffect(() => {
+		if (visible) void refreshChats(api);
+	}, [visible, refreshChats, api]);
 	useEffect(() => {
 		if (visible) {
 			setShown(true);
@@ -116,7 +122,10 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 				<Animated.View
 					{...pan.panHandlers}
 					accessibilityViewIsModal
-					style={[styles.panel, { width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: panelX }] }]}
+					style={[
+						styles.panel,
+						{ width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: panelX }] },
+					]}
 					testID="drawer"
 				>
 					<View style={styles.top}>
@@ -130,7 +139,15 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 								</Txt>
 							) : null}
 						</View>
-						<PressableScale scaleTo={0.9} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" hitSlop={8} style={styles.close} testID="drawer-close">
+						<PressableScale
+							scaleTo={0.9}
+							onPress={onClose}
+							accessibilityRole="button"
+							accessibilityLabel="Close menu"
+							hitSlop={8}
+							style={styles.close}
+							testID="drawer-close"
+						>
 							<Icon name="close" size={22} color={t.muted} />
 						</PressableScale>
 					</View>
@@ -155,7 +172,7 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 						</Txt>
 						{chats.chats.length === 0 ? (
 							<Txt variant="small" muted style={styles.none} testID="drawer-no-chats">
-								Your chats from this session show here.
+								{chats.fromComputer ? "Your chats show here." : "Your chats from this session show here."}
 							</Txt>
 						) : (
 							chats.chats.map((c) => (
@@ -179,6 +196,19 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 								</PressableScale>
 							))
 						)}
+
+						{chats.hasOlder ? (
+							<PressableScale
+								scaleTo={0.98}
+								onPress={() => void chats.older(api)}
+								accessibilityRole="button"
+								accessibilityLabel="Show older chats"
+								testID="drawer-older-chats"
+								style={({ pressed }) => [styles.item, { backgroundColor: pressed ? t.card : "transparent" }]}
+							>
+								<Txt muted>Show older chats</Txt>
+							</PressableScale>
+						) : null}
 
 						{!speaksCore(versions) ? (
 							<Card tone="danger" style={{ marginHorizontal: space.m, marginTop: space.m }}>
@@ -240,10 +270,26 @@ const styles = StyleSheet.create({
 	scrim: { flex: 1 },
 	top: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.l, paddingBottom: space.m, gap: space.s },
 	close: { width: 40, height: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
-	newChat: { flexDirection: "row", alignItems: "center", gap: space.m, marginHorizontal: space.m, paddingHorizontal: space.l, minHeight: 50, borderRadius: radius.m },
+	newChat: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.m,
+		marginHorizontal: space.m,
+		paddingHorizontal: space.l,
+		minHeight: 50,
+		borderRadius: radius.m,
+	},
 	label: { paddingHorizontal: space.xl, paddingTop: space.l, paddingBottom: space.xs, letterSpacing: 0.6 },
 	none: { paddingHorizontal: space.xl, paddingVertical: space.s },
-	item: { flexDirection: "row", alignItems: "center", gap: space.m, marginHorizontal: space.m, paddingHorizontal: space.m, minHeight: 46, borderRadius: radius.s },
+	item: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.m,
+		marginHorizontal: space.m,
+		paddingHorizontal: space.m,
+		minHeight: 46,
+		borderRadius: radius.s,
+	},
 	rule: { height: StyleSheet.hairlineWidth, marginHorizontal: space.xl, marginBottom: space.s },
 	badge: { minWidth: 24, height: 22, borderRadius: 11, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
 });

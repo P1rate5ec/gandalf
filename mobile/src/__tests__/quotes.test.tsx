@@ -66,7 +66,9 @@ describe("quote helpers: what is typed becomes what is sent, nothing is added up
 		expect(builderLinesOf([line({ quantity: "lots" })], "CAD")).toEqual({ ok: false, message: expect.stringMatching(/Line 1: type the quantity/) });
 		expect(builderLinesOf([line({ markupText: "ten" })], "CAD")).toEqual({ ok: false, message: expect.stringMatching(/markup as a percent/) });
 		expect(builderLinesOf([], "CAD").ok).toBe(false);
-		expect(needsPrice([{ item_code: null, description: "Haul away", quantity: "1", unit: "", unit_price_minor: null, markup_bps: 0, tax_class: "standard" }])).toMatch(/Haul away/);
+		expect(
+			needsPrice([{ item_code: null, description: "Haul away", quantity: "1", unit: "", unit_price_minor: null, markup_bps: 0, tax_class: "standard" }]),
+		).toMatch(/Haul away/);
 	});
 });
 
@@ -84,7 +86,9 @@ describe("the estimate builder", () => {
 		await fireEvent.changeText(screen.getByTestId("quote-line-markup-1"), "10");
 		// 10 x 12.50 x 1.10 = 137.50, plus 13% tax = 155.38: the mock computer's numbers, shown as given.
 		await waitFor(() => expect(screen.getByTestId("quote-total")).toHaveTextContent(/155\.38/), { timeout: 4000 });
-		expect(price).toHaveBeenLastCalledWith([{ item_code: "DECK-CEDAR", description: "", quantity: "10", unit: "sqft", unit_price_minor: null, markup_bps: 1000, tax_class: "standard" }]);
+		expect(price).toHaveBeenLastCalledWith([
+			{ item_code: "DECK-CEDAR", description: "", quantity: "10", unit: "sqft", unit_price_minor: null, markup_bps: 1000, tax_class: "standard" },
+		]);
 		await fireEvent.press(screen.getByTestId("quote-save"));
 		await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
 		expect(create.mock.calls[0]![0]).toMatchObject({ contact_id: "c_cho", lead_id: "lead_c_cho", job_id: null, title: "Back deck" });
@@ -124,7 +128,16 @@ describe("the estimate builder", () => {
 
 	it("a refusal from the drafting help is shown in its own words", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
-		jest.spyOn(api, "draftQuote").mockRejectedValue(new (jest.requireActual("../api/client").ApiError)("server", "drafter_off", "Drafting help is off on the computer. Build the estimate from the price book.", 503));
+		jest
+			.spyOn(api, "draftQuote")
+			.mockRejectedValue(
+				new (jest.requireActual("../api/client").ApiError)(
+					"server",
+					"drafter_off",
+					"Drafting help is off on the computer. Build the estimate from the price book.",
+					503,
+				),
+			);
 		setParams({ contact: "c_cho", name: "Hannah Cho" });
 		await renderScreen(<QuoteBuilderScreen priceDelayMs={0} />, api);
 		await fireEvent.press(await screen.findByTestId("quote-draft-open"));
@@ -179,7 +192,16 @@ describe("the estimate builder", () => {
 describe("preview, answers and links", () => {
 	it("the preview hides a marked-up line's unit price and says how the link goes out", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
-		const made = await api.createQuote({ contact_id: "c_cho", lead_id: null, job_id: null, title: "Deck", notes: "", terms: "Paid on completion.", valid_until: "", lines: [{ item_code: "DECK-CEDAR", description: "", quantity: "10", unit: "", unit_price_minor: null, markup_bps: 1000, tax_class: "standard" }] });
+		const made = await api.createQuote({
+			contact_id: "c_cho",
+			lead_id: null,
+			job_id: null,
+			title: "Deck",
+			notes: "",
+			terms: "Paid on completion.",
+			valid_until: "",
+			lines: [{ item_code: "DECK-CEDAR", description: "", quantity: "10", unit: "", unit_price_minor: null, markup_bps: 1000, tax_class: "standard" }],
+		});
 		setParams({ id: made.estimate_id });
 		await renderScreen(<QuotePreviewScreen />, api);
 		expect(await screen.findByText("10 sqft")).toBeTruthy();

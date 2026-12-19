@@ -240,7 +240,9 @@ describe("hold-to-talk on Ask", () => {
 		await hold("ask-voice", 2_000);
 		await screen.findByTestId("voice-heard");
 		await fireEvent.press(screen.getByTestId("ask-send"));
-		await waitFor(() => expect(Audio.createAudioPlayer).toHaveBeenCalledWith({ uri: "https://office.example/m/v1/voice/reply/t", headers: { Authorization: "Bearer t" } }));
+		await waitFor(() =>
+			expect(Audio.createAudioPlayer).toHaveBeenCalledWith({ uri: "https://office.example/m/v1/voice/reply/t", headers: { Authorization: "Bearer t" } }),
+		);
 		await savePrefs({ speakAnswers: false });
 	});
 });

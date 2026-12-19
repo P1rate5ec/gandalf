@@ -142,7 +142,7 @@ export function percentToBps(text: string): number | null {
 	if (t === "") return 0;
 	const m = /^(\d{1,4})(?:\.(\d{1,2}))?$/.exec(t);
 	if (!m) return null;
-	const bps = Number(m[1]) * 100 + Number(((m[2] ?? "") + "00").slice(0, 2));
+	const bps = Number(m[1]) * 100 + Number(`${m[2] ?? ""}00`.slice(0, 2));
 	return Number.isSafeInteger(bps) ? bps : null;
 }
 

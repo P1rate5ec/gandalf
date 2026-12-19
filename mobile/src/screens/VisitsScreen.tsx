@@ -1,4 +1,4 @@
-import { SectionList, RefreshControl } from "react-native";
+import { RefreshControl, SectionList } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatTime, formatWhen, plainWord } from "../lib/format";
@@ -18,10 +18,7 @@ export default function VisitsScreen() {
 					const now = new Date().toISOString();
 					const coming = d.appointments.filter((a) => a.ends_at >= now);
 					const past = d.appointments.filter((a) => a.ends_at < now);
-					const sections = [
-						...(coming.length ? [{ title: "Coming up", data: coming }] : []),
-						...(past.length ? [{ title: "Earlier", data: past }] : []),
-					];
+					const sections = [...(coming.length ? [{ title: "Coming up", data: coming }] : []), ...(past.length ? [{ title: "Earlier", data: past }] : [])];
 					return (
 						<SectionList
 							sections={sections}

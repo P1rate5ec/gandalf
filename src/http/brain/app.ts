@@ -431,8 +431,10 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	});
 
 	const { lexicon } = deps;
-	registerTextRoutes(app, { services, calls, lexicon, logger }, (request) =>
-		fromSite.has(request),
+	const conversations = registerTextRoutes(
+		app,
+		{ services, calls, lexicon, logger },
+		(request) => fromSite.has(request),
 	);
 
 	app.get("/healthz", { config: { public: true } }, async (_request, reply) =>
@@ -464,7 +466,29 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		stopSweeping = scheduler.every(interval, () => live.sweepIdle(false));
 	}
 	// Task 13: a previous process's sessions are gone; their pending actions are closed now.
-	app.addHook("onReady", () => closeOrphans(services, [], logger));
+	app.addHook("onReady", async () => {
+		await closeOrphans(services, [], logger);
+		// D-189 (FL-261): the web chats the owner holds get their sessions back, still held.
+		// Never fails the start: a chat not taken up is answered by the receptionist as before.
+		if (live === undefined) return;
+		try {
+			const restored = await conversations.restoreHeld();
+			if (restored > 0)
+				logger?.info(
+					{ event: "held_chats_restored", count: restored },
+					"held web chats taken up after the restart",
+				);
+		} catch (error) {
+			logger?.warn(
+				{
+					event: "held_chats_unreadable",
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+				},
+				"held web chats could not be read at start-up",
+			);
+		}
+	});
 	app.addHook("onClose", async () => {
 		stopSweeping();
 		await control.endAll();

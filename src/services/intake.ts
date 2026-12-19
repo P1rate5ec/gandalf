@@ -8,6 +8,10 @@ import {
 } from "../domain/lead/index.js";
 import type { LeadKind, LeadStatus } from "../domain/shared/enums.js";
 import { ok, type Result } from "../domain/shared/result.js";
+import {
+	WEB_CHAT_PROVIDER,
+	WEB_FORM_PROVIDERS,
+} from "../domain/shared/web_forms.js";
 import { recordAudit } from "./audit.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { advanceLeadInTx } from "./lead_status.js";
@@ -130,9 +134,21 @@ export async function upsertLeadForCall(
 		if (existing === undefined) {
 			lead_id = txDeps.ids.uuid();
 			status = "new";
+			// D-187: where it came from, by the call's own provider (code, not the model).
+			const [via] = await tx
+				.select({ provider: calls.provider })
+				.from(calls)
+				.where(eq(calls.id, call_id));
 			await tx.insert(leads).values({
 				id: lead_id,
 				callId: call_id,
+				source:
+					via?.provider === WEB_CHAT_PROVIDER ||
+					(WEB_FORM_PROVIDERS as readonly string[]).includes(
+						via?.provider ?? "",
+					)
+						? "website"
+						: "phone",
 				contactId: call.contact_id,
 				kind: input.kind,
 				status,

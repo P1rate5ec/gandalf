@@ -5,6 +5,7 @@ import type {
 	Shell,
 	Workspace,
 } from "../../adapters/computer/port.js";
+import type { PaymentPort } from "../../adapters/payments/port.js";
 import type { PhotoStore } from "../../adapters/photo_store/port.js";
 import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { SkillStore } from "../../adapters/skills/port.js";
@@ -58,6 +59,8 @@ export interface OwnerToolContext {
 	readonly business_file?: string;
 	/** Runs the practice calls in a process of their own. */
 	readonly practice?: PracticeRunner;
+	/** Makes hosted checkout pages for pay links (PAYMENTS_PROVIDER, D-181); absent: off. */
+	readonly payments?: PaymentPort;
 }
 
 /** Text someone other than the owner wrote; the registry fences it before a model sees it. */

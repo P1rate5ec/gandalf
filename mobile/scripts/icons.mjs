@@ -19,7 +19,8 @@ const AMBER = "#F2B544";
 
 /** The mark alone, on a 1024 grid, centred; `ink` for the hat, `spark` for the star and band. */
 function mark(ink, spark, band = spark, cut = false) {
-	const hat = "M300 700 C 395 590 452 452 520 300 C 548 236 586 186 640 168 C 690 152 742 170 770 206 C 726 200 690 214 668 246 C 640 290 640 360 660 440 C 684 540 712 630 724 700 Z";
+	const hat =
+		"M300 700 C 395 590 452 452 520 300 C 548 236 586 186 640 168 C 690 152 742 170 770 206 C 726 200 690 214 668 246 C 640 290 640 360 660 440 C 684 540 712 630 724 700 Z";
 	const big = "M528 410 C 535 452 548 465 590 472 C 548 479 535 492 528 534 C 521 492 508 479 466 472 C 508 465 521 452 528 410 Z";
 	const small = "M626 528 C 629 546 635 552 653 555 C 635 558 629 564 626 582 C 623 564 617 558 599 555 C 617 552 623 546 626 528 Z";
 	// Moved down 40 so the mark (hat tip to brim) sits in the optical centre.

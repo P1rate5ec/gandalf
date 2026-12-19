@@ -38,7 +38,7 @@ export function registerTextRoutes(
 	deps: TextConversationsDeps,
 	/** A request let in by the website's own token (app.ts): web chat only. */
 	isFromSite: (request: FastifyRequest) => boolean = () => false,
-): void {
+): TextConversations {
 	const conversations = new TextConversations(deps);
 	app.post(TEXT_MESSAGES_PATH, async (request) => {
 		const body = parseBody(textMessageBody, request.body);
@@ -67,4 +67,5 @@ export function registerTextRoutes(
 		deps.calls(); // 503 before anything is read when no model is configured (as for messages)
 		return conversations.updates(body.channel, body.conversation_id);
 	});
+	return conversations;
 }

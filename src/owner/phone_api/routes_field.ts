@@ -32,6 +32,12 @@ export const REPLAYABLE_ROUTES: readonly string[] = [
 	"POST /stock/intake",
 	"POST /inbox/:contact_id/draft",
 	"POST /alerts/:id/ack",
+	// Lane jobsched (D-185, D-186): a checklist line added or ticked, clock in, clock out.
+	// (Their routes are in routes_jobsched.ts; named here because that module loads after this one.)
+	"POST /jobs/:id/checklist",
+	"POST /jobs/:id/checklist/:item_id/tick",
+	"POST /jobs/:id/time/clock-in",
+	"POST /jobs/:id/time/clock-out",
 ];
 
 const noteBody = z.strictObject({

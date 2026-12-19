@@ -4,7 +4,9 @@ import {
 	carrierDeliveries,
 	outboundMessages,
 	ownerAlerts,
+	tasks,
 } from "../../db/schema.js";
+import { lastLook, stoppedWords } from "../../domain/delivery/card_check.js";
 import { judge, type Verdict } from "../../domain/delivery/judge.js";
 import type { Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
@@ -54,7 +56,18 @@ export async function look(
 	const loaded = await load(await loadContext(deps, now), candidate);
 	return loaded === undefined
 		? { kind: "hold", reason: "source_gone" }
-		: judge(loaded.facts);
+		: verdictOf(candidate, loaded);
+}
+
+/**
+ * Every fact, and then (FL-339) one more look at exactly what would leave. The owner's own alerts
+ * are the program's words to his configured number and are not held back by it.
+ */
+function verdictOf(candidate: Candidate, loaded: Loaded): Verdict {
+	const verdict = judge(loaded.facts);
+	return candidate.recipient_kind === "customer"
+		? lastLook(verdict, loaded)
+		: verdict;
 }
 
 async function rowOf(deps: ServiceDeps, candidate: Candidate) {
@@ -93,7 +106,7 @@ export function begin(
 				kind: "refused",
 				verdict: { kind: "hold", reason: "source_gone" },
 			};
-		const verdict = judge(loaded.facts);
+		const verdict = verdictOf(candidate, loaded);
 		if (verdict.kind === "hold") return { kind: "refused", verdict };
 		const id = existing?.id ?? deps.ids.uuid();
 		const lease_owner = deps.ids.uuid();
@@ -135,6 +148,7 @@ export function begin(
 		);
 		if (!going) {
 			await settleSource(tx, candidate, "blocked", verdict.reason, now);
+			await tellOwner(tx, deps, loaded, verdict.reason, now);
 			return { kind: "refused", verdict };
 		}
 		return { kind: "begun", begun: { id, lease_owner, loaded } };
@@ -155,6 +169,37 @@ function audit(
 		entity_type: "carrier_delivery",
 		entity_id: id,
 		data: { source: candidate.source, source_id: candidate.source_id, ...data },
+		at: now,
+	});
+}
+
+/** A message the last look stopped: one task for the owner, with nothing of the message in it. */
+async function tellOwner(
+	tx: Tx,
+	deps: ServiceDeps,
+	loaded: Loaded,
+	reason: string,
+	now: Date,
+): Promise<void> {
+	const words = stoppedWords(reason, loaded.channel, loaded.flags);
+	if (words === undefined) return;
+	const id = deps.ids.uuid();
+	await tx.insert(tasks).values({
+		id,
+		kind: "follow_up",
+		title: words.title,
+		body: words.body.slice(0, 2000),
+		priority: 2,
+		contactId: loaded.contact_id,
+		createdAt: now,
+		updatedAt: now,
+	});
+	await recordAudit(tx, {
+		actor_type: "system",
+		action: "task_created",
+		entity_type: "task",
+		entity_id: id,
+		data: { kind: "follow_up", reason },
 		at: now,
 	});
 }

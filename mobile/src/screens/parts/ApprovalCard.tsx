@@ -99,7 +99,14 @@ export function CompactApproval({ a, busy, onAnswer }: { a: Approval; busy: bool
 		return (
 			<View style={{ gap: space.m }}>
 				<ApprovalBody a={a} busy={busy} onAnswer={onAnswer} />
-				<Button label="Hide" kind="ghost" onPress={() => setOpen(false)} accessibilityLabel={`Hide: ${a.title}`} testID={`hide-${a.id}`} style={{ minHeight: 40 }} />
+				<Button
+					label="Hide"
+					kind="ghost"
+					onPress={() => setOpen(false)}
+					accessibilityLabel={`Hide: ${a.title}`}
+					testID={`hide-${a.id}`}
+					style={{ minHeight: 40 }}
+				/>
 			</View>
 		);
 	}
@@ -154,7 +161,15 @@ export type DecisionNotice = { text: string; tone: "good" | "danger" | "plain" }
  * owner what happened in plain words. `onGone` takes an answered (or vanished) one off the list;
  * `onStale` reads the list again when the words may have changed.
  */
-export function useApprovalDecider({ confirm, onGone, onStale }: { confirm: (prompt: string) => Promise<BiometricResult>; onGone: (id: string) => void; onStale: () => void }) {
+export function useApprovalDecider({
+	confirm,
+	onGone,
+	onStale,
+}: {
+	confirm: (prompt: string) => Promise<BiometricResult>;
+	onGone: (id: string) => void;
+	onStale: () => void;
+}) {
 	const { api, me, mock } = useSession();
 	const live = useLive();
 	const [busy, setBusy] = useState<string | null>(null);
@@ -182,7 +197,10 @@ export function useApprovalDecider({ confirm, onGone, onStale }: { confirm: (pro
 			haptic(res.outcome === "approved" ? "success" : "warning");
 			const sim = res.outcome === "approved" && me?.simulation ? " Simulation: nothing real was sent." : "";
 			const nothingDone = res.outcome === "changed" || res.outcome === "refused";
-			setNotice({ text: `${OUTCOME_WORDS[res.outcome] ?? OUTCOME_WORDS.refused}${sim}`, tone: res.outcome === "approved" ? "good" : nothingDone ? "danger" : "plain" });
+			setNotice({
+				text: `${OUTCOME_WORDS[res.outcome] ?? OUTCOME_WORDS.refused}${sim}`,
+				tone: res.outcome === "approved" ? "good" : nothingDone ? "danger" : "plain",
+			});
 			onGone(a.id);
 			// It changed or was refused: read the list again (the words, and so the hash, may be new).
 			if (nothingDone) onStale();

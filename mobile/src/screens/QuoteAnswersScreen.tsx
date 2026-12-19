@@ -43,12 +43,31 @@ export default function QuoteAnswersScreen() {
 						keyExtractor={(a) => a.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
 						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
-						ListEmptyComponent={<EmptyView icon="checkmark-done-outline" title="No new answers" detail="When a customer accepts an estimate or asks a question on its link, it shows here." />}
+						ListEmptyComponent={
+							<EmptyView
+								icon="checkmark-done-outline"
+								title="No new answers"
+								detail="When a customer accepts an estimate or asks a question on its link, it shows here."
+							/>
+						}
 						ListFooterComponent={
-							d.answers.length > 0 ? <Button label="Mark these as seen" kind="secondary" icon="checkmark-done-outline" busy={busy} onPress={() => void markAll(d.answers.map((a) => a.id).slice(0, 100))} testID="quote-answers-seen" /> : undefined
+							d.answers.length > 0 ? (
+								<Button
+									label="Mark these as seen"
+									kind="secondary"
+									icon="checkmark-done-outline"
+									busy={busy}
+									onPress={() => void markAll(d.answers.map((a) => a.id).slice(0, 100))}
+									testID="quote-answers-seen"
+								/>
+							) : undefined
 						}
 						renderItem={({ item: a }) => (
-							<Pressable accessibilityRole="button" accessibilityHint="Opens the estimate" onPress={() => router.push(`/estimates/${encodeURIComponent(a.estimate_id)}` as never)}>
+							<Pressable
+								accessibilityRole="button"
+								accessibilityHint="Opens the estimate"
+								onPress={() => router.push(`/estimates/${encodeURIComponent(a.estimate_id)}` as never)}
+							>
 								<AnswerCard a={a} tz={tz} />
 							</Pressable>
 						)}

@@ -75,6 +75,23 @@ export const PAYMENT_METHODS = Object.freeze([
 ] as const);
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/**
+ * How a payment made on a provider's hosted page is recorded (D-181). Never entered by hand: only
+ * the provider's signed event writes it, and it says only that a card was used THERE; no card
+ * detail comes with it.
+ */
+export const ONLINE_PAYMENT_METHOD = "card_online";
+/** Every method a payment row may hold: the owner's own, and the provider's. */
+export const RECORDED_PAYMENT_METHODS = Object.freeze([
+	...PAYMENT_METHODS,
+	ONLINE_PAYMENT_METHOD,
+] as const);
+/** Who a payment row was recorded by: the owner, or the provider's signed event. */
+export const PAYMENT_RECORDERS = Object.freeze([
+	"owner",
+	"payment_provider",
+] as const);
+
 export const PURCHASE_REQUEST_STATES = Object.freeze([
 	"draft",
 	"awaiting_release",

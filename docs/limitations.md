@@ -2365,3 +2365,329 @@ gate was not run on this branch). FL numbers below may collide with other open b
   `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
 - **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
   whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
+
+## 2026-12-19: lane `chathold`, a held web chat survives silence and a brain restart (simulation only)
+
+Implemented and tested in simulation (PGlite, scripted model, a second brain on the same database) only; not
+run on PostgreSQL, not in staging, no real chat. Proof: `npx vitest run
+tests/integration/livecalls/chat_takeover.test.ts` (14 passed; of the 8 "FL-338" and "FL-261" tests, 5 fail on the
+old code and 3 guard what must not change). Decisions D-189, D-190.
+
+- **FL-338** closed in simulation: a web chat the owner holds has its own idle limit, `HELD_CHAT_IDLE_MS`
+  (4 hours, `src/domain/shared/chat_hold.ts`), in the brain's idle sweep and in the owner's live view alike.
+  Fifteen silent minutes no longer end it: the visitor is not told it ended and the owner can still write.
+  After 4 hours with nothing from either side it ends and the visitor is told once; once handed back the
+  15-minute rule applies again. Proofs: the three "FL-338" tests.
+- **FL-261** closed in simulation: who holds a web chat is read from the database (the last take-over or
+  hand-back the brain carried out, outcome `said`) and rebuilt at start-up. A held chat is kept open at a
+  shutdown and, after a shutdown or a crash, a new session takes up the same call row, held: the
+  receptionist says nothing, the owner's lines reach the visitor, and a hand-back gives the chat back.
+  A chat nobody holds, one handed back, or a hold silent past the hold limit is not rebuilt (its row is
+  closed). Proofs: the five "FL-261" tests.
+- **FL-342** open: after a restart the taken-up session has only what was stored: the model's history of
+  the chat, the fact ledger and any open read-back are gone (the stored turns are kept). After a hand-back
+  the receptionist answers without the earlier conversation in its context.
+- **FL-343** open: a held chat is kept at a shutdown only with nothing owed to storage (no running turn,
+  spool, transfer, unwritten capture or card withdrawal); otherwise it is ended as before. After a crash
+  such a chat is taken up held, and whatever was owed is left to the start-up orphan pass.
+- **FL-344** open: only a take-over the brain carried out counts. One the owner asked while the brain was
+  down, or not yet carried out, is not a hold; that chat is answered by the receptionist after the restart.
+- **FL-345** open: a take-over and a hand-back carried out in the same millisecond have no order of their
+  own (random request ids); the brain and the owner's view each pick one. Not reachable by hand in practice.
+- **FL-346** open: at most 50 held chats are read at start-up and at most half of the brain's call slots
+  are taken up by them; any beyond that are closed, not rebuilt.
+- **FL-347** open: the hold limit is a constant (4 hours), not business configuration; and a held chat is
+  shown live in the owner's view past the 2-hour maximum age that applies to every other call.
+## 2026-12-19: lane phoneroutes (D-177, D-178): Recent chats from the computer, job note from Home, tested in simulation only
+
+Implemented and tested in simulation only: the routes were driven through Fastify's `inject` against the
+test database, and the app through jest with the practice computer (`MockGandalf`). Nothing was run on a
+phone, against a running `pnpm phone-api`, or with a live model. Proof commands (each run alone; the full
+`pnpm check` gate was not run in this lane): `npx vitest run tests/integration/phone_api/conversations.test.ts`
+(5 passed), `npx vitest run tests/integration/phone_api/` (19 files, 203 passed),
+`cd mobile && npx jest --runInBand src/__tests__/phoneroutes.test.tsx` (11 passed).
+
+- **FL-301** closed in simulation: `GET /ask/conversations` lists the phone's chats (paged, newest activity
+  first, a one-line title, the last activity time) and the drawer reads it each time it opens; this
+  session's chats stay as the fallback when the computer can't be reached or is older than the route.
+  Proof: `tests/integration/phone_api/conversations.test.ts` the two "FL-301" tests (they fail without the
+  route: 404), and `mobile/src/__tests__/phoneroutes.test.tsx` the four "FL-301" tests.
+- **FL-302** closed in simulation: `GET /ask/conversations/:id` answers a chat's turns, and Home reads the
+  chat again when it is opened, so an answer that came while another chat was open is there, and a
+  question the computer is still on is watched again. Proof: `conversations.test.ts` "FL-302" and
+  `phoneroutes.test.tsx` the two "FL-302" tests. The answer does not appear by itself while another chat
+  is on screen: the owner opens the chat (or taps the "Your answer is ready" alert) to see it.
+- **FL-307** closed in simulation: Home's "Job note" opens a composer with a job picker and saves the note
+  on the job through the existing `POST /jobs/:id/notes` with a replay key (lane field's queued job
+  note, FL-291); with no connection it waits on the phone. The assistant is not asked. Proof:
+  `phoneroutes.test.tsx` the three "FL-307" tests, and `redesign.test.tsx` "+ offers a stock photo, a job
+  photo and a job note" (changed: the box is no longer pre-filled). The limitation's words "there is no
+  phone route that adds a note to a job directly" were out of date: the route existed since lane field
+  (D-168); only Home did not use it.
+
+New, open:
+
+- **FL-350** open (by design): only chats in which the phone asked something are listed. A chat typed on
+  the computer's Assistant page or in the terminal, a spoken one, and a routine's or standing task's run
+  are not in Recent and cannot be opened from the phone.
+- **FL-351** open: a chat read again from the computer shows each question and answer but not Gandalf's
+  folded steps (the route carries none; only the turn being watched gets its steps from `GET /ask/:id`),
+  and notes the phone itself wrote into the chat ("Can't reach your computer", what Stop everything did)
+  are gone after the reload.
+- **FL-352** open: nothing of a chat is kept on the phone, so with no connection after a restart Recent is
+  empty and an old chat cannot be read (the offline cache of lane field keeps no chats).
+- **FL-353** open: the list has no search, no rename and no delete; a chat's title is always its first
+  question. Chats are kept on the computer as long as the tasks they are made of.
+- **FL-354** open: the job note composer on Home is typed only (hold-to-talk for a note is on the job's
+  own screen), and it lists every job `GET /jobs` answers without a search box.
+- **FL-355** open: the list groups all tasks by conversation on each request with no index on
+  `conversation_id` (no migration was made); fine for an owner's few thousand tasks, not measured beyond.
+- **FL-356** open: the mobile proofs were run against the old code only in part. With the base branch's
+  `HomeScreen.tsx` put back (the new `ChatContext.tsx` and `Drawer.tsx` kept, so that the test file loads),
+  7 of 11 in `phoneroutes.test.tsx` failed: the three FL-307 tests, the two FL-302 tests and two of the four
+  FL-301 tests. The other two FL-301 tests (the session's chats as the fallback, older pages) prove
+  `ChatContext.tsx` and `Drawer.tsx`, whose old versions have no list from the computer at all; they were
+  not run against them (the test file imports helpers that did not exist). The server proofs were run
+  against the old route table and failed (3 of 5).
+## 2026-12-19: outbound sending hardened (lane delsafety, D-179, D-180), tested in simulation only
+
+Implemented and tested in simulation (PGlite) only; not run on PostgreSQL, not in staging, nothing sent.
+Proofs, each run alone with `npx vitest run <file>` (the full `pnpm check` gate was not run on this branch):
+`tests/integration/delivery/last_check.test.ts`, `tests/unit/delivery/draft_check.test.ts`,
+`tests/integration/http/admin_approvals_mend.test.ts`, `tests/integration/phone_api/approvals_mend.test.ts`,
+`tests/integration/delivery/stalled.test.ts`.
+
+- **FL-339** closed in simulation: the delivery worker looks once more, by the one card rule
+  (`card_address.ts`), at exactly what it would hand a provider for a customer (address, subject, words);
+  a match is blocked with `may_hold_card`, the owner gets a task that quotes nothing, and a check that
+  throws refuses. Proof: `last_check.test.ts` "FL-339: the last look for a card number".
+- **FL-340** closed in simulation: a waiting message whose words alone may hold a card number has a
+  "Write new words" box on the desk (empty; the old words are never put in it) and `can_change_words` on
+  the phone; the new words are checked again (alone and beside the person's name) and then a yes is taken.
+  An address or a name that may hold one still offers only Decline, and the service refuses new words for
+  it. Proof: `admin_approvals_mend.test.ts` "FL-340 ...", `approvals_mend.test.ts` "FL-340 ...".
+- **FL-360** open: the written-draft check (D-179) reads words with fixed patterns. It can miss a request
+  phrased another way, and it flags ordinary words (for example "PayPal" named in passing, or a link to a
+  supplier's site not in `messaging.allowed_link_domains`). It refuses nothing the owner was shown; it only
+  makes him see why, and stops what goes without him.
+- **FL-361** open: an automatic follow-up or a campaign that waits for the owner's yes is not shown the
+  check's findings on the approvals card; a flagged one is stopped when it would be sent (the owner gets a
+  task saying why), after his yes. Only one-by-one messages show them before the yes.
+- **FL-362** open: `pnpm deliver --approve` cannot approve a flagged message (it has no way to say the
+  reasons were seen); it prints them and says to approve on the desk or the phone.
+- **FL-363** open: "Sending stalled" counts only one-by-one messages the owner approved
+  (`outbound_messages` with `status = approved`); an approved follow-up or campaign message that does not
+  go is not counted. It is in the briefing's words and the phone's `/today`; the computer's owner page
+  shows it only through the spoken briefing (its page files belong to open PRs 10/11 and were not touched).
+- **FL-364** open: the phone app does not yet read `can_change_words` or `checks` (the findings are in
+  the payload it shows, and its Change box already calls the change route); `mobile/` was not touched.
+- **FL-341** stays open (unchanged).
+## 2026-12-19: lane payments (online invoice payment by link), tested in simulation only
+
+Implemented and tested in simulation (PGlite, a fake payment provider, the Stripe-shaped adapter against
+a fetch of the test's own) only. No real provider was called, no account or key exists, nothing ran on
+PostgreSQL, in staging or in production. Migration 0031. Proofs (each run alone with
+`npx vitest run <file>`; the full `pnpm check` gate was not run in this lane):
+`tests/unit/payments/pay_link_amount.test.ts`, `tests/unit/payments/stripe_adapter.test.ts`,
+`tests/unit/payments/payments_env.test.ts`, `tests/integration/payments/pay_links.test.ts`,
+`tests/integration/payments/owner_tool.test.ts`, `tests/integration/http/carrier/payment_events.test.ts`,
+`tests/integration/phone_api/pay_links.test.ts`, `tests/unit/db/runtime_role.test.ts`, and on the phone
+`mobile/src/__tests__/pay_link.test.tsx`.
+
+- **FL-370** closed in simulation (competitor gap "Take card payments", P1): the owner makes a pay link
+  for an issued invoice from the phone ("Send pay link", Face ID) or through the assistant's
+  `invoice_pay_link` (after his yes). The amount is the remaining balance from `src/domain/pricing/`
+  (`payLinkAmount`, integer minor units with the currency); the message carrying it waits in Approve.
+  Proof: `pay_links.test.ts` "createPayLink", `owner_tool.test.ts`, phone `pay_links.test.ts`.
+- **FL-371** open: `src/adapters/payments/stripe_checkout.ts` and `stripe_webhook.ts` are written from the
+  provider's public documentation and have never been run against it; the wire format is unconfirmed.
+- **FL-372** closed in simulation: the provider's events are taken only with a valid signature over the
+  body as received, within 5 minutes, and fail closed (403, no words); off without a signing secret
+  (404). Proof: `stripe_adapter.test.ts` "readStripeEvent", `payment_events.test.ts`.
+- **FL-373** closed in simulation: an event is kept once by (provider, event id) and applied once
+  (`payment_event_outcomes`, invoice locked), exactly like a manual payment (`putPayment`, method
+  `card_online`); another amount or currency, or an invoice paid or voided meanwhile, is kept
+  `unapplied` and never touches the invoice. The owner is told (Today card, push "A payment came in
+  online."). Proof: `pay_links.test.ts` "a provider's event", phone `pay_links.test.ts`.
+- **FL-374** open: when the owner declines a pay link's message in Approve, the link shows `none` but the
+  provider's page stays open until it lapses (at most 23 hours); nobody has its address, but it is not
+  closed at the provider.
+- **FL-375** open: `pnpm carrier` (where events arrive) still needs voice or texts on and its Twilio
+  settings to start; a business that wants only online payment cannot run it alone.
+- **FL-376** open: the computer's admin pages show a `card_online` payment but have no "Send pay link"
+  and no link state; the phone and the assistant are the only ways in.
+- **FL-377** open: refunds, disputes and chargebacks at the provider are not read (those events are
+  ignored); a refunded online payment stays recorded until the owner takes it back by hand.
+- **FL-378** open: provider events are applied when the owner's side reads (Today, the invoice, the push
+  beat with a paired phone); with nothing open, a payment waits in `payment_provider_events` until then.
+- **FL-379** open: the `pay-links` specialist is a desk of its own because `office-billing` already holds
+  the most tools one may; the orchestrator must route a pay link request to it.
+## 2026-12-19: lane settler (FL-272, FL-273, FL-310 closed; usage screen), tested in simulation only
+
+Implemented and tested in simulation (PGlite, jest) only; not run on PostgreSQL, a real phone, or in
+staging. Each file was run alone; the full `pnpm check` gate was not run on this branch. Decisions D-183,
+D-184. Proofs:
+
+- **FL-272** closed: answers settle on the owner server's day tick and the phone API's minute tick, once,
+  and the push is raised once. `tests/integration/office/quote_settler.test.ts` ("FL-272: ..."),
+  `tests/integration/phone_api/settler.test.ts` ("FL-272: settled within a minute, pushed once").
+- **FL-273** closed: an accepted estimate whose lead is open offers "Mark lead won"; one tap wins it as
+  the owner; nothing is automatic. `tests/integration/office/quote_settler.test.ts` ("FL-273: ..."),
+  `tests/integration/phone_api/settler.test.ts` ("FL-273: ..."), `mobile/src/__tests__/settler.test.tsx`
+  ("FL-273: Mark lead won on the phone's estimate").
+- **FL-310** closed for age only: stored Google reviews are purged by `retention.review_days` in
+  `pnpm retention:purge` and after each read. `tests/integration/reviews/retention.test.ts`. The other
+  half of FL-310 (reviews are not tied to a contact, so `pnpm contact:delete` does not erase a reviewer)
+  stays open as **FL-380**.
+- Usage: `GET /usage`, More > Usage and the Today warning at 80% of a call cap.
+  `tests/integration/owner/usage.test.ts`, `tests/integration/phone_api/settler.test.ts` ("GET /usage"),
+  `mobile/src/__tests__/settler.test.tsx`.
+
+New open limits:
+
+- **FL-380** open: Google reviews kept here are not tied to a contact; `pnpm contact:delete` does not
+  erase a reviewer's review (they go by age, on disconnect, or when Google no longer has them).
+- **FL-381** open: there is no model spend in money anywhere. The receptionist's per-call tokens are not
+  recorded, no model price is configured outside the evals, and the only caps are call counts. The Usage
+  screen says "Not measured yet" for spend and receptionist tokens; the 80% warning covers the call caps
+  only.
+- **FL-382** open: the settler runs only while the owner server or the phone API runs; with both stopped,
+  an answer waits (as before) until one starts or the owner reads estimates. "About a minute" holds for
+  the phone API's tick; the owner server's tick is 15 seconds but skips while a previous tick is busy.
+- **FL-383** open: `retention.review_days` is a placeholder (730) until Q-19 is answered; the purge
+  compares Google's own update times, so a review Google re-dates is kept again on the next read.
+## 2026-12-19: lane jobsched (job checklists and time tracking), tested in simulation only
+
+Implemented and tested in simulation (PGlite, jest with the practice computer) only; never run on
+PostgreSQL, a real phone, a browser walk or staging. Migration 0032. Proof commands (each run alone):
+`npx vitest run tests/unit/domain/jobs tests/integration/phone_api/jobsched.test.ts tests/integration/http/admin_jobsched.test.ts`
+and `cd mobile && npx jest src/__tests__/jobsched.test.tsx`. The full `pnpm check` gate was not run.
+
+- **FL-390** closed: a job has a checklist of the owner's own lines (add, tick, untick, reorder, remove; at
+  most 100 lines of 200 characters, no card number, erased with the job's contact), on the office job page
+  and the phone's job screen. Proof: `jobsched.test.ts` "FL-390: ...", `admin_jobsched.test.ts` "FL-390: ...",
+  `mobile/src/__tests__/jobsched.test.tsx` "the job screen's checklist".
+- **FL-391** closed: the owner saves a job's lines for its job type (`service_id`) and adds them to another
+  job of that type; nothing is offered for a type nobody saved (no made-up lists). Proof: "FL-391: ..." in
+  both server files; jest "saves a job's lines for its type ...", "a job with no type offers no saved list".
+- **FL-393** closed: clock in and out on a job (one clock at a time), a running timer on the phone, the
+  job's total; UTC stored, the business's zone shown. Proof: "FL-393: ..."; jest "the job screen's clock".
+- **FL-394** closed: the owner corrects or removes an entry (office page or phone, wall times in the
+  business's zone); the audit trail keeps the times before and after. Proof: "FL-394: ...", jest "corrects".
+- **FL-395** closed: a line added, a tick, clock in and clock out take a replay key and wait in the phone's
+  field queue offline, with the time the owner did them; reorder, remove, templates and corrections are
+  never queued. Proof: "FL-395: ..."; jest "the job screen offline", "the queue".
+- **FL-392** open: there is no crew or staff record, so only the owner is clocked and no crew can be
+  assigned to a job or clocked on it. `worker` is on each entry (only `owner` allowed) so that a crew
+  member can be added later without rewriting what was recorded.
+- **FL-396** open: no dispatch board or crew calendar; scheduling stays as it was (jobs' next dates,
+  visits, the calendar domain).
+- **FL-397** open: a correction may make two of the owner's entries overlap; the total then counts both.
+  Nothing refuses or flags an overlap yet.
+- **FL-398** open: the phone's running timer counts on the computer's clock as of the last answer; a clock
+  in still waiting in the queue counts on the phone's own clock until it is sent.
+- **FL-399** open: no export of time (CSV or payroll), no hours on invoices, and the job list does not show
+  which job the clock runs on (only the job pages say it).
+## 2026-12-19: lane leadintake (lead-notification emails, lead source, service area, spam screening)
+
+Implemented and tested in simulation (PGlite, fake Gmail, scripted model) only; not run on PostgreSQL, not
+in staging, no real email or call. Proofs, each run with `npx vitest run <files>`:
+`tests/unit/lead_email/parse.test.ts`, `tests/unit/service_area/check.test.ts`, `tests/unit/spam/screen.test.ts`,
+`tests/unit/receptionist/spam_screen.test.ts`, `tests/integration/leadintake/*.test.ts` (93 tests, all pass);
+mobile `npx jest src/__tests__/call_spam.test.tsx`. The full `pnpm check` gate was not run on this branch.
+
+- **FL-401** closed: lead-notification emails from HomeStars, Angi, Yelp, Thumbtack, Houzz, Google Local
+  Services and a configured website-form sender become a lead for the customer named in the body (name,
+  phone, email, address/postal code, job, description, source), parsed by code with no model; a field the
+  mail does not label stays unknown; the sender is decided by the From domain or a configured address alone,
+  and no reply is drafted to a marketplace (`lead_source.test.ts` "a HomeStars notification", "the same
+  words from a sender that is not HomeStars", "the website form counts only from its configured sender").
+- **FL-402** closed: a lead records where it came from (`leads.source`, migration 0034) and the source is shown
+  in the CRM's leads and contact pages, the phone's leads list and the reports (`lead_source.test.ts`,
+  `phone_spam.test.ts` "a lead on the phone says where it came from", `spam_lists.test.ts` "the report").
+- **FL-403** closed: from a call's screen on the phone the owner blocks or unblocks the number, or says a
+  screened call is not spam; nothing is deleted and an urgent call's number is never blocked from it
+  (`phone_spam.test.ts`, mobile `call_spam.test.tsx`).
+- **FL-404** closed: a call is screened as spam when it ends (blocked number, robocall/sales phrase in a short
+  call that left nothing, or repeated empty calls); its lead and tasks leave the lists and reports, it is
+  never texted back, and the emergency lexicon always wins (`spam_screen.test.ts`, `spam_lists.test.ts`).
+- **FL-406** closed: the public receptionist's `check_service_area` says inside, outside or unknown from
+  `service_area` in config alone; a trip fee is stated only through `src/domain/pricing` and only when
+  configured (`service_area_tool.test.ts`, `check.test.ts`).
+- **FL-400** open: the notification layouts are written from the general shape such mails take, with invented
+  people; none was checked against a real HomeStars, Angi, Yelp, Thumbtack, Houzz or Google mail. A real one
+  that labels differently gives unknown fields (never wrong ones). Google Local Services counts only from two
+  built-in no-reply addresses, which are assumptions until a real mail is seen.
+- **FL-405** open: the spam figures (`repeat_calls` 3 in 24 hours) and the built-in phrase list are
+  placeholders; screening happens only after a call ends, so a spam call still uses the line and the model;
+  nothing is hung up on. A screened call stays in the call list, marked.
+- **FL-407** open: the service area is unknown until the owner configures it (client file untouched); there
+  is no geocoding, a configured `radius` decides nothing, and a town is matched only by its name.
+- **FL-408** open: an older lead with no stored source is shown as phone when it has a call, even a website
+  chat's. The same customer from two marketplaces is one contact with two leads (matched by email or phone),
+  and a notification's customer details are not verified.
+- **FL-409** open: the computer's inspection UI shows a lead's source but has no block/unblock button and does
+  not show a call's spam reason; that is on the phone only.
+
+## 2026-12-19 review fixes (independent review of the combined lanes)
+
+Implemented and tested in simulation (PGlite, fake payment provider, scripted model) only; not run on
+PostgreSQL, not in staging, no real payment page, email or call. The full `pnpm check` gate was not run.
+Proofs, each `npx vitest run <file>`: `tests/integration/payments/pay_links.test.ts`,
+`tests/integration/payments/pay_link_draft_check.test.ts`, `tests/integration/phone_api/pay_links.test.ts`,
+`tests/unit/delivery/draft_check.test.ts`, `tests/unit/payments/pay_link_amount.test.ts`,
+`tests/unit/spam/screen.test.ts`, `tests/unit/receptionist/spam_screen.test.ts`,
+`tests/integration/livecalls/chat_takeover.test.ts`.
+
+- **FL-410** closed: the written-draft check (D-179) flagged every pay-link message (its checkout address as
+  `other_link`, its words as `asks_payment`), so the owner could not approve one (`pay_links.test.ts` failed
+  2 of 12). A message named by `invoice_pay_links.message_id` now carries its invoice, and its stored address
+  is read past only where it stands whole in the words and is on its provider's checkout host
+  (`PaymentPort.link_hosts`, `src/adapters/payments/port.ts`); any other link in the same message is
+  still flagged, and a page the provider answers on another host is closed and not used
+  (`pay_link_draft_check.test.ts`, `draft_check.test.ts` "trusted links").
+- **FL-411** closed: a pay link cancelled by a payment recorded by hand, a void, a newer link or a payment
+  online had its provider page left open until it lapsed. The cancelled row is the queue: whoever holds the
+  provider port (the phone API's minute beat and its payment/void routes, and "Send pay link") closes every
+  cancelled page that has not lapsed, once (`closeCancelledPages`; "closing cancelled pages", phone "a void
+  closes the open link's page"). With online payment off nothing is called and the page lapses by itself
+  (at most 23 hours); a payment made on it meanwhile is kept unapplied. A void or payment recorded on the
+  computer waits for the phone API's next beat; with the phone API not running, the page lapses by itself.
+- **FL-412** closed: one provider event that throws no longer stops the others; it is logged by its ids and
+  error class only and tried again next round ("an event that throws is logged by id").
+- **FL-413** closed: a call from a blocked number is spam only when it left nothing; a lead, task or request
+  it left stays in the owner's lists. Emergencies stay exempt (`screen.test.ts`, `spam_screen.test.ts` "a
+  call from it that left a callback request is not spam").
+- **FL-414** closed: an earlier call counts toward `repeat_caller` only if it left no task and no product
+  request either (as `left_nothing`), except the review tasks the receptionist makes after screening a call
+  (`SCREENED_CALL_TASKS`) ("an earlier call that left a task / product_request does not count").
+- **FL-415** closed: a dispute is checked under the invoice's lock when a pay link is made (a dispute set
+  while the provider makes the page keeps nothing and closes the page), and a payment that comes in online
+  for a disputed invoice is kept unapplied with reason `invoice_disputed` ("a disputed invoice").
+- **FL-416** closed: a held web chat closed at a restart because its hold lapsed or the restore cap was
+  reached ends as `limit_reached`, not `provider_failure` (chat_takeover "a hold older than the hold limit").
+  A reason of its own would need a migration (the end reason is a Postgres enum); not done.
+- **FL-417** open: after a restart a restored held chat's repeat-message guard starts empty: the transport's
+  `message_id` is not stored with the call's turns, so a message sent again across the restart is kept as a
+  second caller turn (no model answers it; the owner holds the chat).
+- **FL-418** open: marking an invoice disputed does not cancel its open pay link; the page stays payable
+  until it lapses or is replaced, and a payment on it is kept unapplied (FL-415) for the owner.
+- **FL-419** open: a marketplace lead-notification email is trusted by its From address alone
+  (`src/services/connections/sync.ts`, `parseLeadEmail`): no SPF, DKIM or DMARC alignment is checked, so a
+  forged From of HomeStars or a configured sender makes a lead. It never sends anything or replies.
+
+## 2026-12-19: FL-337 / FL-322 closed, the root biome config covers `mobile/`
+
+`biome.json` now includes `mobile/**` (not `node_modules`, `assets`, native folders) with a 160-column
+line width for mobile code. `biome check --write` reformatted the app; the few hand fixes are a comma
+expression in `JobWork.tsx` and two `biome-ignore` lines with reasons in `mobile/src/api/mock.ts`.
+Proof: `npx biome check .` exits 0 (9 warnings); `cd mobile && npx tsc --noEmit` clean; `npx jest`
+31 suites, 485 tests passed.
+
+- **FL-337** and **FL-322** closed.
+- **FL-420** open (choice): for mobile code `noNonNullAssertion` and `noReactNativeRawText` are off
+  (the app draws text through its own `Txt`, which the rule does not know; the 77 `!` are held by
+  `tsc --strict`), and `noArrayIndexKey` is a warning (9 static lists). Tests under
+  `mobile/src/__tests__/` also allow hook factories, exports and unsafe optional chaining.
+
+- **FL-421** open (choice, 2026-12-19): numbers the owner blocked (`blocked_numbers.phone_e164`) are personal data but are never purged by age and are not erased by `pnpm contact:delete`; expiring a block would let the same caller through again. Bobby to decide a retention period, if any.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import type { Review, ReviewWaiting, ReviewsView } from "../api/reviews";
+import type { Review, ReviewsView, ReviewWaiting } from "../api/reviews";
 import type { Approval, ApprovalAnswer } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
@@ -61,8 +61,7 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
 	const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
-	const replace = (next: Review) =>
-		r.setData((prev) => (prev ? { ...prev, reviews: prev.reviews.map((x) => (x.id === next.id ? next : x)) } : prev));
+	const replace = (next: Review) => r.setData((prev) => (prev ? { ...prev, reviews: prev.reviews.map((x) => (x.id === next.id ? next : x)) } : prev));
 
 	const run = async (key: string, fn: () => Promise<string | null>) => {
 		setBusy(key);
@@ -144,7 +143,9 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 						<View style={{ paddingHorizontal: space.l }}>
 							<Card>
 								<Txt testID="reviews-connect">
-									{conn.state === "needs_reconnect" ? "Google stopped accepting this connection. On your computer, run:" : "Google reviews are not connected. On your computer, run:"}
+									{conn.state === "needs_reconnect"
+										? "Google stopped accepting this connection. On your computer, run:"
+										: "Google reviews are not connected. On your computer, run:"}
 								</Txt>
 								<Txt selectable style={styles.command}>
 									{conn.connect_command}
@@ -175,7 +176,9 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 						</View>
 					)}
 					{data.reviews.length === 0 ? (
-						conn.state === "not_connected" ? null : <EmptyView icon="star-outline" title="No reviews read yet" detail="They show here after the computer reads them." />
+						conn.state === "not_connected" ? null : (
+							<EmptyView icon="star-outline" title="No reviews read yet" detail="They show here after the computer reads them." />
+						)
 					) : (
 						<View>
 							<SectionTitle>Newest first</SectionTitle>
@@ -212,7 +215,9 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 												{w && !isEditing ? (
 													<View style={[styles.reply, { borderColor: t.primary, backgroundColor: t.bg }]} testID={`review-waiting-${rv.id}`}>
 														<Txt variant="small" muted>
-															{w.written_by === "owner" ? "Your words, waiting for your yes" : `Written for you${w.styled ? " in your style" : ""}, waiting for your yes`}
+															{w.written_by === "owner"
+																? "Your words, waiting for your yes"
+																: `Written for you${w.styled ? " in your style" : ""}, waiting for your yes`}
 														</Txt>
 														{/* Exactly the words a yes posts (their digest goes with the answer). */}
 														<Txt selectable testID={`review-payload-${rv.id}`}>
@@ -228,8 +233,23 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 																accessibilityLabel={`Post this reply to ${rv.reviewer ?? "the review"} on Google`}
 																testID={`review-approve-${rv.id}`}
 															/>
-															<Button label="Change" kind="secondary" icon="create-outline" onPress={() => setEditing({ id: rv.id, text: w.payload })} disabled={busy !== null} testID={`review-change-${rv.id}`} />
-															<Button label="No" kind="ghost" onPress={() => void answer(rv, w, "decline")} disabled={busy !== null} busy={busy === `${rv.id}:decline`} accessibilityLabel="Don't post this reply" testID={`review-decline-${rv.id}`} />
+															<Button
+																label="Change"
+																kind="secondary"
+																icon="create-outline"
+																onPress={() => setEditing({ id: rv.id, text: w.payload })}
+																disabled={busy !== null}
+																testID={`review-change-${rv.id}`}
+															/>
+															<Button
+																label="No"
+																kind="ghost"
+																onPress={() => void answer(rv, w, "decline")}
+																disabled={busy !== null}
+																busy={busy === `${rv.id}:decline`}
+																accessibilityLabel="Don't post this reply"
+																testID={`review-decline-${rv.id}`}
+															/>
 														</View>
 													</View>
 												) : null}
@@ -244,7 +264,13 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 															testID={`review-edit-${rv.id}`}
 														/>
 														<View style={styles.actions}>
-															<Button label="Save my words" onPress={() => void saveWords(rv)} busy={busy === `${rv.id}:save`} disabled={editing.text.trim().length === 0} testID={`review-save-${rv.id}`} />
+															<Button
+																label="Save my words"
+																onPress={() => void saveWords(rv)}
+																busy={busy === `${rv.id}:save`}
+																disabled={editing.text.trim().length === 0}
+																testID={`review-save-${rv.id}`}
+															/>
 															<Button label="Cancel" kind="ghost" onPress={() => setEditing(null)} />
 														</View>
 														<Txt variant="tiny" muted>
@@ -255,11 +281,33 @@ export default function ReviewsScreen({ confirm }: { confirm?: (p: string) => Pr
 												<View style={styles.actions}>
 													{!w && !rv.reply && !isEditing ? (
 														<>
-															<Button label="Write a reply for me" kind="secondary" onPress={() => void writeForMe(rv)} busy={busy === `${rv.id}:write`} disabled={busy !== null} testID={`review-write-${rv.id}`} />
-															<Button label="Write my own" kind="ghost" onPress={() => setEditing({ id: rv.id, text: "" })} disabled={busy !== null} testID={`review-own-${rv.id}`} />
+															<Button
+																label="Write a reply for me"
+																kind="secondary"
+																onPress={() => void writeForMe(rv)}
+																busy={busy === `${rv.id}:write`}
+																disabled={busy !== null}
+																testID={`review-write-${rv.id}`}
+															/>
+															<Button
+																label="Write my own"
+																kind="ghost"
+																onPress={() => setEditing({ id: rv.id, text: "" })}
+																disabled={busy !== null}
+																testID={`review-own-${rv.id}`}
+															/>
 														</>
 													) : null}
-													{rv.needs_you ? <Button label="I've seen it" kind="ghost" onPress={() => void seen(rv)} busy={busy === `${rv.id}:seen`} disabled={busy !== null} testID={`review-seen-${rv.id}`} /> : null}
+													{rv.needs_you ? (
+														<Button
+															label="I've seen it"
+															kind="ghost"
+															onPress={() => void seen(rv)}
+															busy={busy === `${rv.id}:seen`}
+															disabled={busy !== null}
+															testID={`review-seen-${rv.id}`}
+														/>
+													) : null}
 												</View>
 											</View>
 										</Card>
