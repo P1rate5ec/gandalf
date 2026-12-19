@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { LEAD_EMAIL_SOURCES } from "../domain/lead_email/index.js";
 import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
 import {
 	APPOINTMENT_MODES,
@@ -349,8 +350,123 @@ export const businessConfigSchema = z
 					.default("first_name_and_area"),
 			})
 			.prefault({}),
+		/**
+		 * Lane leadintake (D-187): where the business works, as postal-code prefixes and town names
+		 * in zones. Absent (the default) means the area is unknown and the receptionist says someone
+		 * will follow up. No value here is a default: every one is the owner's.
+		 */
+		service_area: z
+			.strictObject({
+				zones: z
+					.array(
+						z.strictObject({
+							id: z
+								.string()
+								.regex(
+									/^[a-z][a-z0-9_]{0,39}$/,
+									"zone ids are lower_snake_case",
+								),
+							label: nonEmpty.max(60).optional(),
+							/** The first letters and digits of a postal code or ZIP ("L4N", "L9", "627"). */
+							postal_prefixes: z
+								.array(
+									z
+										.string()
+										.regex(
+											/^[A-Za-z0-9][A-Za-z0-9 -]{0,9}$/,
+											"must be the start of a postal code, such as L4N",
+										),
+								)
+								.max(200)
+								.default([]),
+							towns: z.array(nonEmpty.max(60)).max(200).default([]),
+							/** Stated to a caller only through src/domain/pricing (tripFeeFor). */
+							trip_fee: z
+								.strictObject({
+									amount_cents: nonNegativeInt.max(
+										MAX_AMOUNT_MINOR_UNITS,
+										`must be at most ${MAX_AMOUNT_MINOR_UNITS} (the money limit)`,
+									),
+									currency: currencyCode,
+								})
+								.optional(),
+						}),
+					)
+					.max(50)
+					.default([]),
+				/**
+				 * True only when the owner says the zones are the whole area: then a postal code or
+				 * town that matches none is outside. False: such a place is unknown.
+				 */
+				outside_when_unlisted: z.boolean().default(false),
+				/** Kept for later: nothing measures a distance yet, so it decides nothing. */
+				radius: z
+					.strictObject({ km: positiveInt.max(1000), from: nonEmpty.max(200) })
+					.optional(),
+			})
+			.prefault({}),
+		/**
+		 * Lane leadintake (D-187): senders of lead-notification emails besides each marketplace's
+		 * own domains: a domain or one whole address. A website form has no sender unless named here.
+		 */
+		lead_intake: z
+			.strictObject({
+				senders: z
+					.partialRecord(
+						z.enum(LEAD_EMAIL_SOURCES as [string, ...string[]]),
+						z
+							.array(
+								z
+									.string()
+									.trim()
+									.toLowerCase()
+									.regex(
+										/^(?:[^@\s]+@)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)+$/,
+										"must be a domain such as example.com or one address",
+									),
+							)
+							.max(20),
+					)
+					.default({}),
+			})
+			.prefault({}),
+		/**
+		 * Lane leadintake (D-188): screening calls as spam when they end. An emergency is never
+		 * spam. The two figures are placeholders until real calls show what fits.
+		 */
+		spam: z
+			.strictObject({
+				screening: z.boolean().default(true),
+				/** Phrases besides the built-in ones (src/domain/spam/phrases.ts). */
+				phrases: z.array(nonEmpty.max(80)).max(100).default([]),
+				/** Earlier calls from the same number that left nothing, before one more is spam. */
+				repeat_calls: positiveInt.max(1000).default(3),
+				repeat_window_hours: positiveInt.max(168).default(24),
+			})
+			.prefault({}),
 	})
 	.superRefine((config, ctx) => {
+		config.service_area.zones.forEach((zone, index) => {
+			const currency = config.locale.currency;
+			if (
+				zone.trip_fee !== undefined &&
+				currency !== undefined &&
+				zone.trip_fee.currency !== currency
+			)
+				ctx.addIssue({
+					code: "custom",
+					path: ["service_area", "zones", index, "trip_fee", "currency"],
+					message: `is ${zone.trip_fee.currency}, but locale.currency is ${currency}; a fee is never mixed with another currency`,
+				});
+			if (
+				config.service_area.zones.findIndex((z) => z.id === zone.id) !== index
+			)
+				ctx.addIssue({
+					code: "custom",
+					path: ["service_area", "zones", index, "id"],
+					message: "is used by an earlier zone",
+				});
+		});
 		// D-026: every fee is in one currency: locale.currency when it is set, otherwise the
 		// first fee's. Each fee that differs is refused at its own path, naming both codes.
 		const businessCurrency = config.locale.currency;

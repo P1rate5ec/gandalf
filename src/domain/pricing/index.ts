@@ -77,3 +77,4 @@ export {
 	formatMoneyForSpeech,
 	moneyWithCode,
 } from "./speech.js";
+export { type TripFee, tripFeeFor } from "./trip_fee.js";

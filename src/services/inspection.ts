@@ -25,11 +25,13 @@ import {
 	tasks,
 	toolInvocations,
 } from "../db/schema.js";
+import { type LeadSource, shownLeadSource } from "../domain/lead/source.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { type CallDetail, getCallDetail } from "./calls.js";
 import { isUuid, type ServiceDeps } from "./deps.js";
 import type { DeletionCounts } from "./retention.js";
 import { previewConnectionErase } from "./retention_connections.js";
+import { notOfSpamCall } from "./spam_screen.js";
 
 /*
  * Read-only queries for the inspection UI (R-20). Nothing here writes; every
@@ -195,10 +197,13 @@ export interface LeadRow {
 	contact_id: string | null;
 	contact_name: string | null;
 	call_id: string | null;
+	/** Where it came from (D-187): the stored source, or the phone for an older lead with a call. */
+	source: LeadSource | null;
 }
 
+/** The leads of calls screened as spam are left out (D-188); the calls themselves stay listed. */
 export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
-	return deps.db
+	const rows = await deps.db
 		.select({
 			id: leads.id,
 			created_at: leads.createdAt,
@@ -214,11 +219,14 @@ export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
 			contact_id: leads.contactId,
 			contact_name: contacts.fullName,
 			call_id: leads.callId,
+			source: leads.source,
 		})
 		.from(leads)
 		.leftJoin(contacts, eq(contacts.id, leads.contactId))
+		.where(notOfSpamCall(leads.callId))
 		.orderBy(desc(leads.createdAt), desc(leads.id))
 		.limit(LIST_LIMIT);
+	return rows.map((row) => ({ ...row, source: shownLeadSource(row) }));
 }
 
 export interface AppointmentRow {
@@ -282,28 +290,32 @@ export interface TaskRow {
 
 /** Open work first, urgent kind on top, then priority, then newest. */
 export async function listTaskRows(deps: ServiceDeps): Promise<TaskRow[]> {
-	return deps.db
-		.select({
-			id: tasks.id,
-			kind: tasks.kind,
-			status: tasks.status,
-			priority: tasks.priority,
-			title: tasks.title,
-			body: tasks.body,
-			created_at: tasks.createdAt,
-			updated_at: tasks.updatedAt,
-			is_seeded: tasks.isSeeded,
-			call_id: tasks.callId,
-		})
-		.from(tasks)
-		.orderBy(
-			sql`case when ${tasks.status} in ('open', 'in_progress') then 0 else 1 end`,
-			sql`case when ${tasks.kind} = 'urgent' then 0 else 1 end`,
-			desc(tasks.priority),
-			desc(tasks.createdAt),
-			desc(tasks.id),
-		)
-		.limit(LIST_LIMIT);
+	return (
+		deps.db
+			.select({
+				id: tasks.id,
+				kind: tasks.kind,
+				status: tasks.status,
+				priority: tasks.priority,
+				title: tasks.title,
+				body: tasks.body,
+				created_at: tasks.createdAt,
+				updated_at: tasks.updatedAt,
+				is_seeded: tasks.isSeeded,
+				call_id: tasks.callId,
+			})
+			.from(tasks)
+			// D-188: a spam call's tasks ask nothing of the owner.
+			.where(notOfSpamCall(tasks.callId))
+			.orderBy(
+				sql`case when ${tasks.status} in ('open', 'in_progress') then 0 else 1 end`,
+				sql`case when ${tasks.kind} = 'urgent' then 0 else 1 end`,
+				desc(tasks.priority),
+				desc(tasks.createdAt),
+				desc(tasks.id),
+			)
+			.limit(LIST_LIMIT)
+	);
 }
 
 export interface ProductListRow {
@@ -646,6 +658,7 @@ export async function getContactView(
 					contact_id: leads.contactId,
 					contact_name: contacts.fullName,
 					call_id: leads.callId,
+					source: leads.source,
 				})
 				.from(leads)
 				.leftJoin(contacts, eq(contacts.id, leads.contactId))
@@ -690,7 +703,7 @@ export async function getContactView(
 		contact,
 		job_sites: sites,
 		calls: callRows,
-		leads: leadRows,
+		leads: leadRows.map((row) => ({ ...row, source: shownLeadSource(row) })),
 		appointments: appointmentRows,
 		tasks: taskRows,
 	});
