@@ -41,3 +41,21 @@ regexes = [
   '''gandalf\.prefs\.v1''',
   '''tail1234\.ts\.net''',
 ]
+
+[[rules.allowlists]]
+description = "Fake payment test values (lane payments, 2026-12-19): a made-up webhook secret and a publishable-shaped key"
+condition = "AND"
+paths = [
+  '''^tests/integration/http/carrier/payment_events\.test\.ts$''',
+  '''^tests/unit/payments/payments_env\.test\.ts$''',
+]
+regexes = [
+  '''whsec_test_secret_0123456789''',
+  '''pk_test_publishable_key_1234''',
+]
+
+[[allowlists]]
+description = "Fake Stripe-shaped test key (lane payments, 2026-12-19); not a real key"
+condition = "AND"
+paths = ['''^tests/unit/payments/payments_env\.test\.ts$''']
+regexes = ['''sk_test_ABCDEFGH12345678''']
