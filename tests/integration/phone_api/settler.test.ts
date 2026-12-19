@@ -171,3 +171,36 @@ describe("FL-273: the phone's estimate offers Mark lead won", () => {
 		expect((await h.post(`/estimates/${id}/lead-won`)).status).toBe(401);
 	});
 });
+
+describe("GET /usage (More > Usage, the warning on Today)", () => {
+	test("this month's counts and the caps' headroom; unknown spend stays null; an unpaired phone gets nothing", async () => {
+		const got = await h.get("/usage");
+		expect(got.status).toBe(200);
+		expect(got.body).toMatchObject({
+			timezone: "America/Toronto",
+			calls: {
+				handled: expect.any(Number),
+				simulated: expect.any(Number),
+				web_chats: 0,
+			},
+			messages_sent: expect.any(Number),
+			model: {
+				assistant: { turns: 0, input_tokens: 0, output_tokens: 0 },
+				receptionist_tokens: null,
+				spend: null,
+			},
+			warn_at_pct: 80,
+			warning: null,
+		});
+		expect(got.body.month.key).toMatch(/^\d{4}-\d{2}$/);
+		expect(got.body.caps.map((c: { key: string }) => c.key)).toEqual([
+			"max_calls_per_day",
+			"max_calls_per_number_per_day",
+			"max_withheld_calls_per_day",
+			"max_web_chats_per_day",
+		]);
+		expect(got.body.caps[0]).toMatchObject({ limit: 500, warn: false });
+		h.token = "x".repeat(32);
+		expect((await h.get("/usage")).status).toBe(401);
+	});
+});
