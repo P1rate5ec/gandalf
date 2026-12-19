@@ -24,6 +24,11 @@ import {
 } from "../../db/schema.js";
 import { localDayAfter } from "../../domain/automations/run/local_days.js";
 import { zonedAt } from "../../domain/scheduling/zone.js";
+import {
+	type SendingStalled,
+	sendingStalled,
+	stalledWords,
+} from "../delivery/stalled.js";
 import type { ServiceDeps } from "../deps.js";
 
 /*
@@ -40,6 +45,8 @@ export interface Briefing {
 	readonly figures: Readonly<Record<string, number>>;
 	/** HH:MM, business time, in order. */
 	readonly visits_today: readonly string[];
+	/** Approved messages unsent past the threshold (count and oldest age only); none: absent. */
+	readonly sending_stalled?: SendingStalled;
 	readonly words: string;
 }
 
@@ -205,12 +212,15 @@ export async function buildBriefing(
 	const visits_today = visitsToday
 		.slice(0, MAX_TIMES)
 		.map((row) => clockTime(row.at, timezone));
+	const stalled = await sendingStalled(deps);
+	const words = wordsOf(kind, figures, visits_today, deps, stalled);
 	return {
 		kind,
 		timezone,
 		figures,
 		visits_today,
-		words: wordsOf(kind, figures, visits_today, deps),
+		...(stalled === undefined ? {} : { sending_stalled: stalled }),
+		words,
 	};
 }
 
@@ -225,6 +235,7 @@ function wordsOf(
 	f: Readonly<Record<string, number>>,
 	visits: readonly string[],
 	deps: ServiceDeps,
+	stalled?: SendingStalled,
 ): string {
 	const at = (key: string): number => f[key] ?? 0;
 	const since = kind === "briefing" ? "Since yesterday morning" : "Today";
@@ -239,6 +250,7 @@ function wordsOf(
 			`Open now: ${n(at("urgent_tasks"), "urgent task")} and ${n(at("alerts_unacknowledged"), "alert")} nobody has acknowledged.`,
 		);
 	else out.push("Nothing urgent is open.");
+	if (stalled !== undefined) out.push(stalledWords(stalled));
 	out.push(
 		`${kind === "briefing" ? "Visits today" : "Visits left today"}: ${
 			at("visits_today") === 0
