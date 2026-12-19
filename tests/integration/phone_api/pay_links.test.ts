@@ -177,3 +177,15 @@ describe("phone: pay link", () => {
 		).toEqual([]);
 	});
 });
+
+// FL-411: a void on the phone closes the cancelled link's page at the provider right away.
+test("phone: a void closes the open link's page at the provider", async () => {
+	expect((await ask()).status).toBe(200);
+	const inv = (await h.get(`/invoices/${INVOICE}`)).body;
+	const voided = await h.post(`/invoices/${INVOICE}/void`, {
+		total_minor: inv.total.minor,
+		number: inv.number,
+	});
+	expect(voided.status).toBe(200);
+	expect(fake.expired).toEqual(["cs_fake_0001"]);
+});

@@ -23,6 +23,7 @@ import {
 	approveOutboundMessage,
 	listWaitingMessages,
 } from "../../../src/services/owner/outbound_approval.js";
+import { closeCancelledPages } from "../../../src/services/payments/close_pages.js";
 import { recordPaymentEvent } from "../../../src/services/payments/events.js";
 import {
 	createPayLink,
@@ -462,5 +463,70 @@ describe("a provider's event", () => {
 		await must(ask());
 		deps.clock.advance(24 * 3_600_000);
 		expect((await payLinkOf(deps, invoice_id)).state).toBe("expired");
+	});
+});
+
+// FL-411: a link cancelled where no provider is held still has its page closed, once, later.
+describe("closing cancelled pages", () => {
+	test("a payment by hand: the page is closed by whoever holds the port, once", async () => {
+		await must(ask());
+		await must(
+			recordPayment(deps, {
+				invoice_id,
+				amount: "10.00",
+				method: "cash",
+				received_on: "2029-01-01",
+			}),
+		);
+		expect(fake.expired).toEqual([]);
+		expect(await closeCancelledPages(deps, fake)).toEqual({
+			closed: 1,
+			left: 0,
+		});
+		expect(fake.expired).toEqual(["cs_fake_0001"]);
+		expect(await closeCancelledPages(deps, fake)).toEqual({
+			closed: 0,
+			left: 0,
+		});
+		await must(ask({ balance_minor: 99_000 }));
+		await must(
+			recordPayment(deps, {
+				invoice_id,
+				amount: "5.00",
+				method: "cash",
+				received_on: "2029-01-02",
+			}),
+		);
+		await closeCancelledPages(deps, fake);
+		expect(fake.expired).toEqual(["cs_fake_0001", "cs_fake_0002"]);
+	});
+
+	test("the provider failing leaves it for the next round; no port does nothing", async () => {
+		await must(ask());
+		await must(voidInvoice(deps, seen));
+		expect(await closeCancelledPages(deps, undefined)).toEqual({
+			closed: 0,
+			left: 0,
+		});
+		fake.failNext = ["unavailable"];
+		expect(await closeCancelledPages(deps, fake)).toEqual({
+			closed: 0,
+			left: 1,
+		});
+		expect(await closeCancelledPages(deps, fake)).toEqual({
+			closed: 1,
+			left: 0,
+		});
+		expect(fake.expired).toEqual(["cs_fake_0001"]);
+	});
+
+	test("a page that has lapsed by itself is not asked about", async () => {
+		await must(ask());
+		await must(voidInvoice(deps, seen));
+		deps.clock.advance(24 * 3_600_000);
+		expect(await closeCancelledPages(deps, fake)).toEqual({
+			closed: 0,
+			left: 0,
+		});
 	});
 });

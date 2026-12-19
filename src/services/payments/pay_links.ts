@@ -25,6 +25,7 @@ import {
 import { lockInvoice } from "../office/invoices.js";
 import { messageToContact } from "../office/messages.js";
 import { undoable } from "../office/undo.js";
+import { closeCancelledPages } from "./close_pages.js";
 import { cancelOpenPayLinks } from "./link_rows.js";
 
 /*
@@ -241,7 +242,6 @@ export async function createPayLink(
 			"The payment provider's answer could not be trusted. No link was made.",
 		);
 	}
-	const replaced: string[] = [];
 	const made = await undoable<PayLinkMade>(deps, async (tx, txDeps, must) => {
 		const row = await lockInvoice(tx, input.invoice_id);
 		if (row === undefined) return NONE();
@@ -255,8 +255,7 @@ export async function createPayLink(
 				"not_allowed",
 				"What is owed has changed since you saw it.",
 			);
-		for (const old of await cancelOpenPayLinks(tx, txDeps, row.id))
-			if (old.provider === port.provider) replaced.push(old.session_id);
+		await cancelOpenPayLinks(tx, txDeps, row.id);
 		const zone = deps.config.locale.timezone;
 		const message_id = must(
 			await messageToContact(tx, txDeps, {
@@ -315,8 +314,10 @@ export async function createPayLink(
 			expires_at: page.value.expires_at,
 		});
 	});
-	// Nothing was kept: the page made a moment ago must not take a payment. Kept: the old ones must not.
-	await close(made.ok ? replaced : [session_id]);
+	// Nothing was kept: the page made a moment ago must not take a payment. Kept: the old ones must
+	// not (FL-411: every cancelled page still live is closed, the replaced ones among them).
+	if (made.ok) await closeCancelledPages(deps, port).catch(() => undefined);
+	else await close([session_id]);
 	return made;
 }
 

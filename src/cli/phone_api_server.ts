@@ -53,6 +53,7 @@ import {
 	MINUTE_TICK_MS,
 	ownerMinuteTick,
 } from "../services/owner/minute_tick.js";
+import { closeCancelledPages } from "../services/payments/close_pages.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
@@ -197,6 +198,7 @@ async function main(): Promise<void> {
 		await handle.close();
 		throw new EnvError(pay.problems);
 	}
+	const payments = paymentPortOf(pay.settings);
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
 	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
 	const messages = messagePort(deps);
@@ -225,7 +227,7 @@ async function main(): Promise<void> {
 		website: onboard.website,
 		fact_pointer: onboard.fact_pointer,
 		practice: onboard.practice,
-		payments: paymentPortOf(pay.settings),
+		payments,
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
 	let weekly: ReturnType<typeof setInterval> | undefined;
@@ -258,10 +260,11 @@ async function main(): Promise<void> {
 	resumer.unref();
 	// Each minute: customers' estimate answers are settled (FL-272, D-183), and the weekly brief
 	// (D-167) is sent when due, once across every process; off until the owner picks a day.
-	weekly = setInterval(
-		() => void ownerMinuteTick(deps).catch(() => undefined),
-		MINUTE_TICK_MS,
-	);
+	// FL-411: pay links cancelled anywhere (the computer, the assistant) have their pages closed.
+	weekly = setInterval(() => {
+		void ownerMinuteTick(deps).catch(() => undefined);
+		void closeCancelledPages(deps, payments).catch(() => undefined);
+	}, MINUTE_TICK_MS);
 	weekly.unref();
 	process.stdout.write(
 		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, pay links ${pay.settings.provider}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,

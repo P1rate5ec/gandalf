@@ -28,6 +28,7 @@ import {
 	readPhoto as readJobPhoto,
 } from "../../services/office/photos.js";
 import { settleAnswers } from "../../services/office/quote_answers.js";
+import { closeCancelledPages } from "../../services/payments/close_pages.js";
 import {
 	createPayLink,
 	markOnlinePaymentsSeen,
@@ -464,6 +465,11 @@ export function registerV2Office(
 				method: body.data.method,
 				received_on: body.data.received_on,
 			});
+			// FL-411: a pay link the payment cancelled has its page closed at the provider now.
+			if (done.ok)
+				await closeCancelledPages(services, ctx.payments).catch(
+					() => undefined,
+				);
 			return answer(
 				reply,
 				done,
@@ -486,6 +492,10 @@ export function registerV2Office(
 				invoice_id: req.params.id,
 				...body.data,
 			});
+			if (done.ok)
+				await closeCancelledPages(services, ctx.payments).catch(
+					() => undefined,
+				);
 			return answer(reply, done, done.ok ? { ...done.value } : {});
 		},
 	);
