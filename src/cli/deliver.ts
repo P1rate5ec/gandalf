@@ -134,6 +134,8 @@ export async function runDeliver(
 			ctx.stdout(
 				`${m.id}  ${m.channel} to ${shownAddress(m.to)}  ${m.template}\n    ${words.replace(/\s+/g, " ")}\n`,
 			);
+			// D-179: what the written-draft check found; such a message is approved on the desk.
+			for (const flag of m.flags) ctx.stdout(`    check: ${flag.why}\n`);
 		}
 		return 0;
 	}
@@ -144,6 +146,10 @@ export async function runDeliver(
 		});
 		if (!done.ok) {
 			ctx.stderr(`deliver: not approved (${done.error.code})\n`);
+			if (done.error.code === "flagged")
+				ctx.stderr(
+					`deliver: ${done.error.reasons.join(" ")} Approve it on the approvals page or the phone, where this is shown with it.\n`,
+				);
 			return 1;
 		}
 		ctx.stdout(`deliver: approved ${done.value.message_id}\n`);

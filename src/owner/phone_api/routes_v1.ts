@@ -271,6 +271,14 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 		return {
 			greeting: greetingAt(localHour(now, timezone())),
 			brief: clean(brief.words),
+			// Approved messages unsent past the threshold: a count and the oldest age, no more.
+			sending_stalled:
+				brief.sending_stalled === undefined
+					? null
+					: {
+							count: brief.sending_stalled.count,
+							oldest_minutes: brief.sending_stalled.oldest_minutes,
+						},
 			needs_you: needs,
 			appointments: visits
 				.filter((v) => v.status === "booked")
