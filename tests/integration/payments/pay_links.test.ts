@@ -530,3 +530,39 @@ describe("closing cancelled pages", () => {
 		});
 	});
 });
+
+// FL-412: one event that cannot be settled does not stop the others.
+test("an event that throws is logged by id and left for the next round; the next event is settled", async () => {
+	const made = await must(ask());
+	const first = paid(made, { kind: "checkout_expired", amount_minor: null });
+	await recordPaymentEvent(deps, first);
+	deps.clock.advance(1_000);
+	await recordPaymentEvent(deps, paid(made));
+	let calls = 0;
+	const clock = {
+		...deps.clock,
+		now: () => {
+			calls++;
+			if (calls === 1) throw new Error("boom");
+			return deps.clock.now();
+		},
+	};
+	const warned: Record<string, unknown>[] = [];
+	const counts = await settlePaymentEvents(
+		{ ...deps, clock },
+		{ warn: (fields) => warned.push(fields) },
+	);
+	expect(counts).toEqual({ applied: 1, unapplied: 0, lapsed: 0, unmatched: 0 });
+	expect(warned).toHaveLength(1);
+	expect(warned[0]).toMatchObject({
+		provider_event_id: first.event_id,
+		error_class: "Error",
+	});
+	expect(Object.keys(warned[0] ?? {}).sort()).toEqual([
+		"error_class",
+		"event_id",
+		"provider_event_id",
+	]);
+	// The one that threw is settled on the next round.
+	expect((await settlePaymentEvents(deps)).lapsed).toBe(1);
+});

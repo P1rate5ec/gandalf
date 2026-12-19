@@ -201,7 +201,9 @@ export class PushNotifier {
 		const tokens = await activeTokens(this.deps);
 		if (tokens.length === 0) return { sent: 0, held: 0, dropped: 0 };
 		// D-182: a provider's events are applied first, so money that came in is pushed on this beat.
-		await settlePaymentEvents(this.deps).catch(() => undefined);
+		await settlePaymentEvents(this.deps, this.options.logger).catch(
+			() => undefined,
+		);
 		const open = await openSignals(this.options.sources);
 		const signals = [
 			...open,

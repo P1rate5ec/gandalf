@@ -148,9 +148,18 @@ async function settleOne(
 	});
 }
 
-/** Settles every event not settled yet, oldest first. */
+/** Where an event that could not be settled is told: its id and the error's class, nothing else. */
+export interface SettleLogger {
+	warn(fields: Record<string, unknown>, message: string): void;
+}
+
+/**
+ * Settles every event not settled yet, oldest first. One event that throws is told to the logger
+ * and left unsettled for the next round (FL-412): the events after it are still settled.
+ */
 export async function settlePaymentEvents(
 	deps: ServiceDeps,
+	logger?: SettleLogger,
 ): Promise<Record<PaymentEventOutcome, number>> {
 	const waiting = await deps.db
 		.select({ event: paymentProviderEvents })
@@ -167,8 +176,20 @@ export async function settlePaymentEvents(
 		.limit(200);
 	const counts = { applied: 0, unapplied: 0, lapsed: 0, unmatched: 0 };
 	for (const { event } of waiting) {
-		const outcome = await settleOne(deps, event);
-		if (outcome !== undefined) counts[outcome]++;
+		try {
+			const outcome = await settleOne(deps, event);
+			if (outcome !== undefined) counts[outcome]++;
+		} catch (error) {
+			logger?.warn(
+				{
+					event_id: event.id,
+					provider_event_id: event.eventId,
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+				},
+				"payment event not settled; it is tried again on the next round",
+			);
+		}
 	}
 	return counts;
 }
