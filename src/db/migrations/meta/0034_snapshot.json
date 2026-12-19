@@ -1,6 +1,6 @@
 {
 	"id": "84df03ba-b133-4971-aa84-4b962cb1dd8c",
-	"prevId": "c1ada9bd-acd3-4695-87f6-117c917fdb51",
+	"prevId": "6b6e0004-72d2-4f19-bb13-39ab23f57614",
 	"version": "7",
 	"dialect": "postgresql",
 	"tables": {
@@ -5179,268 +5179,6 @@
 			},
 			"isRLSEnabled": false
 		},
-		"public.blocked_numbers": {
-			"name": "blocked_numbers",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"phone_e164": {
-					"name": "phone_e164",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"call_id": {
-					"name": "call_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"blocked_at": {
-					"name": "blocked_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"unblocked_at": {
-					"name": "unblocked_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				}
-			},
-			"indexes": {
-				"blocked_numbers_live_key": {
-					"name": "blocked_numbers_live_key",
-					"columns": [
-						{
-							"expression": "phone_e164",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"where": "\"blocked_numbers\".\"unblocked_at\" is null",
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"blocked_numbers_phone_check": {
-					"name": "blocked_numbers_phone_check",
-					"value": "\"blocked_numbers\".\"phone_e164\" ~ '^\\+[1-9][0-9]{6,14}$'"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.live_call_request_outcomes": {
-			"name": "live_call_request_outcomes",
-			"schema": "",
-			"columns": {
-				"request_id": {
-					"name": "request_id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"call_id": {
-					"name": "call_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"outcome": {
-					"name": "outcome",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"reason": {
-					"name": "reason",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"at": {
-					"name": "at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				}
-			},
-			"indexes": {
-				"live_call_request_outcomes_call_idx": {
-					"name": "live_call_request_outcomes_call_idx",
-					"columns": [
-						{
-							"expression": "call_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {
-				"live_call_request_outcomes_request_id_live_call_requests_id_fk": {
-					"name": "live_call_request_outcomes_request_id_live_call_requests_id_fk",
-					"tableFrom": "live_call_request_outcomes",
-					"tableTo": "live_call_requests",
-					"columnsFrom": ["request_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				},
-				"live_call_request_outcomes_call_id_calls_id_fk": {
-					"name": "live_call_request_outcomes_call_id_calls_id_fk",
-					"tableFrom": "live_call_request_outcomes",
-					"tableTo": "calls",
-					"columnsFrom": ["call_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"live_call_request_outcomes_outcome_check": {
-					"name": "live_call_request_outcomes_outcome_check",
-					"value": "\"live_call_request_outcomes\".\"outcome\" in ('said', 'refused', 'ended_first')"
-				},
-				"live_call_request_outcomes_reason_check": {
-					"name": "live_call_request_outcomes_reason_check",
-					"value": "\"live_call_request_outcomes\".\"reason\" is null or \"live_call_request_outcomes\".\"reason\" ~ '^[a-z_]{1,40}$'"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.live_call_requests": {
-			"name": "live_call_requests",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"call_id": {
-					"name": "call_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"kind": {
-					"name": "kind",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"text": {
-					"name": "text",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"requested_via": {
-					"name": "requested_via",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"created_at": {
-					"name": "created_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				}
-			},
-			"indexes": {
-				"live_call_requests_call_idx": {
-					"name": "live_call_requests_call_idx",
-					"columns": [
-						{
-							"expression": "call_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						},
-						{
-							"expression": "created_at",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				},
-				"live_call_requests_one_wrap_up_idx": {
-					"name": "live_call_requests_one_wrap_up_idx",
-					"columns": [
-						{
-							"expression": "call_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"where": "\"live_call_requests\".\"kind\" = 'wrap_up'",
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {
-				"live_call_requests_call_id_calls_id_fk": {
-					"name": "live_call_requests_call_id_calls_id_fk",
-					"tableFrom": "live_call_requests",
-					"tableTo": "calls",
-					"columnsFrom": ["call_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"live_call_requests_kind_check": {
-					"name": "live_call_requests_kind_check",
-					"value": "\"live_call_requests\".\"kind\" in ('say', 'wrap_up', 'take_over', 'hand_back')"
-				},
-				"live_call_requests_via_check": {
-					"name": "live_call_requests_via_check",
-					"value": "\"live_call_requests\".\"requested_via\" in ('owner_phone', 'inspection_ui')"
-				},
-				"live_call_requests_text_check": {
-					"name": "live_call_requests_text_check",
-					"value": "(\"live_call_requests\".\"kind\" = 'say') = (\"live_call_requests\".\"text\" is not null) and (\"live_call_requests\".\"text\" is null or char_length(\"live_call_requests\".\"text\") <= 300)"
-				}
-			},
-			"isRLSEnabled": false
-		},
 		"public.change_orders": {
 			"name": "change_orders",
 			"schema": "",
@@ -5862,12 +5600,6 @@
 					"primaryKey": false,
 					"notNull": false
 				},
-				"terms": {
-					"name": "terms",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
 				"currency": {
 					"name": "currency",
 					"type": "text",
@@ -5910,6 +5642,12 @@
 					"primaryKey": false,
 					"notNull": true,
 					"default": "now()"
+				},
+				"terms": {
+					"name": "terms",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {},
@@ -6019,12 +5757,6 @@
 					"primaryKey": false,
 					"notNull": false
 				},
-				"terms": {
-					"name": "terms",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
 				"currency": {
 					"name": "currency",
 					"type": "text",
@@ -6117,6 +5849,12 @@
 					"primaryKey": false,
 					"notNull": true,
 					"default": "now()"
+				},
+				"terms": {
+					"name": "terms",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {
@@ -7005,11 +6743,11 @@
 				},
 				"payments_method_check": {
 					"name": "payments_method_check",
-					"value": "\"payments\".\"method\" in ('cash', 'cheque', 'e_transfer', 'bank_transfer', 'other')"
+					"value": "\"payments\".\"method\" in ('cash', 'cheque', 'e_transfer', 'bank_transfer', 'other', 'card_online')"
 				},
 				"payments_recorded_by_check": {
 					"name": "payments_recorded_by_check",
-					"value": "\"payments\".\"recorded_by\" = 'owner'"
+					"value": "\"payments\".\"recorded_by\" in ('owner', 'payment_provider') and (\"payments\".\"recorded_by\" = 'payment_provider') = (\"payments\".\"method\" = 'card_online')"
 				}
 			},
 			"isRLSEnabled": false
@@ -8745,13 +8483,13 @@
 					"name": "fact_proposals_source_check",
 					"value": "\"fact_proposals\".\"source\" in ('onboarding', 'assistant', 'inspection_ui', 'website')"
 				},
-				"fact_proposals_website_check": {
-					"name": "fact_proposals_website_check",
-					"value": "(\"fact_proposals\".\"source\" = 'website') = (\"fact_proposals\".\"source_url\" is not null and \"fact_proposals\".\"import_id\" is not null)"
-				},
 				"fact_proposals_confirmed_check": {
 					"name": "fact_proposals_confirmed_check",
 					"value": "(\"fact_proposals\".\"state\" = 'confirmed') = (\"fact_proposals\".\"file_sha256\" is not null)"
+				},
+				"fact_proposals_website_check": {
+					"name": "fact_proposals_website_check",
+					"value": "(\"fact_proposals\".\"source\" = 'website') = (\"fact_proposals\".\"source_url\" is not null and \"fact_proposals\".\"import_id\" is not null)"
 				}
 			},
 			"isRLSEnabled": false
@@ -9078,106 +8816,6 @@
 				"unanswered_questions_state_check": {
 					"name": "unanswered_questions_state_check",
 					"value": "\"unanswered_questions\".\"state\" in ('open', 'answered', 'dismissed')"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.website_imports": {
-			"name": "website_imports",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"address": {
-					"name": "address",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"state": {
-					"name": "state",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"outcome": {
-					"name": "outcome",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"pages_json": {
-					"name": "pages_json",
-					"type": "jsonb",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"facts": {
-					"name": "facts",
-					"type": "integer",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"used_model": {
-					"name": "used_model",
-					"type": "boolean",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"started_at": {
-					"name": "started_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"finished_at": {
-					"name": "finished_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				}
-			},
-			"indexes": {
-				"website_imports_started_idx": {
-					"name": "website_imports_started_idx",
-					"columns": [
-						{
-							"expression": "started_at",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"website_imports_state_check": {
-					"name": "website_imports_state_check",
-					"value": "\"website_imports\".\"state\" in ('done', 'failed')"
-				},
-				"website_imports_outcome_check": {
-					"name": "website_imports_outcome_check",
-					"value": "\"website_imports\".\"outcome\" is null or \"website_imports\".\"outcome\" ~ '^[a-z_]{1,40}$'"
-				},
-				"website_imports_address_check": {
-					"name": "website_imports_address_check",
-					"value": "char_length(\"website_imports\".\"address\") between 9 and 300 and \"website_imports\".\"address\" like 'https://%'"
-				},
-				"website_imports_facts_check": {
-					"name": "website_imports_facts_check",
-					"value": "\"website_imports\".\"facts\" >= 0"
 				}
 			},
 			"isRLSEnabled": false
@@ -9655,293 +9293,6 @@
 				"owner_agent_phone_push_tokens_dropped_check": {
 					"name": "owner_agent_phone_push_tokens_dropped_check",
 					"value": "(\"owner_agent_phone_push_tokens\".\"dropped_at\" is null) = (\"owner_agent_phone_push_tokens\".\"dropped_reason\" is null) and (\"owner_agent_phone_push_tokens\".\"dropped_reason\" is null or \"owner_agent_phone_push_tokens\".\"dropped_reason\" in ('device_not_registered', 'unpaired', 'turned_off'))"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.estimate_answer_outcomes": {
-			"name": "estimate_answer_outcomes",
-			"schema": "",
-			"columns": {
-				"answer_id": {
-					"name": "answer_id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"outcome": {
-					"name": "outcome",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"detail": {
-					"name": "detail",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"settled_at": {
-					"name": "settled_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"seen_at": {
-					"name": "seen_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				}
-			},
-			"indexes": {},
-			"foreignKeys": {
-				"estimate_answer_outcomes_answer_id_estimate_answers_id_fk": {
-					"name": "estimate_answer_outcomes_answer_id_estimate_answers_id_fk",
-					"tableFrom": "estimate_answer_outcomes",
-					"tableTo": "estimate_answers",
-					"columnsFrom": ["answer_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"estimate_answer_outcomes_outcome_check": {
-					"name": "estimate_answer_outcomes_outcome_check",
-					"value": "\"estimate_answer_outcomes\".\"outcome\" in ('applied', 'stale', 'question')"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.estimate_answers": {
-			"name": "estimate_answers",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true,
-					"default": "gen_random_uuid()"
-				},
-				"estimate_id": {
-					"name": "estimate_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"version": {
-					"name": "version",
-					"type": "integer",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"version_hash": {
-					"name": "version_hash",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"kind": {
-					"name": "kind",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"signer_name": {
-					"name": "signer_name",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"question": {
-					"name": "question",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"address_hash": {
-					"name": "address_hash",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"answered_at": {
-					"name": "answered_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				}
-			},
-			"indexes": {
-				"estimate_answers_accepted_key": {
-					"name": "estimate_answers_accepted_key",
-					"columns": [
-						{
-							"expression": "estimate_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						},
-						{
-							"expression": "version",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"where": "\"estimate_answers\".\"kind\" = 'accepted'",
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				},
-				"estimate_answers_estimate_idx": {
-					"name": "estimate_answers_estimate_idx",
-					"columns": [
-						{
-							"expression": "estimate_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						},
-						{
-							"expression": "answered_at",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {
-				"estimate_answers_estimate_id_estimates_id_fk": {
-					"name": "estimate_answers_estimate_id_estimates_id_fk",
-					"tableFrom": "estimate_answers",
-					"tableTo": "estimates",
-					"columnsFrom": ["estimate_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"estimate_answers_kind_check": {
-					"name": "estimate_answers_kind_check",
-					"value": "\"estimate_answers\".\"kind\" in ('accepted', 'question')"
-				},
-				"estimate_answers_words_check": {
-					"name": "estimate_answers_words_check",
-					"value": "(\"estimate_answers\".\"kind\" = 'accepted') = (\"estimate_answers\".\"signer_name\" is not null) and (\"estimate_answers\".\"kind\" = 'question') = (\"estimate_answers\".\"question\" is not null)"
-				},
-				"estimate_answers_hash_check": {
-					"name": "estimate_answers_hash_check",
-					"value": "\"estimate_answers\".\"version_hash\" ~ '^[0-9a-f]{64}$' and \"estimate_answers\".\"address_hash\" ~ '^[0-9a-f]{64}$'"
-				},
-				"estimate_answers_version_check": {
-					"name": "estimate_answers_version_check",
-					"value": "\"estimate_answers\".\"version\" >= 1"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.estimate_templates": {
-			"name": "estimate_templates",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true,
-					"default": "gen_random_uuid()"
-				},
-				"name": {
-					"name": "name",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"title": {
-					"name": "title",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"terms": {
-					"name": "terms",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"lines": {
-					"name": "lines",
-					"type": "jsonb",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"created_at": {
-					"name": "created_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "now()"
-				},
-				"updated_at": {
-					"name": "updated_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "now()"
-				},
-				"archived_at": {
-					"name": "archived_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				}
-			},
-			"indexes": {
-				"estimate_templates_name_key": {
-					"name": "estimate_templates_name_key",
-					"columns": [
-						{
-							"expression": "lower(\"name\")",
-							"asc": true,
-							"isExpression": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"where": "\"estimate_templates\".\"archived_at\" is null",
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"estimate_templates_name_check": {
-					"name": "estimate_templates_name_check",
-					"value": "char_length(\"estimate_templates\".\"name\") between 1 and 80"
-				},
-				"estimate_templates_lines_check": {
-					"name": "estimate_templates_lines_check",
-					"value": "jsonb_typeof(\"estimate_templates\".\"lines\") = 'array' and jsonb_array_length(\"estimate_templates\".\"lines\") between 1 and 60"
 				}
 			},
 			"isRLSEnabled": false
@@ -11713,378 +11064,6 @@
 			},
 			"isRLSEnabled": false
 		},
-		"public.business_review_replies": {
-			"name": "business_review_replies",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"review_id": {
-					"name": "review_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"state": {
-					"name": "state",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "'waiting'"
-				},
-				"comment": {
-					"name": "comment",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"comment_sha256": {
-					"name": "comment_sha256",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"written_by": {
-					"name": "written_by",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"styled": {
-					"name": "styled",
-					"type": "boolean",
-					"primaryKey": false,
-					"notNull": true,
-					"default": false
-				},
-				"created_at": {
-					"name": "created_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"expires_at": {
-					"name": "expires_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"decided_at": {
-					"name": "decided_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"posted_at": {
-					"name": "posted_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"result_note": {
-					"name": "result_note",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				}
-			},
-			"indexes": {
-				"business_review_replies_one_waiting": {
-					"name": "business_review_replies_one_waiting",
-					"columns": [
-						{
-							"expression": "review_id",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"where": "\"business_review_replies\".\"state\" = 'waiting'",
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				},
-				"business_review_replies_state_idx": {
-					"name": "business_review_replies_state_idx",
-					"columns": [
-						{
-							"expression": "state",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						},
-						{
-							"expression": "created_at",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {
-				"business_review_replies_review_id_business_reviews_id_fk": {
-					"name": "business_review_replies_review_id_business_reviews_id_fk",
-					"tableFrom": "business_review_replies",
-					"tableTo": "business_reviews",
-					"columnsFrom": ["review_id"],
-					"columnsTo": ["id"],
-					"onDelete": "cascade",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"business_review_replies_state_check": {
-					"name": "business_review_replies_state_check",
-					"value": "\"business_review_replies\".\"state\" in ('waiting', 'posted', 'declined', 'failed', 'withdrawn')"
-				},
-				"business_review_replies_author_check": {
-					"name": "business_review_replies_author_check",
-					"value": "\"business_review_replies\".\"written_by\" in ('code', 'owner')"
-				},
-				"business_review_replies_sha_check": {
-					"name": "business_review_replies_sha_check",
-					"value": "\"business_review_replies\".\"comment_sha256\" ~ '^[0-9a-f]{64}$'"
-				},
-				"business_review_replies_length_check": {
-					"name": "business_review_replies_length_check",
-					"value": "octet_length(\"business_review_replies\".\"comment\") between 1 and 4096"
-				},
-				"business_review_replies_posted_check": {
-					"name": "business_review_replies_posted_check",
-					"value": "(\"business_review_replies\".\"state\" = 'posted') = (\"business_review_replies\".\"posted_at\" is not null)"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.business_reviews": {
-			"name": "business_reviews",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"external_name": {
-					"name": "external_name",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"location": {
-					"name": "location",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"reviewer": {
-					"name": "reviewer",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"rating": {
-					"name": "rating",
-					"type": "integer",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"comment": {
-					"name": "comment",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"written_at": {
-					"name": "written_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"changed_at": {
-					"name": "changed_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"reply_comment": {
-					"name": "reply_comment",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"reply_at": {
-					"name": "reply_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"reply_state": {
-					"name": "reply_state",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"first_seen_at": {
-					"name": "first_seen_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"seen_at": {
-					"name": "seen_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"alert_closed_at": {
-					"name": "alert_closed_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				}
-			},
-			"indexes": {
-				"business_reviews_external_key": {
-					"name": "business_reviews_external_key",
-					"columns": [
-						{
-							"expression": "external_name",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": true,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				},
-				"business_reviews_written_idx": {
-					"name": "business_reviews_written_idx",
-					"columns": [
-						{
-							"expression": "written_at",
-							"isExpression": false,
-							"asc": true,
-							"nulls": "last"
-						}
-					],
-					"isUnique": false,
-					"concurrently": false,
-					"method": "btree",
-					"with": {}
-				}
-			},
-			"foreignKeys": {},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"business_reviews_rating_check": {
-					"name": "business_reviews_rating_check",
-					"value": "\"business_reviews\".\"rating\" is null or \"business_reviews\".\"rating\" between 1 and 5"
-				},
-				"business_reviews_reply_state_check": {
-					"name": "business_reviews_reply_state_check",
-					"value": "\"business_reviews\".\"reply_state\" is null or \"business_reviews\".\"reply_state\" in ('PENDING', 'APPROVED', 'REJECTED')"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.weekly_brief_settings": {
-			"name": "weekly_brief_settings",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "integer",
-					"primaryKey": true,
-					"notNull": true
-				},
-				"enabled": {
-					"name": "enabled",
-					"type": "boolean",
-					"primaryKey": false,
-					"notNull": true,
-					"default": false
-				},
-				"weekday": {
-					"name": "weekday",
-					"type": "integer",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"at": {
-					"name": "at",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"timezone": {
-					"name": "timezone",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"next_run_at": {
-					"name": "next_run_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"last_sent_at": {
-					"name": "last_sent_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"updated_at": {
-					"name": "updated_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true
-				}
-			},
-			"indexes": {},
-			"foreignKeys": {},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {},
-			"policies": {},
-			"checkConstraints": {
-				"weekly_brief_settings_one_check": {
-					"name": "weekly_brief_settings_one_check",
-					"value": "\"weekly_brief_settings\".\"id\" = 1"
-				},
-				"weekly_brief_settings_weekday_check": {
-					"name": "weekly_brief_settings_weekday_check",
-					"value": "\"weekly_brief_settings\".\"weekday\" between 0 and 6"
-				},
-				"weekly_brief_settings_at_check": {
-					"name": "weekly_brief_settings_at_check",
-					"value": "\"weekly_brief_settings\".\"at\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'"
-				},
-				"weekly_brief_settings_next_check": {
-					"name": "weekly_brief_settings_next_check",
-					"value": "\"weekly_brief_settings\".\"enabled\" = (\"weekly_brief_settings\".\"next_run_at\" is not null)"
-				}
-			},
-			"isRLSEnabled": false
-		},
 		"public.owner_routine_runs": {
 			"name": "owner_routine_runs",
 			"schema": "",
@@ -12756,6 +11735,1660 @@
 				"web_inquiries_kind_check": {
 					"name": "web_inquiries_kind_check",
 					"value": "\"web_inquiries\".\"kind\" in ('estimate', 'booking', 'booking_request', 'change_request')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.website_imports": {
+			"name": "website_imports",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"address": {
+					"name": "address",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"state": {
+					"name": "state",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"outcome": {
+					"name": "outcome",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"pages_json": {
+					"name": "pages_json",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"facts": {
+					"name": "facts",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"used_model": {
+					"name": "used_model",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"finished_at": {
+					"name": "finished_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"website_imports_started_idx": {
+					"name": "website_imports_started_idx",
+					"columns": [
+						{
+							"expression": "started_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"website_imports_state_check": {
+					"name": "website_imports_state_check",
+					"value": "\"website_imports\".\"state\" in ('done', 'failed')"
+				},
+				"website_imports_outcome_check": {
+					"name": "website_imports_outcome_check",
+					"value": "\"website_imports\".\"outcome\" is null or \"website_imports\".\"outcome\" ~ '^[a-z_]{1,40}$'"
+				},
+				"website_imports_address_check": {
+					"name": "website_imports_address_check",
+					"value": "char_length(\"website_imports\".\"address\") between 9 and 300 and \"website_imports\".\"address\" like 'https://%'"
+				},
+				"website_imports_facts_check": {
+					"name": "website_imports_facts_check",
+					"value": "\"website_imports\".\"facts\" >= 0"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.live_call_request_outcomes": {
+			"name": "live_call_request_outcomes",
+			"schema": "",
+			"columns": {
+				"request_id": {
+					"name": "request_id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"outcome": {
+					"name": "outcome",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"reason": {
+					"name": "reason",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"at": {
+					"name": "at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"live_call_request_outcomes_call_idx": {
+					"name": "live_call_request_outcomes_call_idx",
+					"columns": [
+						{
+							"expression": "call_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"live_call_request_outcomes_request_id_live_call_requests_id_fk": {
+					"name": "live_call_request_outcomes_request_id_live_call_requests_id_fk",
+					"tableFrom": "live_call_request_outcomes",
+					"tableTo": "live_call_requests",
+					"columnsFrom": ["request_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"live_call_request_outcomes_call_id_calls_id_fk": {
+					"name": "live_call_request_outcomes_call_id_calls_id_fk",
+					"tableFrom": "live_call_request_outcomes",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"live_call_request_outcomes_outcome_check": {
+					"name": "live_call_request_outcomes_outcome_check",
+					"value": "\"live_call_request_outcomes\".\"outcome\" in ('said', 'refused', 'ended_first')"
+				},
+				"live_call_request_outcomes_reason_check": {
+					"name": "live_call_request_outcomes_reason_check",
+					"value": "\"live_call_request_outcomes\".\"reason\" is null or \"live_call_request_outcomes\".\"reason\" ~ '^[a-z_]{1,40}$'"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.live_call_requests": {
+			"name": "live_call_requests",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"kind": {
+					"name": "kind",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"text": {
+					"name": "text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"requested_via": {
+					"name": "requested_via",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"live_call_requests_call_idx": {
+					"name": "live_call_requests_call_idx",
+					"columns": [
+						{
+							"expression": "call_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"live_call_requests_one_wrap_up_idx": {
+					"name": "live_call_requests_one_wrap_up_idx",
+					"columns": [
+						{
+							"expression": "call_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"live_call_requests\".\"kind\" = 'wrap_up'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"live_call_requests_call_id_calls_id_fk": {
+					"name": "live_call_requests_call_id_calls_id_fk",
+					"tableFrom": "live_call_requests",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"live_call_requests_kind_check": {
+					"name": "live_call_requests_kind_check",
+					"value": "\"live_call_requests\".\"kind\" in ('say', 'wrap_up', 'take_over', 'hand_back')"
+				},
+				"live_call_requests_via_check": {
+					"name": "live_call_requests_via_check",
+					"value": "\"live_call_requests\".\"requested_via\" in ('owner_phone', 'inspection_ui')"
+				},
+				"live_call_requests_text_check": {
+					"name": "live_call_requests_text_check",
+					"value": "(\"live_call_requests\".\"kind\" = 'say') = (\"live_call_requests\".\"text\" is not null) and (\"live_call_requests\".\"text\" is null or char_length(\"live_call_requests\".\"text\") <= 300)"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.estimate_answer_outcomes": {
+			"name": "estimate_answer_outcomes",
+			"schema": "",
+			"columns": {
+				"answer_id": {
+					"name": "answer_id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"outcome": {
+					"name": "outcome",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"detail": {
+					"name": "detail",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"settled_at": {
+					"name": "settled_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"seen_at": {
+					"name": "seen_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"estimate_answer_outcomes_answer_id_estimate_answers_id_fk": {
+					"name": "estimate_answer_outcomes_answer_id_estimate_answers_id_fk",
+					"tableFrom": "estimate_answer_outcomes",
+					"tableTo": "estimate_answers",
+					"columnsFrom": ["answer_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"estimate_answer_outcomes_outcome_check": {
+					"name": "estimate_answer_outcomes_outcome_check",
+					"value": "\"estimate_answer_outcomes\".\"outcome\" in ('applied', 'stale', 'question')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.estimate_answers": {
+			"name": "estimate_answers",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"estimate_id": {
+					"name": "estimate_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"version": {
+					"name": "version",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"version_hash": {
+					"name": "version_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"kind": {
+					"name": "kind",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"signer_name": {
+					"name": "signer_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"question": {
+					"name": "question",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"address_hash": {
+					"name": "address_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"answered_at": {
+					"name": "answered_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"estimate_answers_accepted_key": {
+					"name": "estimate_answers_accepted_key",
+					"columns": [
+						{
+							"expression": "estimate_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "version",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"estimate_answers\".\"kind\" = 'accepted'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"estimate_answers_estimate_idx": {
+					"name": "estimate_answers_estimate_idx",
+					"columns": [
+						{
+							"expression": "estimate_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "answered_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"estimate_answers_estimate_id_estimates_id_fk": {
+					"name": "estimate_answers_estimate_id_estimates_id_fk",
+					"tableFrom": "estimate_answers",
+					"tableTo": "estimates",
+					"columnsFrom": ["estimate_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"estimate_answers_kind_check": {
+					"name": "estimate_answers_kind_check",
+					"value": "\"estimate_answers\".\"kind\" in ('accepted', 'question')"
+				},
+				"estimate_answers_words_check": {
+					"name": "estimate_answers_words_check",
+					"value": "(\"estimate_answers\".\"kind\" = 'accepted') = (\"estimate_answers\".\"signer_name\" is not null) and (\"estimate_answers\".\"kind\" = 'question') = (\"estimate_answers\".\"question\" is not null)"
+				},
+				"estimate_answers_hash_check": {
+					"name": "estimate_answers_hash_check",
+					"value": "\"estimate_answers\".\"version_hash\" ~ '^[0-9a-f]{64}$' and \"estimate_answers\".\"address_hash\" ~ '^[0-9a-f]{64}$'"
+				},
+				"estimate_answers_version_check": {
+					"name": "estimate_answers_version_check",
+					"value": "\"estimate_answers\".\"version\" >= 1"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.estimate_templates": {
+			"name": "estimate_templates",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"title": {
+					"name": "title",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"terms": {
+					"name": "terms",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"lines": {
+					"name": "lines",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"archived_at": {
+					"name": "archived_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"estimate_templates_name_key": {
+					"name": "estimate_templates_name_key",
+					"columns": [
+						{
+							"expression": "lower(\"name\")",
+							"asc": true,
+							"isExpression": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"estimate_templates\".\"archived_at\" is null",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"estimate_templates_name_check": {
+					"name": "estimate_templates_name_check",
+					"value": "char_length(\"estimate_templates\".\"name\") between 1 and 80"
+				},
+				"estimate_templates_lines_check": {
+					"name": "estimate_templates_lines_check",
+					"value": "jsonb_typeof(\"estimate_templates\".\"lines\") = 'array' and jsonb_array_length(\"estimate_templates\".\"lines\") between 1 and 60"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.business_review_replies": {
+			"name": "business_review_replies",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"review_id": {
+					"name": "review_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"state": {
+					"name": "state",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'waiting'"
+				},
+				"comment": {
+					"name": "comment",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"comment_sha256": {
+					"name": "comment_sha256",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"written_by": {
+					"name": "written_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"styled": {
+					"name": "styled",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"decided_at": {
+					"name": "decided_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"posted_at": {
+					"name": "posted_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"result_note": {
+					"name": "result_note",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"business_review_replies_one_waiting": {
+					"name": "business_review_replies_one_waiting",
+					"columns": [
+						{
+							"expression": "review_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"business_review_replies\".\"state\" = 'waiting'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"business_review_replies_state_idx": {
+					"name": "business_review_replies_state_idx",
+					"columns": [
+						{
+							"expression": "state",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"business_review_replies_review_id_business_reviews_id_fk": {
+					"name": "business_review_replies_review_id_business_reviews_id_fk",
+					"tableFrom": "business_review_replies",
+					"tableTo": "business_reviews",
+					"columnsFrom": ["review_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"business_review_replies_state_check": {
+					"name": "business_review_replies_state_check",
+					"value": "\"business_review_replies\".\"state\" in ('waiting', 'posted', 'declined', 'failed', 'withdrawn')"
+				},
+				"business_review_replies_author_check": {
+					"name": "business_review_replies_author_check",
+					"value": "\"business_review_replies\".\"written_by\" in ('code', 'owner')"
+				},
+				"business_review_replies_sha_check": {
+					"name": "business_review_replies_sha_check",
+					"value": "\"business_review_replies\".\"comment_sha256\" ~ '^[0-9a-f]{64}$'"
+				},
+				"business_review_replies_length_check": {
+					"name": "business_review_replies_length_check",
+					"value": "octet_length(\"business_review_replies\".\"comment\") between 1 and 4096"
+				},
+				"business_review_replies_posted_check": {
+					"name": "business_review_replies_posted_check",
+					"value": "(\"business_review_replies\".\"state\" = 'posted') = (\"business_review_replies\".\"posted_at\" is not null)"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.business_reviews": {
+			"name": "business_reviews",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"external_name": {
+					"name": "external_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"location": {
+					"name": "location",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"reviewer": {
+					"name": "reviewer",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"rating": {
+					"name": "rating",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"comment": {
+					"name": "comment",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"written_at": {
+					"name": "written_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"changed_at": {
+					"name": "changed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"reply_comment": {
+					"name": "reply_comment",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"reply_at": {
+					"name": "reply_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"reply_state": {
+					"name": "reply_state",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"first_seen_at": {
+					"name": "first_seen_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"seen_at": {
+					"name": "seen_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"alert_closed_at": {
+					"name": "alert_closed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"business_reviews_external_key": {
+					"name": "business_reviews_external_key",
+					"columns": [
+						{
+							"expression": "external_name",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"business_reviews_written_idx": {
+					"name": "business_reviews_written_idx",
+					"columns": [
+						{
+							"expression": "written_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"business_reviews_rating_check": {
+					"name": "business_reviews_rating_check",
+					"value": "\"business_reviews\".\"rating\" is null or \"business_reviews\".\"rating\" between 1 and 5"
+				},
+				"business_reviews_reply_state_check": {
+					"name": "business_reviews_reply_state_check",
+					"value": "\"business_reviews\".\"reply_state\" is null or \"business_reviews\".\"reply_state\" in ('PENDING', 'APPROVED', 'REJECTED')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.weekly_brief_settings": {
+			"name": "weekly_brief_settings",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "integer",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"enabled": {
+					"name": "enabled",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"weekday": {
+					"name": "weekday",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"at": {
+					"name": "at",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"timezone": {
+					"name": "timezone",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"next_run_at": {
+					"name": "next_run_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"last_sent_at": {
+					"name": "last_sent_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"weekly_brief_settings_one_check": {
+					"name": "weekly_brief_settings_one_check",
+					"value": "\"weekly_brief_settings\".\"id\" = 1"
+				},
+				"weekly_brief_settings_weekday_check": {
+					"name": "weekly_brief_settings_weekday_check",
+					"value": "\"weekly_brief_settings\".\"weekday\" between 0 and 6"
+				},
+				"weekly_brief_settings_at_check": {
+					"name": "weekly_brief_settings_at_check",
+					"value": "\"weekly_brief_settings\".\"at\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'"
+				},
+				"weekly_brief_settings_next_check": {
+					"name": "weekly_brief_settings_next_check",
+					"value": "\"weekly_brief_settings\".\"enabled\" = (\"weekly_brief_settings\".\"next_run_at\" is not null)"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.payment_provider_events": {
+			"name": "payment_provider_events",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"provider": {
+					"name": "provider",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"event_id": {
+					"name": "event_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"kind": {
+					"name": "kind",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"session_id": {
+					"name": "session_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"reference": {
+					"name": "reference",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"amount_minor": {
+					"name": "amount_minor",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"currency": {
+					"name": "currency",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"received_at": {
+					"name": "received_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"payment_provider_events_received_idx": {
+					"name": "payment_provider_events_received_idx",
+					"columns": [
+						{
+							"expression": "received_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"payment_provider_events_event_key": {
+					"name": "payment_provider_events_event_key",
+					"nullsNotDistinct": false,
+					"columns": ["provider", "event_id"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"payment_provider_events_kind_check": {
+					"name": "payment_provider_events_kind_check",
+					"value": "\"payment_provider_events\".\"kind\" in ('checkout_paid', 'checkout_expired')"
+				},
+				"payment_provider_events_ids_check": {
+					"name": "payment_provider_events_ids_check",
+					"value": "\"payment_provider_events\".\"provider\" ~ '^[a-z]{2,20}$' and \"payment_provider_events\".\"event_id\" ~ '^[A-Za-z0-9_]{4,200}$' and \"payment_provider_events\".\"session_id\" ~ '^[A-Za-z0-9_]{4,200}$'"
+				},
+				"payment_provider_events_amount_check": {
+					"name": "payment_provider_events_amount_check",
+					"value": "\"payment_provider_events\".\"amount_minor\" is null or \"payment_provider_events\".\"amount_minor\" >= 0"
+				},
+				"payment_provider_events_currency_check": {
+					"name": "payment_provider_events_currency_check",
+					"value": "\"payment_provider_events\".\"currency\" is null or \"payment_provider_events\".\"currency\" ~ '^[A-Z]{3}$'"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.payment_event_outcomes": {
+			"name": "payment_event_outcomes",
+			"schema": "",
+			"columns": {
+				"event_id": {
+					"name": "event_id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"outcome": {
+					"name": "outcome",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"reason": {
+					"name": "reason",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"link_id": {
+					"name": "link_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"settled_at": {
+					"name": "settled_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"payment_event_outcomes_event_id_payment_provider_events_id_fk": {
+					"name": "payment_event_outcomes_event_id_payment_provider_events_id_fk",
+					"tableFrom": "payment_event_outcomes",
+					"tableTo": "payment_provider_events",
+					"columnsFrom": ["event_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"payment_event_outcomes_link_id_invoice_pay_links_id_fk": {
+					"name": "payment_event_outcomes_link_id_invoice_pay_links_id_fk",
+					"tableFrom": "payment_event_outcomes",
+					"tableTo": "invoice_pay_links",
+					"columnsFrom": ["link_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"payment_event_outcomes_outcome_check": {
+					"name": "payment_event_outcomes_outcome_check",
+					"value": "\"payment_event_outcomes\".\"outcome\" in ('applied', 'unapplied', 'lapsed', 'unmatched')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.invoice_pay_links": {
+			"name": "invoice_pay_links",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"invoice_id": {
+					"name": "invoice_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"provider": {
+					"name": "provider",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"session_id": {
+					"name": "session_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"url": {
+					"name": "url",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"amount_minor": {
+					"name": "amount_minor",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"currency": {
+					"name": "currency",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'open'"
+				},
+				"message_id": {
+					"name": "message_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"settled_at": {
+					"name": "settled_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"payment_id": {
+					"name": "payment_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"seen_at": {
+					"name": "seen_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"invoice_pay_links_open_key": {
+					"name": "invoice_pay_links_open_key",
+					"columns": [
+						{
+							"expression": "invoice_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"invoice_pay_links\".\"status\" = 'open'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"invoice_pay_links_invoice_idx": {
+					"name": "invoice_pay_links_invoice_idx",
+					"columns": [
+						{
+							"expression": "invoice_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "created_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"invoice_pay_links_invoice_id_invoices_id_fk": {
+					"name": "invoice_pay_links_invoice_id_invoices_id_fk",
+					"tableFrom": "invoice_pay_links",
+					"tableTo": "invoices",
+					"columnsFrom": ["invoice_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"invoice_pay_links_message_id_outbound_messages_id_fk": {
+					"name": "invoice_pay_links_message_id_outbound_messages_id_fk",
+					"tableFrom": "invoice_pay_links",
+					"tableTo": "outbound_messages",
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"invoice_pay_links_payment_id_payments_id_fk": {
+					"name": "invoice_pay_links_payment_id_payments_id_fk",
+					"tableFrom": "invoice_pay_links",
+					"tableTo": "payments",
+					"columnsFrom": ["payment_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"invoice_pay_links_session_key": {
+					"name": "invoice_pay_links_session_key",
+					"nullsNotDistinct": false,
+					"columns": ["provider", "session_id"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"invoice_pay_links_amount_check": {
+					"name": "invoice_pay_links_amount_check",
+					"value": "\"invoice_pay_links\".\"amount_minor\" > 0"
+				},
+				"invoice_pay_links_currency_check": {
+					"name": "invoice_pay_links_currency_check",
+					"value": "\"invoice_pay_links\".\"currency\" ~ '^[A-Z]{3}$'"
+				},
+				"invoice_pay_links_status_check": {
+					"name": "invoice_pay_links_status_check",
+					"value": "\"invoice_pay_links\".\"status\" in ('open', 'paid', 'unapplied', 'cancelled', 'expired')"
+				},
+				"invoice_pay_links_url_check": {
+					"name": "invoice_pay_links_url_check",
+					"value": "\"invoice_pay_links\".\"url\" like 'https://%'"
+				},
+				"invoice_pay_links_payment_check": {
+					"name": "invoice_pay_links_payment_check",
+					"value": "(\"invoice_pay_links\".\"payment_id\" is not null) = (\"invoice_pay_links\".\"status\" = 'paid')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.owner_job_checklist_templates": {
+			"name": "owner_job_checklist_templates",
+			"schema": "",
+			"columns": {
+				"service_id": {
+					"name": "service_id",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"labels": {
+					"name": "labels",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"owner_job_checklist_templates_service_check": {
+					"name": "owner_job_checklist_templates_service_check",
+					"value": "char_length(\"owner_job_checklist_templates\".\"service_id\") between 1 and 200"
+				},
+				"owner_job_checklist_templates_labels_check": {
+					"name": "owner_job_checklist_templates_labels_check",
+					"value": "jsonb_typeof(\"owner_job_checklist_templates\".\"labels\") = 'array'"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.owner_job_time_entries": {
+			"name": "owner_job_time_entries",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"job_id": {
+					"name": "job_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"worker": {
+					"name": "worker",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"ended_at": {
+					"name": "ended_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"edited_at": {
+					"name": "edited_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"removed_at": {
+					"name": "removed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"owner_job_time_entries_one_running_idx": {
+					"name": "owner_job_time_entries_one_running_idx",
+					"columns": [
+						{
+							"expression": "worker",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"owner_job_time_entries\".\"ended_at\" is null and \"owner_job_time_entries\".\"removed_at\" is null",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"owner_job_time_entries_job_idx": {
+					"name": "owner_job_time_entries_job_idx",
+					"columns": [
+						{
+							"expression": "job_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "started_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"owner_job_time_entries_job_id_jobs_id_fk": {
+					"name": "owner_job_time_entries_job_id_jobs_id_fk",
+					"tableFrom": "owner_job_time_entries",
+					"tableTo": "jobs",
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"owner_job_time_entries_worker_check": {
+					"name": "owner_job_time_entries_worker_check",
+					"value": "\"owner_job_time_entries\".\"worker\" = 'owner'"
+				},
+				"owner_job_time_entries_order_check": {
+					"name": "owner_job_time_entries_order_check",
+					"value": "\"owner_job_time_entries\".\"ended_at\" is null or \"owner_job_time_entries\".\"ended_at\" >= \"owner_job_time_entries\".\"started_at\""
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.owner_job_checklist_items": {
+			"name": "owner_job_checklist_items",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"job_id": {
+					"name": "job_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"label": {
+					"name": "label",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"position": {
+					"name": "position",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"done_at": {
+					"name": "done_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"removed_at": {
+					"name": "removed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"owner_job_checklist_items_job_idx": {
+					"name": "owner_job_checklist_items_job_idx",
+					"columns": [
+						{
+							"expression": "job_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "position",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"owner_job_checklist_items_job_id_jobs_id_fk": {
+					"name": "owner_job_checklist_items_job_id_jobs_id_fk",
+					"tableFrom": "owner_job_checklist_items",
+					"tableTo": "jobs",
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"owner_job_checklist_items_label_check": {
+					"name": "owner_job_checklist_items_label_check",
+					"value": "char_length(\"owner_job_checklist_items\".\"label\") between 1 and 200"
+				},
+				"owner_job_checklist_items_position_check": {
+					"name": "owner_job_checklist_items_position_check",
+					"value": "\"owner_job_checklist_items\".\"position\" >= 0"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.blocked_numbers": {
+			"name": "blocked_numbers",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"phone_e164": {
+					"name": "phone_e164",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"blocked_at": {
+					"name": "blocked_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"unblocked_at": {
+					"name": "unblocked_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {
+				"blocked_numbers_live_key": {
+					"name": "blocked_numbers_live_key",
+					"columns": [
+						{
+							"expression": "phone_e164",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"blocked_numbers\".\"unblocked_at\" is null",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"blocked_numbers_phone_check": {
+					"name": "blocked_numbers_phone_check",
+					"value": "\"blocked_numbers\".\"phone_e164\" ~ '^\\+[1-9][0-9]{6,14}$'"
 				}
 			},
 			"isRLSEnabled": false
