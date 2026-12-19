@@ -27,6 +27,7 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { createLogger } from "../adapters/logging/logger.js";
+import { paymentPortOf } from "../adapters/payments/from_settings.js";
 import {
 	DEFAULT_PHOTO_DIR,
 	FolderPhotoStore,
@@ -56,7 +57,6 @@ import { onboardKit } from "./onboard_kit.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
-import { paymentPortOf } from "./payments.js";
 import { SHUTDOWN_TIMEOUT_MS, stopOnSignals } from "./phone_api_shutdown.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
 import {

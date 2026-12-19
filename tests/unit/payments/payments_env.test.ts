@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
+import {
+	paymentPortOf,
+	paymentWebhookOf,
+} from "../../../src/adapters/payments/from_settings.js";
 import { StripeCheckout } from "../../../src/adapters/payments/stripe_checkout.js";
-import { paymentPortOf, paymentWebhookOf } from "../../../src/cli/payments.js";
 import { loadEnv, SECRET_KEYS } from "../../../src/config/env.js";
 import { paymentsSettings } from "../../../src/config/payments_env.js";
 

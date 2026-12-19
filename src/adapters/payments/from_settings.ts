@@ -1,10 +1,7 @@
-import type {
-	PaymentPort,
-	PaymentWebhookPort,
-} from "../adapters/payments/port.js";
-import { StripeCheckout } from "../adapters/payments/stripe_checkout.js";
-import { stripeWebhook } from "../adapters/payments/stripe_webhook.js";
-import type { PaymentsSettings } from "../config/payments_env.js";
+import type { PaymentsSettings } from "../../config/payments_env.js";
+import type { PaymentPort, PaymentWebhookPort } from "./port.js";
+import { StripeCheckout } from "./stripe_checkout.js";
+import { stripeWebhook } from "./stripe_webhook.js";
 
 /*
  * Online payment by link (D-181): the provider as the settings say, built here so nothing else

@@ -7,6 +7,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { readEmailEvent } from "../adapters/messaging/svix_webhook.js";
+import { paymentWebhookOf } from "../adapters/payments/from_settings.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -26,7 +27,6 @@ import { recordInboundMessage } from "../services/follow_ups/inbound_messages.js
 import { recordPaymentEvent } from "../services/payments/events.js";
 import { deliverySender, deliverySettings } from "./carrier_settings.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
-import { paymentWebhookOf } from "./payments.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
