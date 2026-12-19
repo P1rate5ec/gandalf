@@ -21,6 +21,8 @@ export const REFUSAL_WORDS: Record<string, string> = {
 	photos_off: "Photos are off on the computer. Nothing was added.",
 	too_big: "That photo is over 8 MB even after making it smaller. Try another.",
 	not_a_photo: "That isn't a photo the computer can read (JPEG, PNG or WebP). Nothing was added.",
+	payments_off: "Online payment isn't set up on the computer, so no pay link can be made. Nothing was done.",
+	provider_failed: "The payment provider couldn't make the page just now. Nothing was sent; try again in a minute.",
 	unsupported_currency: "The phone can't record a payment in this currency: the office keeps hundredths. Record it on the computer. Nothing was done.",
 	invalid_input: "The computer didn't accept those details. Nothing was done.",
 	no_hold_end: "Say until when it is held: a time still to come.",

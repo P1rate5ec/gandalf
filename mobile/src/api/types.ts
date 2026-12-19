@@ -382,6 +382,25 @@ export type InvoiceSummary = {
 
 export type Payment = { id: string; amount: Money; method: string; received_at: string; reversed: boolean; reverses_id: string | null };
 
+/**
+ * Online payment by link (contract section "payments", D-181). `waiting`: its message is in Approve;
+ * `approved`: approved, not delivered yet; `sent`: delivered; `paid_online`: paid on the provider's
+ * page and recorded on the invoice; `paid_unapplied`: paid there but NOT recorded (the owner looks).
+ */
+export type PayLinkState = "none" | "waiting" | "approved" | "sent" | "expired" | "paid_online" | "paid_unapplied";
+export type PayLink = {
+	state: PayLinkState;
+	/** A payment provider is set up on the computer: "Send pay link" can work. */
+	available: boolean;
+	amount: Money | null;
+	created_at: string | null;
+	expires_at: string | null;
+	settled_at: string | null;
+	/** False: a payment came in on it that the owner has not looked at. */
+	seen: boolean;
+};
+export type PayLinkChannel = "sms" | "email";
+
 export type Invoice = {
 	id: string;
 	number: number;
@@ -404,6 +423,8 @@ export type Invoice = {
 	disputed: boolean;
 	lines: Line[];
 	payments: Payment[];
+	/** Absent on a computer from before online payment (2026-12-19). */
+	pay_link?: PayLink;
 };
 
 export type PaymentMethod = "cash" | "cheque" | "e_transfer" | "bank_transfer" | "other";
@@ -554,6 +575,8 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, Quo
 	recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string): Promise<{ payment_id: string; state: string; due_minor: number; due: Money }>;
 	voidInvoice(id: string, seen: SeenInvoice): Promise<{ invoice_id: string }>;
 	disputeInvoice(id: string, disputed: boolean): Promise<{ invoice_id: string }>;
+	sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel): Promise<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>;
+	payLinkSeen(id: string): Promise<{ seen: number }>;
 	stockItem(id: string): Promise<StockDetail>;
 	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */
 	photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto>;

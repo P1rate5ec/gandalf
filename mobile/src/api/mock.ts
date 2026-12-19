@@ -47,6 +47,8 @@ import type {
 	MoneyView,
 	NeedsYou,
 	OwnerAlert,
+	PayLink,
+	PayLinkChannel,
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
@@ -67,6 +69,9 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+
+/** What an invoice shows before any pay link (the practice computer has a provider: "Send pay link" works). */
+const NO_PAY_LINK: PayLink = { state: "none", available: true, amount: null, created_at: null, expires_at: null, settled_at: null, seen: true };
 
 const CAD = (minor: number): Money => ({ minor, currency: "CAD" });
 
@@ -906,7 +911,7 @@ export class MockGandalf implements GandalfApi {
 	async invoice(id: string) {
 		const i = this.state.invoices.find((x) => x.id === id);
 		if (!i) refuse(404, "not_found", "There is no such invoice.");
-		return this.wait(i);
+		return this.wait({ ...i, pay_link: i.pay_link ?? NO_PAY_LINK });
 	}
 
 	private seenInvoice(id: string, seen: SeenInvoice): Invoice {
@@ -970,6 +975,41 @@ export class MockGandalf implements GandalfApi {
 		i.overdue = false;
 		this.event();
 		return this.wait({ invoice_id: i.id });
+	}
+
+	/** As built 2026-12-19 (D-181): a practice page for what is owed; the message waits in Approve. */
+	async sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel) {
+		const i = this.seenInvoice(id, seen);
+		if (i.state !== "issued" && i.state !== "part_paid") refuse(409, "invalid_transition", "Only an issued invoice that is not fully paid gets a pay link.");
+		if (i.balance.minor !== balanceMinor) refuse(409, "changed", "What is owed has changed since you saw it.");
+		const c = this.state.contacts.find((x) => x.id === i.contact_id);
+		const to = channel === "sms" ? c?.phone : c?.email;
+		if (!to) refuse(422, "invalid_input", `This customer has no ${channel === "sms" ? "number" : "email"}.`);
+		const link_id = U(8500 + ++this.state.seq);
+		const message_id = U(8000 + ++this.state.seq);
+		const url = `https://pay.example.test/c/practice_${this.state.seq}`;
+		this.state.messages.push({
+			id: message_id,
+			contact_id: i.contact_id,
+			channel,
+			to: channel === "sms" ? to.replace(/[^\d+]/g, "") : to,
+			name: i.contact,
+			template: "invoice_pay_link",
+			body: `You can pay invoice no. ${i.number} online:\n${url}\nThe card is typed on the payment page only. Please never send a card number by message.`,
+			document: { kind: "invoice", number: i.number, version: 1, total: i.total },
+		});
+		const now = this.now();
+		const expires_at = new Date(now.getTime() + 23 * 3_600_000).toISOString();
+		i.pay_link = { state: "waiting", available: true, amount: i.balance, created_at: now.toISOString(), expires_at, settled_at: null, seen: true };
+		this.event();
+		return this.wait({ invoice_id: i.id, link_id, message_id, amount: i.balance, expires_at });
+	}
+
+	async payLinkSeen(id: string) {
+		const i = this.state.invoices.find((x) => x.id === id);
+		const unseen = i?.pay_link && !i.pay_link.seen ? 1 : 0;
+		if (i?.pay_link) i.pay_link = { ...i.pay_link, seen: true };
+		return this.wait({ seen: unseen });
 	}
 
 	async disputeInvoice(id: string, disputed: boolean) {
