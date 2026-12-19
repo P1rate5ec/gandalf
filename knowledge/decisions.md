@@ -1659,3 +1659,25 @@ still his to check.
   download, after asking), never a system package without asking, never a login or a key; the cluster is
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
+
+- **D-185 Job checklists are the owner's own lines, with saved lists by job type (2026-12-19, lane
+  jobsched).** For the competitor matrix row "Scheduling, dispatch, job checklists, time tracking" (P1).
+  (1) A checklist line is one line of the owner's words (1 to 200 characters, no control character, no card
+  number), at most 100 per job; removed lines keep their row out of view (the office role holds no DELETE);
+  the words are blanked when the job's contact is erased. (2) A "template" is only what the owner saved from
+  a job for that job's type (`jobs.service_id`); nothing is made up, a type with nothing saved offers
+  nothing, and saved lines are added to a job only when he asks (lines it already has are skipped). (3) The
+  tables are `owner_job_...` and the public role has no grant on them. (4) Adding and ticking may wait in the
+  phone's field queue (replay key; the tick carries the time it was done); reorder, remove and templates
+  need the computer. Limits FL-390, FL-391, FL-395.
+
+- **D-186 Time tracking is the owner's own clock, UTC inside, corrections audited (2026-12-19, lane
+  jobsched).** (1) There is no crew or staff record, so none is invented: only the owner is clocked, one
+  clock at a time (a partial unique index decides a race); `worker` is kept on each entry for a later crew
+  record (FL-392). (2) Entries are UTC instants; the office and the phone show and take wall times in the
+  business's zone (a skipped wall time is refused, a repeated one is the earlier). (3) The job's total is
+  the closed entries; the phone adds the running clock on screen. (4) Every clock in, clock out, correction
+  and removal is one audit row with the times before and after; removing keeps the row. (5) Clock in and out
+  may wait in the field queue with the time the owner tapped (at most seven days back, two minutes ahead);
+  the phone always sends `at`, so a live send and its replay are the same bytes. Corrections are never
+  queued. Limits FL-392 to FL-399.

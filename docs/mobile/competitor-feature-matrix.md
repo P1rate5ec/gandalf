@@ -70,7 +70,7 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | Take card payments, tap-to-pay, auto-pay | Jobber, Housecall Pro, Podium | Pay link or tap phone | Gap (card data must never reach model) | P1 (via payment adapter) |
 | Customer financing | Housecall Pro (Klarna, Wisetack) | Offer financing on quote | Gap | P2 |
 | QuickBooks / FreshBooks sync | Myco, Jobber, Housecall Pro | Two-way accounting sync | Gap | P1 |
-| Scheduling, dispatch, job checklists, time tracking | Jobber, Housecall Pro, Workiz, ServiceTitan | Calendar, assign crew | Partial: jobs, scheduling, calendar domain | P1 |
+| Scheduling, dispatch, job checklists, time tracking | Jobber, Housecall Pro, Workiz, ServiceTitan | Calendar, assign crew | Partial: jobs, scheduling, calendar domain; since 2026-12-19 (lane jobsched, simulation only) per-job checklists with saved lists by job type and the owner's own clock (in/out, running timer, total, audited corrections) on the phone's job screen and the office job page. No crew record, so no crew assignment or crew time (FL-392); no dispatch board (FL-396) | P1 |
 | Voice job notes from the field | Jobber AI Voice, Workiz "Hey Genius" | Speak to update a job | Partial: owner voice desk | **P0** (mic everywhere) |
 | Job photos, upload retry on weak signal | Housecall Pro, Jobber | Camera into job, queued upload | Have: lead photos, photo store | **P0** (camera + offline queue) |
 | Review requests after the job | Myco, Sameday, Jobber add-on, Podium | Thank-you text with review link | Have: review follow-up builders | **P0** |
