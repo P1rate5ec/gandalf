@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, max, or } from "drizzle-orm";
 import {
 	calls,
 	callTurns,
@@ -16,6 +16,7 @@ import {
 import { FactLedger } from "../../domain/safety/fact_ledger.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 import { ownerLineProblem } from "../../domain/safety/owner_line.js";
+import { HELD_CHAT_IDLE_MS } from "../../domain/shared/chat_hold.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { WEB_CHAT_PROVIDER } from "../../domain/shared/web_forms.js";
 import { recordAudit } from "../audit.js";
@@ -41,7 +42,11 @@ import { upsertTaskForCall } from "../tasks.js";
 
 /** A call with no new turn for this long is not shown as live (the brain's idle limit). */
 export const LIVE_IDLE_MS = 15 * 60_000;
-/** Nothing older than this is live, whatever its row says (a row the brain never closed). */
+/**
+ * Nothing older than this is live, whatever its row says (a row the brain never closed).
+ * D-190: a web chat the owner holds is the exception: it is live while its last turn is younger
+ * than HELD_CHAT_IDLE_MS, however long ago it began (the brain keeps it for as long).
+ */
 export const LIVE_MAX_AGE_MS = 2 * 60 * 60_000;
 const MAX_LIVE = 50;
 const MAX_TURNS = 200;
@@ -187,7 +192,8 @@ const clip = (text: string, n: number): string =>
 async function requestsOf(
 	deps: ServiceDeps,
 	call_id: string,
-	ended: boolean,
+	/** Whether the call is over, given whether the owner holds it (a held chat lives longer). */
+	isEnded: (held: boolean) => boolean,
 ): Promise<{
 	views: LiveRequestView[];
 	/** The brain has put the owner in the chat (a take-over it carried out, not handed back). */
@@ -214,6 +220,10 @@ async function requestsOf(
 		.orderBy(asc(liveCallRequests.createdAt), asc(liveCallRequests.id))
 		.limit(100);
 	let held = false;
+	for (const row of rows)
+		if (row.outcome === "said" && row.kind === "take_over") held = true;
+		else if (row.outcome === "said" && row.kind === "hand_back") held = false;
+	const ended = isEnded(held);
 	let holding = false;
 	let wrapUp = false;
 	const views = rows.map((row): LiveRequestView => {
@@ -225,8 +235,6 @@ async function requestsOf(
 					: row.outcome === "ended_first" || ended
 						? "not_reached"
 						: "waiting";
-		if (state === "said" && row.kind === "take_over") held = true;
-		if (state === "said" && row.kind === "hand_back") held = false;
 		if (state === "said" || state === "waiting") {
 			if (row.kind === "take_over") holding = true;
 			if (row.kind === "hand_back") holding = false;
@@ -296,18 +304,25 @@ async function lastActivity(
 	);
 }
 
-const isLive = (row: CallRow, last: Date, now: number): boolean =>
+/** Whether the owner holds this chat now; a call that is not a web chat is never held. */
+const heldNow = async (deps: ServiceDeps, row: CallRow): Promise<boolean> =>
+	channelOf(row.provider) === "web_chat" &&
+	(await requestsOf(deps, row.id, () => false)).held;
+
+const isLive = (row: CallRow, last: Date, now: number, held = false): boolean =>
 	row.endedAt === null &&
-	now - row.startedAt.getTime() <= LIVE_MAX_AGE_MS &&
-	now - last.getTime() <= LIVE_IDLE_MS;
+	(held && channelOf(row.provider) === "web_chat"
+		? now - last.getTime() < HELD_CHAT_IDLE_MS
+		: now - row.startedAt.getTime() <= LIVE_MAX_AGE_MS &&
+			now - last.getTime() <= LIVE_IDLE_MS);
 
 async function summaryOf(
 	deps: ServiceDeps,
 	row: CallRow,
 	last: Date,
+	held: boolean,
 ): Promise<LiveCallSummary & { intent_lines: string[] }> {
 	const intent_lines = await intentLines(deps, row.id, row.urgent);
-	const { held } = await requestsOf(deps, row.id, row.endedAt !== null);
 	return {
 		id: row.id,
 		channel: channelOf(row.provider),
@@ -334,7 +349,11 @@ export async function listLiveCalls(
 		and(
 			isNull(calls.endedAt),
 			eq(calls.direction, "inbound"),
-			gt(calls.startedAt, new Date(now - LIVE_MAX_AGE_MS)),
+			// D-190: a chat the owner holds may have begun longer ago (isLive decides).
+			or(
+				gt(calls.startedAt, new Date(now - LIVE_MAX_AGE_MS)),
+				eq(calls.provider, WEB_CHAT_PROVIDER),
+			),
 		),
 	);
 	const last = await lastActivity(
@@ -344,8 +363,14 @@ export async function listLiveCalls(
 	const out: LiveCallSummary[] = [];
 	for (const row of rows) {
 		const at = last.get(row.id) ?? row.startedAt;
-		if (!isLive(row, at, now)) continue;
-		const { intent_lines: _, ...summary } = await summaryOf(deps, row, at);
+		const held = await heldNow(deps, row);
+		if (!isLive(row, at, now, held)) continue;
+		const { intent_lines: _, ...summary } = await summaryOf(
+			deps,
+			row,
+			at,
+			held,
+		);
 		out.push(summary);
 	}
 	return out;
@@ -362,8 +387,13 @@ export async function liveCallView(
 	if (row === undefined) return undefined;
 	const now = deps.clock.now().getTime();
 	const at = (await lastActivity(deps, [row.id])).get(row.id) ?? row.startedAt;
-	const live = isLive(row, at, now);
-	const summary = await summaryOf(deps, row, at);
+	const { views, held, holding, wrapUp } = await requestsOf(
+		deps,
+		row.id,
+		(heldNow) => !isLive(row, at, now, heldNow),
+	);
+	const live = isLive(row, at, now, held);
+	const summary = await summaryOf(deps, row, at, held);
 	const turnRows = await deps.db
 		.select({
 			seq: callTurns.seq,
@@ -391,11 +421,6 @@ export async function liveCallView(
 			: [],
 	);
 	const last_seq = turnRows.reduce((m, t) => Math.max(m, t.seq), after);
-	const { views, held, holding, wrapUp } = await requestsOf(
-		deps,
-		row.id,
-		!live,
-	);
 	const chat = summary.channel === "web_chat";
 	return {
 		...summary,
@@ -426,7 +451,8 @@ async function liveRow(
 	const [row] = await callRows(deps, and(eq(calls.id, call_id)));
 	if (row === undefined) return err({ code: "not_found" });
 	const at = (await lastActivity(deps, [row.id])).get(row.id) ?? row.startedAt;
-	if (!isLive(row, at, deps.clock.now().getTime()))
+	const held = await heldNow(deps, row);
+	if (!isLive(row, at, deps.clock.now().getTime(), held))
 		return err({ code: "not_live" });
 	return ok(row);
 }
@@ -501,7 +527,7 @@ export async function askSay(
 	if (problem !== undefined) return err({ code: "bad_words", reason: problem });
 	const found = await liveRow(deps, call_id);
 	if (!found.ok) return found;
-	const { wrapUp } = await requestsOf(deps, call_id, false);
+	const { wrapUp } = await requestsOf(deps, call_id, () => false);
 	if (wrapUp) return err({ code: "not_live" });
 	return insertRequest(deps, found.value, "say", via, text.trim());
 }
@@ -517,7 +543,7 @@ export async function askHold(
 	if (!found.ok) return found;
 	if (channelOf(found.value.provider) !== "web_chat")
 		return err({ code: "not_chat" });
-	const { holding, wrapUp } = await requestsOf(deps, call_id, false);
+	const { holding, wrapUp } = await requestsOf(deps, call_id, () => false);
 	if (wrapUp) return err({ code: "not_live" });
 	if (kind === "take_over" && holding) return err({ code: "already_asked" });
 	if (kind === "hand_back" && !holding) return err({ code: "not_held" });
