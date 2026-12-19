@@ -23,6 +23,7 @@
  *                        (src/owner/estimate_drafter.ts, D-166)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
+
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { createLogger } from "../adapters/logging/logger.js";
@@ -35,6 +36,7 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { paymentsSettings } from "../config/payments_env.js";
 import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
 import { estimateDrafterOf } from "../owner/estimate_drafter.js";
@@ -54,6 +56,7 @@ import { onboardKit } from "./onboard_kit.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
+import { paymentPortOf } from "./payments.js";
 import { SHUTDOWN_TIMEOUT_MS, stopOnSignals } from "./phone_api_shutdown.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
 import {
@@ -187,6 +190,12 @@ async function main(): Promise<void> {
 		await handle.close();
 		throw new EnvError([...onboard.problems]);
 	}
+	// D-181: online payment by link, off unless Bobby set a provider and its key.
+	const pay = paymentsSettings(process.env);
+	if (pay.problems.length > 0) {
+		await handle.close();
+		throw new EnvError(pay.problems);
+	}
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
 	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
 	const messages = messagePort(deps);
@@ -215,6 +224,7 @@ async function main(): Promise<void> {
 		website: onboard.website,
 		fact_pointer: onboard.fact_pointer,
 		practice: onboard.practice,
+		payments: paymentPortOf(pay.settings),
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
 	let weekly: ReturnType<typeof setInterval> | undefined;
@@ -252,7 +262,7 @@ async function main(): Promise<void> {
 	);
 	weekly.unref();
 	process.stdout.write(
-		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, pay links ${pay.settings.provider}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
 }
 
