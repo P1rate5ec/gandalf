@@ -28,6 +28,7 @@ export const AGENT_ROSTER: readonly AgentRole[] = [
 		title: "Public receptionist",
 		tools: [
 			"get_business_info",
+			"check_service_area",
 			"find_appointment_slots",
 			"book_appointment",
 			"save_caller_details",
