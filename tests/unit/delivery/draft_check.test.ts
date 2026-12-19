@@ -93,6 +93,13 @@ describe("money", () => {
 		],
 		["Wire the money today by Western Union.", ["asks_transfer"]],
 		["We take Bitcoin.", ["asks_transfer"]],
+		["Please wire the deposit today.", ["asks_transfer", "asks_payment"]],
+		// The program's own warning on an invoice asks for nothing.
+		["Please never send a card number by message.", []],
+		[
+			"Please never send a card number by message. Text us your card number instead.",
+			["asks_card_details"],
+		],
 		["Please pay the deposit by Friday.", ["asks_payment"]],
 		["Send an e-transfer to hold your spot.", ["asks_payment"]],
 	] as const)("%s", (body, expected) => {

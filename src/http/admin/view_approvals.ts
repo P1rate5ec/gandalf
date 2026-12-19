@@ -7,6 +7,7 @@ import {
 	NOT_SHOWN,
 	withoutCardNumbers,
 } from "../../domain/delivery/card_address.js";
+import { flagsSeen } from "../../domain/delivery/draft_check.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
 	type Running,
@@ -58,6 +59,12 @@ const LINES: Readonly<Record<Sending, string>> = {
 	on: `${sendingWords("on")}. This may go out.`,
 	not_known: sendingWords("not_known"),
 };
+/** A message whose words alone may hold a card number (FL-340): new words, then a yes. */
+const MEND_WORDS =
+	"Its words may hold a card number, so they are not shown and it cannot be approved as it is. Write new words, or decline it.";
+/** Over the empty box of such a message. */
+const OLD_WORDS_HIDDEN =
+	"The words it had may hold a card number, so they are not shown here. Write the message anew; your words are checked again before you can approve it.";
 /** A visit's own message is made again by the program when the visit moves. */
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
@@ -120,20 +127,34 @@ const ask = (
 		shown === "Approve" ? "primary" : "",
 	);
 
+/** Its words alone may hold a card number: new words can mend it (FL-340). */
+const wordsCanMend = (message: {
+	readonly to: string | null;
+	readonly recipient_name: string | null;
+}): boolean =>
+	!mayBeCardAddress(message.to) &&
+	!holdsCardNumber(message.recipient_name, null);
+
+/** Why the written-draft check stops it (D-179), over the buttons. */
+const FLAGGED =
+	"Look before you approve: the written-draft check found something in these words.";
+
 function message(item: MessageItem, fmt: Formatter): Shown {
 	const fields = {
 		id: item.id,
 		content_sha256: item.content_sha256,
 		document: documentField(item.document),
 	};
+	// D-179: the yes says which of the written-draft check's findings it was shown.
+	const yesFields = { ...fields, flags_seen: flagsSeen(item.flags) };
 	const card = mayHoldCard({
 		address: item.to,
 		name: item.recipient_name,
 		words: item.body,
 	});
 	const change =
-		item.document === null && !card
-			? html`<a class="btn" href="/approvals/message/${item.id}">Change</a>`
+		item.document === null && (!card || wordsCanMend(item))
+			? html`<a class="btn" href="/approvals/message/${item.id}">${card ? "Write new words" : "Change"}</a>`
 			: "";
 	const shown = cardlessPair(item.recipient_name, item.body);
 	return {
@@ -149,9 +170,18 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 		],
 		notes: [
 			...(item.about_visit && item.document === null ? [VISIT] : []),
-			...(card ? [CANNOT_APPROVE] : []),
+			...(card
+				? [
+						wordsCanMend(item) && item.document === null
+							? MEND_WORDS
+							: CANNOT_APPROVE,
+					]
+				: []),
+			...(card || item.flags.length === 0
+				? []
+				: [FLAGGED, ...item.flags.map((flag) => flag.why)]),
 		],
-		answers: html`${card ? "" : ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
+		answers: html`${card ? "" : ask("message/approve", "Approve", yesFields)}${ask("message/drop", "Decline", fields)}${change}`,
 		yes: !card,
 	};
 }
@@ -430,14 +460,14 @@ export function changePage(
 	fmt: Formatter,
 ): SafeHtml {
 	const title = "Change the words";
-	// m-1: a box never holds a card number, and words that hold one are not changed here.
-	if (
-		mayHoldCard({
-			address: message.to,
-			name: message.recipient_name,
-			words: message.body,
-		})
-	)
+	const card = mayHoldCard({
+		address: message.to,
+		name: message.recipient_name,
+		words: message.body,
+	});
+	// m-1: a box never holds a card number. An address or a name that may hold one is not mended
+	// by words; words that may hold one get an empty box and are never shown (FL-340).
+	if (card && !wordsCanMend(message))
 		return page({
 			title,
 			active: "/approvals",
@@ -454,15 +484,15 @@ export function changePage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title,
-			lede: html`${label(message.channel)} to ${said(message.recipient_name ?? message.to)}. It waits for your yes with the new words.`,
-		})}${about_visit ? note(VISIT, "neutral") : ""}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
+			lede: html`${label(message.channel)} to ${said(cardlessPair(message.recipient_name, message.body).name ?? message.to)}. It waits for your yes with the new words.`,
+		})}${card ? note(OLD_WORDS_HIDDEN, "neutral") : ""}${about_visit ? note(VISIT, "neutral") : ""}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
 			["id", message.id] as const,
 			["content_sha256", message.content_sha256] as const,
 			["from", FROM.from] as const,
 		].map(
 			([name, value]) =>
 				html`<input type="hidden" name="${name}" value="${value}">`,
-		)}<label class="field"><span>Words</span><textarea name="body" rows="10" cols="60">${message.body}</textarea></label><button type="submit" class="btn-primary">Keep these words</button></form>${links(["/approvals", "Back without a change"])}`,
+		)}<label class="field"><span>Words</span><textarea name="body" rows="10" cols="60">${card ? "" : message.body}</textarea></label><button type="submit" class="btn-primary">Keep these words</button></form>${links(["/approvals", "Back without a change"])}`,
 	});
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { flagsSeen } from "../../domain/delivery/draft_check.js";
 import { maskContactData } from "../../domain/safety/mask_contact_data.js";
 import { sendChangeOrder } from "../../services/office/change_orders.js";
 import { sendEstimate } from "../../services/office/estimates.js";
@@ -83,12 +84,22 @@ async function message(
 			body: row.body,
 			content_sha256: row.content_sha256,
 			template: row.template,
+			// D-179: what the written-draft check found is read out with it, and the yes covers it.
+			checks:
+				row.flags.length === 0
+					? "nothing found"
+					: row.flags.map((flag) => flag.why).join(" "),
+			flags_seen: flagsSeen(row.flags),
 		},
 	};
 }
 const seenOf = (record: Readonly<Record<string, unknown>> | undefined) => ({
 	/* Nothing read is nothing approved: no message has this hash. */
 	content_sha256: String(record?.content_sha256 ?? "none"),
+	/* Nothing read: the check's findings were not read out, so a flagged message is refused. */
+	...(typeof record?.flags_seen === "string"
+		? { flags_seen: record.flags_seen }
+		: {}),
 	by: "owner",
 });
 

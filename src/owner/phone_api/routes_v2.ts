@@ -408,6 +408,14 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 						"has_document",
 						"This message carries a document: make a new version of it.",
 					);
+				case "holds_card":
+					// FL-340: new words cannot mend an address or a name that may hold a card number.
+					return send(
+						reply,
+						409,
+						"holds_card",
+						"Its address or the person's name may hold a card number. Decline it.",
+					);
 				case "not_found":
 				case "not_waiting":
 					return send(reply, 404, "not_found", "No such message waits.");

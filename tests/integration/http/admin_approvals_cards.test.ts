@@ -112,14 +112,10 @@ async function draftWith(over: {
 }
 
 describe("a waiting message that may hold a card number", () => {
+	// FL-340: words alone that may hold one get an empty box instead (admin_approvals_mend.test.ts).
 	test.each([
 		["an address stored with its country code", { to: `+1${CARD}` }],
-		["words", { body: `Pay with ${CARD} please.` }],
 		["the person's name", { name: `Ada ${CARD}` }],
-		[
-			"a card split between the name and the words",
-			{ name: "Ada 4111 1111", body: "1111 1111 is the rest." },
-		],
 	] as const)(
 		"%s: shown without it, with no Approve and no Change",
 		async (_, over) => {

@@ -104,12 +104,19 @@ function otherNumbers(text: string, own: readonly string[]): string[] {
 	return found;
 }
 
+/*
+ * The program's own warning ("Please never send a card number by message.") asks for nothing; it
+ * is read past. Only a plain "never / do not send ... a card number" is: anything else is checked.
+ */
+const CARD_WARNING =
+	/\b(?:never|do\s+not|don'?t)\s+(?:send|share|give|text|email)\s+(?:us\s+)?(?:a\s+|your\s+|any\s+)?card\s+numbers?(?:\s+by\s+(?:message|text|e-?mail))?/gi;
+
 const CARD_DETAILS =
 	/\b(?:card\s+(?:numbers?|details|info(?:rmation)?)|(?:credit|debit|bank)\s+cards?|cvv|cvc|security\s+code|expiry(?:\s+date)?|expiration\s+date|card\s+on\s+file)\b/i;
 const GIFT_CARD =
 	/\b(?:gift\s*cards?|gift\s+certificates?|vouchers?|prepaid\s+cards?|(?:itunes|google\s+play|steam|amazon|apple)\s+cards?)\b/i;
 const TRANSFER =
-	/\b(?:wire(?:d|\s+transfers?|\s+the\s+(?:money|funds)|\s+(?:it|us|me))|western\s+union|money\s*gram|money\s+orders?|bank\s+transfers?|bitcoins?|btc|crypto(?:currency|currencies)?|usdt|ethereum|zelle|cash\s*app|venmo|paypal)\b/i;
+	/\b(?:wire(?:d|\s+transfers?|\s+(?:the\s+|your\s+|a\s+)?(?:money|funds|deposit|payment|balance)|\s+(?:it|us|me))|western\s+union|money\s*gram|money\s+orders?|bank\s+transfers?|bitcoins?|btc|crypto(?:currency|currencies)?|usdt|ethereum|zelle|cash\s*app|venmo|paypal)\b/i;
 const PAYMENT =
 	/\b(?:pay|pays|paying|payments?|prepay|deposits?|e-?transfers?|interac|(?:amount|balance)\s+(?:due|owing|owed)|send\s+(?:us\s+|me\s+)?(?:the\s+)?(?:money|funds))\b/i;
 
@@ -135,7 +142,7 @@ export function checkDraft(body: string, rules: DraftRules): DraftFlag[] {
 			code: "other_number",
 			why: `It has a phone number that is not yours and not this person's${ending(number)}.`,
 		});
-	if (CARD_DETAILS.test(text))
+	if (CARD_DETAILS.test(text.replace(CARD_WARNING, " ")))
 		flags.push({
 			code: "asks_card_details",
 			why: "It speaks of card details. A card number is never asked for in a message.",
@@ -159,5 +166,7 @@ export function checkDraft(body: string, rules: DraftRules): DraftFlag[] {
 }
 
 /** The codes, in the order found, as one word: what a yes says it saw. */
-export const flagsSeen = (flags: readonly DraftFlag[]): string =>
+export const flagsSeen = (
+	flags: readonly { readonly code: string }[],
+): string =>
 	flags.length === 0 ? "none" : flags.map((flag) => flag.code).join(",");

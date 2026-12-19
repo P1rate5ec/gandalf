@@ -18,6 +18,14 @@ export interface WaitingWords {
 	readonly contact_id: string | null;
 	readonly recipient_name: string | null;
 	readonly content_sha256: string;
+	/** What the written-draft check finds in the words now (D-179); shown beside a yes. */
+	readonly flags?: readonly DraftFlagShown[];
+}
+
+/** One thing the written-draft check found (D-179): its code, and why, in the program's words. */
+export interface DraftFlagShown {
+	readonly code: string;
+	readonly why: string;
 }
 
 /** What was on the screen: both parts are always compared. */
@@ -26,6 +34,8 @@ export interface MessageAnswer {
 	readonly content_sha256: string;
 	/** null: it was shown without one. */
 	readonly document: DocumentSeen | null;
+	/** The written-draft check's codes that were shown with it (`flagsSeen`); left out: none were. */
+	readonly flags_seen?: string | undefined;
 }
 
 export type AnswerError =
@@ -39,7 +49,9 @@ export type AnswerError =
 				| "has_document"
 				| "holds_card";
 	  }
-	| { readonly code: "document_refused"; readonly message: string };
+	| { readonly code: "document_refused"; readonly message: string }
+	/** The written-draft check flags it (D-179) and the yes was not shown why. */
+	| { readonly code: "flagged"; readonly reasons: readonly string[] };
 export type AnswerResult = Result<{ message_id: string }, AnswerError>;
 
 export interface MessagePort {
@@ -77,6 +89,8 @@ export interface MessageItem extends Item {
 	readonly body: string;
 	readonly content_sha256: string;
 	readonly document: DocumentShown | null;
+	/** What the written-draft check finds in the words (D-179); a yes says it was shown these. */
+	readonly flags: readonly DraftFlagShown[];
 	/** The program makes it again when the visit moves, without the owner's words (C9). */
 	readonly about_visit: boolean;
 }
