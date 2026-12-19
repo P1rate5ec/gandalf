@@ -290,6 +290,7 @@ describe("taking a web chat over", () => {
 		const clock = services.clock as ManualClock;
 		await askHold(services, id, "take_over", "owner_phone");
 		await updates();
+		clock.advance(1000);
 		await askHold(services, id, "hand_back", "owner_phone");
 		expect((await updates()).body.replies).toHaveLength(1);
 		clock.advance(DEFAULT_IDLE_SESSION_MS + 1000);
@@ -309,6 +310,9 @@ describe("taking a web chat over", () => {
 			await askHold(services, id, "take_over", "owner_phone");
 			expect((await updates()).body.replies).toHaveLength(1);
 
+			// Requests made in the same millisecond have no order of their own: time moves on.
+			const clock = services.clock as ManualClock;
+			clock.advance(1000);
 			const next = await restart([words("We can come out and measure.")], how);
 			expect(next.brain.activeCalls()).toBe(1);
 			// The same chat, still his: nothing ended, nothing new begun.
@@ -331,6 +335,7 @@ describe("taking a web chat over", () => {
 			);
 			expect((await listLiveCalls(services)).map((c) => c.id)).toEqual([id]);
 
+			clock.advance(1000);
 			expect((await askHold(services, id, "hand_back", "owner_phone")).ok).toBe(
 				true,
 			);
@@ -366,6 +371,7 @@ describe("taking a web chat over", () => {
 		const id = String(live?.id);
 		await askHold(services, id, "take_over", "owner_phone");
 		await updates();
+		(services.clock as ManualClock).advance(1000);
 		await askHold(services, id, "hand_back", "owner_phone");
 		await updates();
 		const next = await restart([words("Hello again.")], "crash");

@@ -2365,3 +2365,36 @@ gate was not run on this branch). FL numbers below may collide with other open b
   `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
 - **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
   whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
+
+## 2026-12-19: lane `chathold`, a held web chat survives silence and a brain restart (simulation only)
+
+Implemented and tested in simulation (PGlite, scripted model, a second brain on the same database) only; not
+run on PostgreSQL, not in staging, no real chat. Proof: `npx vitest run
+tests/integration/livecalls/chat_takeover.test.ts` (14 passed; of the 8 "FL-338" and "FL-261" tests, 5 fail on the
+old code and 3 guard what must not change). Decisions D-175, D-176.
+
+- **FL-338** closed in simulation: a web chat the owner holds has its own idle limit, `HELD_CHAT_IDLE_MS`
+  (4 hours, `src/domain/shared/chat_hold.ts`), in the brain's idle sweep and in the owner's live view alike.
+  Fifteen silent minutes no longer end it: the visitor is not told it ended and the owner can still write.
+  After 4 hours with nothing from either side it ends and the visitor is told once; once handed back the
+  15-minute rule applies again. Proofs: the three "FL-338" tests.
+- **FL-261** closed in simulation: who holds a web chat is read from the database (the last take-over or
+  hand-back the brain carried out, outcome `said`) and rebuilt at start-up. A held chat is kept open at a
+  shutdown and, after a shutdown or a crash, a new session takes up the same call row, held: the
+  receptionist says nothing, the owner's lines reach the visitor, and a hand-back gives the chat back.
+  A chat nobody holds, one handed back, or a hold silent past the hold limit is not rebuilt (its row is
+  closed). Proofs: the five "FL-261" tests.
+- **FL-342** open: after a restart the taken-up session has only what was stored: the model's history of
+  the chat, the fact ledger and any open read-back are gone (the stored turns are kept). After a hand-back
+  the receptionist answers without the earlier conversation in its context.
+- **FL-343** open: a held chat is kept at a shutdown only with nothing owed to storage (no running turn,
+  spool, transfer, unwritten capture or card withdrawal); otherwise it is ended as before. After a crash
+  such a chat is taken up held, and whatever was owed is left to the start-up orphan pass.
+- **FL-344** open: only a take-over the brain carried out counts. One the owner asked while the brain was
+  down, or not yet carried out, is not a hold; that chat is answered by the receptionist after the restart.
+- **FL-345** open: a take-over and a hand-back carried out in the same millisecond have no order of their
+  own (random request ids); the brain and the owner's view each pick one. Not reachable by hand in practice.
+- **FL-346** open: at most 50 held chats are read at start-up and at most half of the brain's call slots
+  are taken up by them; any beyond that are closed, not rebuilt.
+- **FL-347** open: the hold limit is a constant (4 hours), not business configuration; and a held chat is
+  shown live in the owner's view past the 2-hour maximum age that applies to every other call.

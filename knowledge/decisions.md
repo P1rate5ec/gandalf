@@ -1659,3 +1659,22 @@ still his to check.
   download, after asking), never a system package without asking, never a login or a key; the cluster is
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
+
+- **D-175 Who holds a web chat is durable and rebuilt after a brain restart (lane chathold, 2026-12-19).**
+  Closes FL-261. The record is the call's own rows: the last take-over or hand-back the brain carried out
+  (`live_call_request_outcomes.outcome = 'said'`) on an open, non-simulated web-chat call
+  (`heldWebChats` in `src/services/live_requests.ts`); no new table, no migration. The session's
+  `ownerHolds` is only this process's copy. At a shutdown (`LiveCalls.endAll`) a held chat with nothing owed
+  to storage is dropped without ending its call row (`suspendHeld`); anything else is ended as before. At
+  start-up (`onReady`, after the orphan pass) `TextConversations.restoreHeld` gives each held chat a new
+  session that takes up the same call id (`resumeHeld`, `src/receptionist/chat_hold.ts`): no greeting, no
+  new row, held from the first turn, idle counted from the last stored turn. A chat nobody holds, one
+  handed back, or one silent past the hold limit is closed instead. A failure never stops the start: that
+  chat is answered by the receptionist as before. The receptionist reads the hold through the
+  `LiveRequestsPort` it already had; it imports no owner code. Limits FL-342 to FL-346.
+- **D-176 A held web chat has a 4-hour idle limit (lane chathold, 2026-12-19).** Closes FL-338.
+  `HELD_CHAT_IDLE_MS` (4 hours, `src/domain/shared/chat_hold.ts`; `limits.held_idle_session_ms` overrides it
+  and is never shorter than the ordinary limit) applies while the owner holds a web chat, in the brain's
+  idle sweep and in the owner's live view, so both agree on when it is over. Reason: the owner may answer
+  from a job site; 15 minutes of silence is ordinary for him, while a tab left open for hours is not a
+  conversation. After a hand-back the 15-minute limit applies again. Limit FL-347.

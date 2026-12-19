@@ -101,6 +101,13 @@ export function watchSession(
 					ownerTurn: (signal?: AbortSignal) =>
 						counted(work, ownerTurnOf(session, signal)),
 				}),
+		get ownerHolds() {
+			return session.ownerHolds === true;
+		},
+		resumeHeld: (call_id) =>
+			during(async () => (await session.resumeHeld?.(call_id)) ?? false),
+		suspendHeld: () =>
+			during(async () => (await session.suspendHeld?.()) ?? false),
 		noteSpoken: (turnId, spoken) =>
 			during(() => session.noteSpoken(turnId, spoken)),
 		applySpokenReport: (turnId, spoken) =>

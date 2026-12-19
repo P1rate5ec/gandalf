@@ -5,6 +5,7 @@ import { requirePublicRegistry } from "../tools/registry.js";
 import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import { settleCardWithdrawals } from "./card_withdrawal.js";
+import { resumeHeldChat, suspendHeldChat } from "./chat_hold.js";
 import { settleCutTurn } from "./cut_turn.js";
 import {
 	DependencyUnavailableError,
@@ -143,6 +144,26 @@ class ReceptionistSession implements CallSession {
 			this.core,
 			this.runTurn((turn) => this.owner(turn), signal),
 		);
+	}
+
+	get ownerHolds(): boolean {
+		return this.core.ownerHolds;
+	}
+
+	/** D-175: see CallSession.resumeHeld (chat_hold.ts). */
+	async resumeHeld(call_id: string): Promise<boolean> {
+		if (
+			this.ending !== undefined ||
+			!(await resumeHeldChat(this.core, call_id))
+		)
+			return false;
+		this.greetingDone = true;
+		return true;
+	}
+
+	/** D-175: see CallSession.suspendHeld (chat_hold.ts). */
+	async suspendHeld(): Promise<boolean> {
+		return this.ending === undefined && (await suspendHeldChat(this.core));
 	}
 
 	noteSpoken(
