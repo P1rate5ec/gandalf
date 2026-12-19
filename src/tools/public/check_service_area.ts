@@ -11,38 +11,36 @@ import { describe } from "./common.js";
  * and spoken by the server; the model never states the fee itself.
  */
 
+/*
+ * Two required parameters, not three optional ones: every public tool is sent strict, and the
+ * provider allows at most 24 optional parameters across all strict schemas in one request
+ * (tests/contract/llm/tool_budget.test.ts). The kind says which of the three the caller gave.
+ */
+const LENGTHS = {
+	postal_code: { min: 3, max: 16 },
+	town: { min: 1, max: 60 },
+	address: { min: 1, max: 160 },
+} as const;
+
 const args = z
 	.strictObject({
-		postal_code: z
-			.string()
-			.trim()
-			.min(3)
-			.max(16)
-			.optional()
-			.describe("The postal code or ZIP as the caller said it."),
-		town: z
-			.string()
-			.trim()
-			.min(1)
-			.max(60)
-			.optional()
-			.describe("The town or city as the caller said it."),
-		address: z
+		place_kind: z
+			.enum(["postal_code", "town", "address"])
+			.describe(
+				"What the caller gave: a postal code or ZIP, a town or city, or an address when that is all there is.",
+			),
+		place: z
 			.string()
 			.trim()
 			.min(1)
 			.max(160)
-			.optional()
-			.describe(
-				"The address as the caller said it, when that is all there is.",
-			),
+			.describe("The postal code, town or address as the caller said it."),
 	})
 	.refine(
 		(v) =>
-			v.postal_code !== undefined ||
-			v.town !== undefined ||
-			v.address !== undefined,
-		"give a postal code, a town or an address",
+			v.place.length >= LENGTHS[v.place_kind].min &&
+			v.place.length <= LENGTHS[v.place_kind].max,
+		"the place is too short or too long for its kind",
 	);
 
 const FOLLOW_UP =
@@ -65,7 +63,7 @@ export const checkServiceAreaTool = defineTool({
 				zones: area.zones,
 				outside_when_unlisted: area.outside_when_unlisted,
 			},
-			input,
+			{ [input.place_kind]: input.place },
 		);
 		if (found.status === "unknown")
 			return {

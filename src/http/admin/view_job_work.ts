@@ -9,12 +9,12 @@ import type { JobRow } from "../../services/office/job_views.js";
 import {
 	block,
 	col,
-	label,
 	links,
 	pagehead,
 	pill,
 	said,
 	table,
+	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -31,7 +31,10 @@ import { officeButton, officeForm } from "./view_office_common.js";
 function checklistBlock(job: JobRow, list: JobChecklist): SafeHtml {
 	const { items } = list;
 	const done = items.filter((i) => i.done_at !== null).length;
-	const type = list.job_type === null ? null : label(list.job_type);
+	// The job's service as the jobs list names it (jobName), mid-sentence: the program's name for a
+	// configured service, in the owner's words and never sentence-cased (list.job_type is the same
+	// column, jobs.service_id).
+	const type = job.service_id === null ? null : words(job.service_id);
 	const have = new Set(items.map((i) => i.label.trim().toLowerCase()));
 	const toAdd =
 		list.template?.labels.filter((l) => !have.has(l.trim().toLowerCase()))

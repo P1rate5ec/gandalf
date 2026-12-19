@@ -37,7 +37,10 @@ const open = (service_area?: unknown) =>
 describe("check_service_area", () => {
 	test("with no area configured every place is unknown and someone follows up", async () => {
 		h = await open();
-		const got = await h.tool("check_service_area", { postal_code: "L4N 2B7" });
+		const got = await h.tool("check_service_area", {
+			place_kind: "postal_code",
+			place: "L4N 2B7",
+		});
 		expect(got).toMatchObject({
 			status: "unknown",
 			code: "not_configured",
@@ -48,7 +51,10 @@ describe("check_service_area", () => {
 
 	test("inside by postal code, with no fee when none is configured", async () => {
 		h = await open(AREA);
-		const got = await h.tool("check_service_area", { postal_code: "l4n2b7" });
+		const got = await h.tool("check_service_area", {
+			place_kind: "postal_code",
+			place: "l4n2b7",
+		});
 		expect(got).toMatchObject({
 			status: "ok",
 			data: { area: "inside", zone: "Near", trip_fee: "not_stated" },
@@ -59,7 +65,8 @@ describe("check_service_area", () => {
 	test("inside by town, and the configured trip fee is said through pricing", async () => {
 		h = await open(AREA);
 		const got = await h.tool("check_service_area", {
-			address: "88 Linden Row, Orillia",
+			place_kind: "address",
+			place: "88 Linden Row, Orillia",
 		});
 		expect(got).toMatchObject({
 			status: "ok",
@@ -73,19 +80,33 @@ describe("check_service_area", () => {
 	test("a place not listed is unknown unless the owner said the list is the whole area", async () => {
 		h = await open(AREA);
 		expect(
-			await h.tool("check_service_area", { postal_code: "M5V 1A1" }),
+			await h.tool("check_service_area", {
+				place_kind: "postal_code",
+				place: "M5V 1A1",
+			}),
 		).toMatchObject({ status: "unknown", code: "not_listed" });
 		await h.deps.close();
 		h = await open({ ...AREA, outside_when_unlisted: true });
-		const got = await h.tool("check_service_area", { postal_code: "M5V 1A1" });
+		const got = await h.tool("check_service_area", {
+			place_kind: "postal_code",
+			place: "M5V 1A1",
+		});
 		expect(got).toMatchObject({ status: "ok", data: { area: "outside" } });
 		expect(got.speak).toMatch(/outside the area we serve/);
 	});
 
 	test("nothing to check is refused as a bad call, never answered", async () => {
 		h = await open(AREA);
-		const got = await h.tool("check_service_area", {});
-		expect(got.status).not.toBe("ok");
-		expect(got.data?.area).toBeUndefined();
+		for (const input of [
+			{},
+			{ place_kind: "postal_code" },
+			{ place_kind: "postal_code", place: "L4" },
+			{ place_kind: "town", place: "   " },
+			{ postal_code: "L4N 2B7" },
+		]) {
+			const got = await h.tool("check_service_area", input);
+			expect(got.status).not.toBe("ok");
+			expect(got.data?.area).toBeUndefined();
+		}
 	});
 });

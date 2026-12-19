@@ -476,6 +476,8 @@ export function changePage(
 			sending: running.sending,
 			body: html`${pagehead({ title, lede: CANNOT_APPROVE })}${links(["/approvals", "Back to the approvals"])}`,
 		});
+	// The contact's stored name as shown (a card number in it is the mark), else the address.
+	const { name } = cardlessPair(message.recipient_name, message.body);
 	return page({
 		title,
 		active: "/approvals",
@@ -484,7 +486,7 @@ export function changePage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title,
-			lede: html`${label(message.channel)} to ${said(cardlessPair(message.recipient_name, message.body).name ?? message.to)}. It waits for your yes with the new words.`,
+			lede: html`${label(message.channel)} to ${said(name ?? message.to)}. It waits for your yes with the new words.`,
 		})}${card ? note(OLD_WORDS_HIDDEN, "neutral") : ""}${about_visit ? note(VISIT, "neutral") : ""}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
 			["id", message.id] as const,
 			["content_sha256", message.content_sha256] as const,

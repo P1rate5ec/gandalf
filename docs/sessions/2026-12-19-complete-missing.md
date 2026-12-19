@@ -35,3 +35,26 @@ fixes; 1 blocker and 6 minors fixed with tests (FL-410 to FL-416), see `2026-12-
 Payment provider account and keys (`docs/runbooks/payments.md`), service area values in
 `config/business/`, `pnpm db:migrate` then `pnpm db:grant-runtime` on real databases (migrations 0031,
 0032, 0034), and real-device checks.
+
+## Cross-lane fixes
+Five guard tests failed on the combined branch (each lane passed alone); fixed without loosening a rule:
+- `check_service_area` (leadintake) took three optional parameters, so the public registry sent 25
+  optional parameters across strict tools; the provider's limit is 24 (Claude docs, structured
+  outputs, schema rules: "Optional parameters 24 ... across all strict tool schemas"). Its input is
+  now two required parameters, `place_kind` (postal_code, town, address) and `place`, with the old
+  per-kind lengths kept; the limit in `tests/contract/llm/tool_budget.test.ts` is unchanged.
+- `retention_coverage.ts`: classified the 15 new columns. Personal: `blocked_numbers.phone_e164`
+  (pin 109 -> 110). Not personal: `calls.spam_reason`, `leads.source` (fixed codes), the pay links',
+  provider events' and event outcomes' provider names, ids, URL, states, currencies and codes.
+  **Open:** blocked numbers are neither purged by age nor erased with a contact; needs a decision
+  (a block that expires lets a spammer back).
+- Grants pins: jobsched put `owner_job_checklist_items`, `owner_job_checklist_templates` and
+  `owner_job_time_entries` in `PUBLIC_NO_ACCESS_NAMES` on purpose (owner only, D-185, D-186) but left
+  the pins; now 14 (runtime_role_check) and 20 (preflight_db_reads).
+- `view_approvals.ts`: the change-words page's `said` now holds the shown contact name (`name`), not
+  an expression. `view_job_work.ts`: the checklist sentences named the job's service with sentence
+  case (`label`) of `list.job_type`; now `words(job.service_id)` as the jobs list does ("every fence
+  job"), test text updated.
+Proof: the five tests, `tests/integration/leadintake/`, `admin_jobsched`, `admin_approvals*`,
+`tests/security/` (BR-9/BC-9 fail as root only), `tests/integration/payments/`, `tests/unit/db/`,
+`pnpm typecheck`, `pnpm boundaries`, `npx biome check .`.

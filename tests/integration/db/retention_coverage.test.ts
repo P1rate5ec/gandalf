@@ -37,6 +37,7 @@ test("the personal list is the table in the plan", () => {
 	expect(PERSONAL_DATA_COLUMNS).toContain("lead_photos.file_name");
 	// 88, plus the routines' instruction, read-back and run answer (D-156), the connections' five
 	// (D-157), the owner's line into a live call (D-165), the quotes' five (D-166), Google reviews'
-	// five (D-167), the owner's job notes (D-168) and a job's checklist lines (D-185).
-	expect(PERSONAL_DATA_COLUMNS).toHaveLength(109);
+	// five (D-167), the owner's job notes (D-168) and a job's checklist lines (D-185),
+	// and the numbers the owner blocked (D-188).
+	expect(PERSONAL_DATA_COLUMNS).toHaveLength(110);
 });

@@ -120,6 +120,9 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"owner_job_notes.body",
 	// A job's checklist lines (lane jobsched, D-185): the owner's words about a customer's job.
 	"owner_job_checklist_items.label",
+	// Numbers the owner blocked (lane leadintake, D-188): a caller's phone number. Not yet purged by
+	// age nor erased with a contact (cross-lane fix, 2026-12-19: open, see the session log).
+	"blocked_numbers.phone_e164",
 	// Google reviews (D-167): the reviewer's name, the review, the reply on Google and the reply
 	// waiting for the owner's yes (and its hash, as for other approved bytes). Deleted when "Read
 	// reviews" is turned off, on disconnect, and when a full read no longer finds the review
@@ -140,6 +143,24 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	// Codes from fixed lists (lane leadintake, D-188, D-187): why a call was screened as spam, and
+	// where a lead came from.
+	"calls.spam_reason",
+	"leads.source",
+	// Online payment by link (lane payments, D-181, D-182): the provider's name and ids, the hosted
+	// page's address, states, currencies and fixed codes. No name, address or card data is kept.
+	"invoice_pay_links.provider",
+	"invoice_pay_links.session_id",
+	"invoice_pay_links.url",
+	"invoice_pay_links.status",
+	"invoice_pay_links.currency",
+	"payment_provider_events.provider",
+	"payment_provider_events.event_id",
+	"payment_provider_events.kind",
+	"payment_provider_events.session_id",
+	"payment_provider_events.currency",
+	"payment_event_outcomes.outcome",
+	"payment_event_outcomes.reason",
 	// Google reviews (D-167): Google's names for the review and the business, Google's and Gandalf's
 	// states, who wrote a reply (code or the owner) and fixed words made by code; the weekly brief's
 	// day time and zone.

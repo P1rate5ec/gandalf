@@ -123,7 +123,7 @@ test("FL-390: the job page shows the checklist; the owner adds, ticks, moves and
 
 test("FL-391: the lines are saved for the job's type and offered on the next job of that type", async () => {
 	await post("job-checklist-add", { job_id: JOB, label: "Set the posts" });
-	expect(await page()).toContain("Save these lines for every Fence job");
+	expect(await page()).toContain("Save these lines for every fence job");
 	expect(
 		(await post("job-checklist-template-save", { job_id: JOB })).statusCode,
 	).toBe(303);
@@ -135,7 +135,7 @@ test("FL-391: the lines are saved for the job's type and offered on the next job
 		serviceId: "fence",
 	});
 	expect(await page(`/jobs/${NEXT}`)).toContain(
-		"Add the 1 line saved for Fence jobs",
+		"Add the 1 line saved for fence jobs",
 	);
 	const used = await post("job-checklist-template-apply", { job_id: NEXT });
 	expect(used.headers.location).toBe(`/jobs/${NEXT}`);
