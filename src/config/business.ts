@@ -272,7 +272,28 @@ export const businessConfigSchema = z
 			})
 			.prefault({}),
 		messaging: z
-			.strictObject({ enabled: z.boolean().default(false) })
+			.strictObject({
+				enabled: z.boolean().default(false),
+				/**
+				 * The written-draft check (D-179). The business's own numbers, beside the website's and
+				 * the hand-off's: a message may name these and the person's own, and no other.
+				 */
+				business_numbers_e164: z.array(e164).max(20).default([]),
+				/** Host names a message may link to, beside the website's own (for example a review page's). */
+				allowed_link_domains: z
+					.array(
+						z
+							.string()
+							.regex(
+								/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/,
+								"a host name such as reviews.example.com, with no https:// and no path",
+							),
+					)
+					.max(40)
+					.default([]),
+				/** How long an approved message may sit unsent before the owner's Today says so. */
+				stalled_after_minutes: positiveInt.max(1440).default(30),
+			})
 			.prefault({}),
 		/** The resale desk (owner side). No channel, and no threshold, unless configured. */
 		resale: z
