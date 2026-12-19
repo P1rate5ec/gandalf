@@ -6,8 +6,8 @@ only (invariant 1): it has its own port, its own database connection and the own
 and nothing of the public receptionist. Everything it can do is **simulation only** today: no real
 message, call or payment goes out from it (`docs/limitations.md`, section "2026-12-12: the phone API").
 
-Every step below is Bobby's. No agent runs `pnpm phone:pair` against a running instance or reads a
-pairing code or a device token (invariant 12).
+Every step below is Bobby's. No agent runs `pnpm phone:pair`, presses "Pair a phone" on a running
+instance, or reads a pairing code or a device token (invariant 12).
 
 ## 1. Start it
 
@@ -36,6 +36,16 @@ In the test drive (`pnpm testdrive`) it starts by itself on `127.0.0.1:4340` ove
 business, and the test drive prints the pairing command to run.
 
 ## 2. Pair a phone
+
+**From your assistant page (the usual way, D-175).** On the assistant page that `pnpm owner:server`
+(or the test drive) opens signed in, press **Pair a phone**. It shows a QR code, the 8-character code and
+the address, all for the phone API at `PHONE_API_PUBLIC_URL` (the test drive sets it to its own phone
+API, `PHONE_API_HOST` included). Scan the QR in the app's Pair screen, or type the address in full
+(`http://<address>:4340/m/v1`) and the code. Same rules as below: once, 10 minutes, five wrong tries lock.
+The button is behind the page's own token and same-origin check, and the owner server listens on
+127.0.0.1 only, so only Bobby at this computer can make a code.
+
+**From a terminal:**
 
 ```sh
 OWNER_DATABASE_URL=... pnpm phone:pair --url <base url>

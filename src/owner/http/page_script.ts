@@ -230,10 +230,33 @@ export const OWNER_JS = `"use strict";
   $("say").onsubmit = function (e) { e.preventDefault(); var t = $("words").value.trim(); if (!t) return; $("words").value = ""; line("You", t); submit(t, "assistant_page"); };
   $("stop").onclick = function () { submit("stop", "assistant_page"); };
   $("fresh").onclick = function () { conversation = null; $("log").replaceChildren(); };
+  // "Pair a phone": the QR is drawn from its modules on a light square, so it scans in dark mode too.
+  var pairTimer = null;
+  function qrSvg(rows) {
+    var NS = "http://www.w3.org/2000/svg", pad = 4, n = rows.length + pad * 2, d = "";
+    rows.forEach(function (row, y) { row.forEach(function (dark, x) { if (dark) d += "M" + (x + pad) + " " + (y + pad) + "h1v1h-1z"; }); });
+    var svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 " + n + " " + n); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Pairing QR code");
+    var bg = document.createElementNS(NS, "rect"); bg.setAttribute("width", String(n)); bg.setAttribute("height", String(n)); bg.setAttribute("fill", "#fff"); svg.appendChild(bg);
+    var p = document.createElementNS(NS, "path"); p.setAttribute("d", d); p.setAttribute("fill", "#000"); p.setAttribute("shape-rendering", "crispEdges"); svg.appendChild(p);
+    return svg;
+  }
+  $("pair").onclick = function () {
+    var box = $("pairing"); $("pair").disabled = true; box.replaceChildren(el("p", "hint", "Making a code..."));
+    if (pairTimer) { clearTimeout(pairTimer); pairTimer = null; }
+    call("/api/phone/pair", {}).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); }).then(function (res) {
+      $("pair").disabled = false;
+      if (!res.ok) { box.replaceChildren(el("p", "", res.body && res.body.problem ? res.body.problem : "No code could be made. Try again.")); return; }
+      var o = res.body, until = new Date(o.expires_at);
+      box.replaceChildren(qrSvg(o.qr), el("p", "", "In the Gandalf app, tap Pair and scan this, or type:"), el("p", "code", o.code), el("p", "address", o.url), el("p", "hint", "Works once, until " + until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."));
+      $("pair").textContent = "New code";
+      pairTimer = setTimeout(function () { box.replaceChildren(el("p", "hint", "That code has expired. Press New code for another.")); }, Math.max(0, until.getTime() - Date.now()));
+    }).catch(function () { $("pair").disabled = false; box.replaceChildren(el("p", "", "No code could be made. Try again.")); });
+  };
   if (token) json("/api/config").then(function (c) {
     cfg = c; $("model").textContent = c.off_reason ? "off" : c.model; $("voice").textContent = c.voice ? "local voice" : "no voice box: type instead";
     c.drivers.forEach(function (d) { var li = el("li"); li.appendChild(el("b", "", d.name + " ")); li.appendChild(el("span", d.state, d.state)); li.appendChild(document.createTextNode(" - " + d.note)); $("drivers").appendChild(li); });
     ["orb", "words", "send", "stop", "fresh"].forEach(function (id) { $(id).disabled = false; });
+    if (c.pair) { $("phone").hidden = false; $("pair").disabled = false; }
     if (c.off_reason) { setState("off"); $("live").textContent = c.off_reason; } else setState("idle");
     listen(); refresh();
   }).catch(function () { $("state").textContent = "This link is no longer valid. Open the new one."; });

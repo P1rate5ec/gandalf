@@ -3,6 +3,7 @@
  * port, its own token and its own database connection (invariant 1): nothing of the public
  * receptionist is loaded here. See docs/sessions/2026-11-24-owner-agent.md for the settings.
  */
+import { randomBytes } from "node:crypto";
 import { VoiceboxVoice } from "../adapters/voice/voicebox.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -18,6 +19,7 @@ import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
+import { makePairingOffer } from "./phone_devices.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
@@ -114,6 +116,13 @@ async function main(): Promise<void> {
 		on_pages: (open) => {
 			pages = open;
 		},
+		// The owner's own page, behind its token: the same code as pnpm phone:pair (D-175).
+		pair: () =>
+			makePairingOffer(
+				deps,
+				(size) => new Uint8Array(randomBytes(size)),
+				process.env,
+			),
 		...(settings.voicebox_port === undefined
 			? {}
 			: {

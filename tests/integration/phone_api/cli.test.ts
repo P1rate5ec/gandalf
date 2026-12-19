@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { phoneApiSettings } from "../../../src/cli/phone_api_server.js";
 import {
 	isPrivateIpv4,
+	makePairingOffer,
 	pairingText,
 	pairingUrl,
 	runPhoneDevices,
@@ -208,4 +209,43 @@ test("a key file others may read, or one that is not a key, is refused and nothi
 	expect(await deps.db.select().from(ownerAgentPhonePairingCodes)).toHaveLength(
 		1,
 	);
+});
+
+test("the owner page's offer: a QR of the pairing text and a code that pairs once (D-175)", async () => {
+	const offer = await makePairingOffer(deps, random, {
+		PHONE_PAIRING_KEY_FILE: keyFile,
+		PHONE_API_PUBLIC_URL: "http://192.168.1.20:4340/m/v1",
+	});
+	if (!offer.ok) throw new Error(offer.problem);
+	expect(offer.url).toBe("http://192.168.1.20:4340/m/v1");
+	expect(offer.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+	expect(Date.parse(offer.expires_at)).toBeGreaterThan(Date.now());
+	expect(offer.qr.length).toBeGreaterThan(20);
+	for (const row of offer.qr) expect(row.length).toBe(offer.qr.length);
+	const plain = offer.code.replace("-", "");
+	const [row] = await deps.db.select().from(ownerAgentPhonePairingCodes);
+	expect(row?.codeSha256).toBe(codeDigest(keyOf(), plain));
+	const first = await redeemPairingCode(
+		deps,
+		{ code: offer.code, device_name: "Phone" },
+		random,
+		keyOf(),
+	);
+	expect(first.ok).toBe(true);
+	const again = await redeemPairingCode(
+		deps,
+		{ code: offer.code, device_name: "Phone" },
+		random,
+		keyOf(),
+	);
+	expect(again.ok).toBe(false);
+});
+
+test("the owner page's offer refuses an address the app may not use, and makes no code", async () => {
+	const offer = await makePairingOffer(deps, random, {
+		PHONE_PAIRING_KEY_FILE: keyFile,
+		PHONE_API_PUBLIC_URL: "http://example.com/m/v1",
+	});
+	expect(offer.ok).toBe(false);
+	expect(await deps.db.select().from(ownerAgentPhonePairingCodes)).toEqual([]);
 });

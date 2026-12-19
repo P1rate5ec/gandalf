@@ -30,6 +30,7 @@ export function ownerPage(): string {
 <section aria-label="Waiting for you"><h2>Waiting for you</h2><div id="waiting"><p class="empty">Nothing is waiting.</p></div></section>
 <section aria-label="Conversation"><h2>Conversation</h2><ol id="log"></ol></section>
 <section aria-label="Steps"><h2>Steps <small id="task"></small></h2><p id="agents" class="hint"></p><ol id="steps"></ol></section>
+<section id="phone" aria-label="Your phone" hidden><h2>Your phone</h2><p class="hint">Pair the Gandalf app on your phone with this computer. The code works once, for 10 minutes.</p><button id="pair" type="button" class="quiet" disabled>Pair a phone</button><div id="pairing" aria-live="polite"></div></section>
 </main>
 </body>
 </html>
@@ -81,7 +82,11 @@ h2 { margin-bottom: var(--spacing-3); }
 body[data-state=listening] #orb, body[data-state=hearing] #orb { border-color: var(--color-accent); box-shadow: 0 0 0 var(--spacing-1) var(--color-background-gray); }
 body[data-state=speaking] #orb { background: var(--color-background-gray); border-color: var(--color-accent); color: var(--color-text-gray); }
 #live { color: var(--color-text-secondary); overflow-wrap: anywhere; }
-#live:empty, #control:empty, #drivers:empty { display: none; }
+#live:empty, #control:empty, #drivers:empty, #pairing:empty { display: none; }
+#pairing { display: grid; justify-items: center; gap: var(--spacing-2); margin-top: var(--spacing-4); text-align: center; }
+#pairing svg { width: min(16rem, 100%); height: auto; border-radius: var(--radius-container); }
+#pairing .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); letter-spacing: 0.08em; }
+#pairing .address { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-sm); }
 #log:empty::before { content: "Nothing said yet."; }
 #steps:empty::before { content: "No steps yet."; }
 #log:empty::before, #steps:empty::before { display: block; color: var(--color-text-secondary); }

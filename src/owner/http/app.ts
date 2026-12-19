@@ -27,7 +27,23 @@ export interface OwnerAppDeps {
 	readonly brief?: (kind: "briefing" | "debrief") => Promise<string>;
 	/** Told how many pages are open whenever that changes. */
 	readonly on_pages?: (open: number) => void;
+	/**
+	 * Makes one phone pairing code when the owner presses "Pair a phone" (D-175). Absent: the page
+	 * has no such button. Wired by `pnpm owner:server` with the owner's database role.
+	 */
+	readonly pair?: () => Promise<PhonePairOffer>;
 }
+
+/** What the "Pair a phone" button shows: the QR's modules, the code to type and the address. */
+export type PhonePairOffer =
+	| {
+			readonly ok: true;
+			readonly url: string;
+			readonly code: string;
+			readonly expires_at: string;
+			readonly qr: readonly (readonly boolean[])[];
+	  }
+	| { readonly ok: false; readonly problem: string };
 
 const HOST = /^127\.0\.0\.1:\d{1,5}$/;
 export const MIN_TOKEN = 32;
@@ -160,8 +176,26 @@ export function buildOwnerApp(deps: OwnerAppDeps): FastifyInstance {
 		model: deps.model,
 		off_reason: surface.off_reason ?? null,
 		voice: deps.voice !== undefined,
+		pair: deps.pair !== undefined,
 		drivers: surface.drivers,
 	}));
+	/** A new phone pairing code, shown once on the page that asked (behind the token and origin checks). */
+	app.post("/api/phone/pair", async (req, reply) => {
+		reply.header("cache-control", "no-store");
+		if (deps.pair === undefined)
+			return reply.code(404).send({ code: "not_found" });
+		if (!z.strictObject({}).safeParse(req.body).success)
+			return reply.code(400).send({ code: "bad_request" });
+		const offer = await deps.pair();
+		if (!offer.ok)
+			return reply.code(409).send({ code: "refused", problem: offer.problem });
+		return {
+			url: offer.url,
+			code: offer.code,
+			expires_at: offer.expires_at,
+			qr: offer.qr,
+		};
+	});
 	app.get("/api/state", async () => ({
 		tasks: await surface.tasks(),
 		approvals: await surface.approvals(),
