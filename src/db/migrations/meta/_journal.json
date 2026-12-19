@@ -218,6 +218,13 @@
 			"when": 1797656435603,
 			"tag": "0032_job_checklists_time",
 			"breakpoints": true
+		},
+		{
+			"idx": 34,
+			"version": "7",
+			"when": 1797656436603,
+			"tag": "0034_leadintake",
+			"breakpoints": true
 		}
 	]
 }

@@ -1803,3 +1803,31 @@ still his to check.
   may wait in the field queue with the time the owner tapped (at most seven days back, two minutes ahead);
   the phone always sends `at`, so a live send and its replay are the same bytes. Corrections are never
   queued. Limits FL-392 to FL-399.
+- **D-187 Lead intake by code: notification emails, lead source, service area (lane leadintake, 2026-12-19).**
+  (1) Lead-notification emails are parsed by code (`src/domain/lead_email/`), never a model. The source is
+  decided from the From address alone: each marketplace's own domains (subdomains count) plus senders the
+  owner lists in `lead_intake.senders`; a website form has no sender until one is configured. Mail that only
+  looks like a notification is an ordinary email from its sender. Only labelled values are taken ("Phone:
+  ..."), plus a name in a few fixed subject shapes; anything else is unknown. The customer in the body
+  becomes the contact (matched by email or phone first), never the sender, and no reply is drafted to a
+  marketplace. Card numbers are removed before parsing. (2) `leads.source` (migration 0034) is set by code:
+  phone, website (chat or form), email, website_form or a marketplace; null on older rows, shown as phone
+  when the lead has a call. It is shown in the CRM, on the phone and in reports (`sources`). (3) The
+  service area is optional configuration (`service_area.zones` of postal prefixes and towns); absent means
+  unknown. A place outside every zone is outside only when the owner says the list is complete. The
+  public tool `check_service_area` (tier 0) speaks server-built words; a trip fee comes only from
+  `tripFeeFor` in `src/domain/pricing` with a configured fee in the business currency. The client's
+  `business.yaml` was not changed. Limits FL-400 to FL-402, FL-406 to FL-408.
+
+- **D-188 Spam screening after a call, owner-blocked numbers, nothing deleted (lane leadintake, 2026-12-19).**
+  (1) When a call ends, code screens it (`src/domain/spam/`): an emergency always wins (urgent, the
+  emergency script heard, or any caller words the emergency lexicon matches); otherwise a number the owner
+  blocked, a spam phrase in a short call (at most 4 caller turns) that left nothing and did not ask for a
+  person, or `repeat_calls` earlier empty calls from the number in `repeat_window_hours`. A screen that
+  cannot be read screens nothing. (2) A spam call is answered like any other; afterwards it gets no task,
+  its summary starts with code's words, `calls.spam_reason` is set, and its lead and tasks are left out of
+  the lists and reports and it is never texted back. Every reader treats an urgent call as not spam.
+  (3) `blocked_numbers` (owner-only writes; the public role reads it) keeps every block: unblocking sets
+  `unblocked_at` and lifts the `blocked_number` mark from that number's calls. The phone gets
+  `POST /calls/:id/block`, `/unblock` and `/not-spam`; an urgent call's number is never blocked from it.
+  Limits FL-403 to FL-405, FL-409.

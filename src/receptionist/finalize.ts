@@ -1,12 +1,14 @@
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
+import { SPAM_WORDS, type SpamReason } from "../domain/spam/index.js";
 import { closeUnfinishedActions } from "../services/action_settle.js";
 import { hasProposedAction } from "../services/call_ended.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
 import { raiseNumberNotKept } from "../services/number_not_kept.js";
+import { markCallSpam, screenCall } from "../services/spam_screen.js";
 import { applyRecord } from "../services/spool_import.js";
 import { bounded, type IoTimer, realIoTimer } from "./io_bound.js";
 import { NOT_AN_INQUIRY_WORDS, notAnInquiry } from "./not_an_inquiry.js";
@@ -95,8 +97,37 @@ export async function finalizeWithDatabase(
 	if (core.numberNotKept && !core.fallback.hasCapturedPhone())
 		await raiseNumberNotKept(core.services, core.callId);
 	const notInquiry = notAnInquiry(core);
+	// D-188: screened by code before any task is made for the owner. An emergency is never spam,
+	// and a screen that cannot be read screens nothing (never lose the lead).
+	const before = await collectRecords(core);
+	let spam: SpamReason | undefined;
+	try {
+		spam = await screenCall(core.services, {
+			call_id: core.callId,
+			caller_texts: core.transcript
+				.filter((t) => t.role === "caller")
+				.map((t) => t.text),
+			lexicon: core.deps.lexicon,
+			urgent: before.is_urgent,
+			emergency_delivered: core.emergencyDelivered,
+			asked_for_human: core.callerAskedForHuman,
+			left_nothing:
+				before.contact_id === null &&
+				before.lead_ids.length === 0 &&
+				before.appointment_ids.length === 0 &&
+				before.task_ids.length === 0 &&
+				before.product_request_ids.length === 0,
+		});
+	} catch {
+		spam = undefined;
+	}
 	// BR-1: the caller left (or was cut off) before a word of the answer was sent.
-	if (core.unanswered && core.substantiveSpeech && notInquiry === undefined)
+	if (
+		core.unanswered &&
+		core.substantiveSpeech &&
+		notInquiry === undefined &&
+		spam === undefined
+	)
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "follow_up",
 			title: "Call ended before the caller's last words were answered",
@@ -111,11 +142,19 @@ export async function finalizeWithDatabase(
 		records.task_ids.length === 0;
 	// L-18: a wrong number or spam is labelled in the summary and the audit, with no task.
 	const label =
-		nothingRecorded && !records.is_urgent && records.contact_id === null
+		spam === undefined &&
+		nothingRecorded &&
+		!records.is_urgent &&
+		records.contact_id === null
 			? notInquiry
 			: undefined;
 	if (label !== undefined) await core.audit("not_an_inquiry", { label });
-	if (core.substantiveSpeech && nothingRecorded && label === undefined) {
+	if (
+		core.substantiveSpeech &&
+		nothingRecorded &&
+		label === undefined &&
+		spam === undefined
+	) {
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "review_unverified",
 			title: "Review call: the caller's need was not recorded",
@@ -126,12 +165,21 @@ export async function finalizeWithDatabase(
 		});
 		records = await collectRecords(core);
 	}
+	// D-188: marked only while the stored call is not urgent; then the summary says why.
+	const marked =
+		spam !== undefined &&
+		!records.is_urgent &&
+		(await markCallSpam(core.services, core.callId, spam));
 	const summary = summaryText(core, records);
 	await endCall(
 		core.services,
 		core.callId,
 		reason,
-		label === undefined ? summary : `${NOT_AN_INQUIRY_WORDS[label]} ${summary}`,
+		marked && spam !== undefined
+			? `${SPAM_WORDS[spam]} ${summary}`
+			: label === undefined
+				? summary
+				: `${NOT_AN_INQUIRY_WORDS[label]} ${summary}`,
 	);
 	// EC-3/EC-4: a proposal that committed before `ended_at` was set is closed now; none can
 	// commit after it (propose refuses an ended call under the call row's lock).

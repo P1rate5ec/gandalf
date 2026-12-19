@@ -1,3 +1,4 @@
+import { leadSourceWords } from "../../domain/lead/source.js";
 import type { ContactListRow, ContactView } from "../../services/inspection.js";
 import {
 	block,
@@ -179,6 +180,7 @@ ${block(
 			col("Created", "time"),
 			col("Kind", "label"),
 			col("Status", "status"),
+			col("Source", "label"),
 			col("Job", "label"),
 			col("Call", "label"),
 		],
@@ -187,6 +189,7 @@ ${block(
 				fmt.time(l.created_at),
 				label(l.kind),
 				statusPill(l.status),
+				text(leadSourceWords(l.source)),
 				said(l.job_type),
 				l.call_id === null
 					? "-"

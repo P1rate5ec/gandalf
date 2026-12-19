@@ -24,6 +24,7 @@ import { CallHarness } from "../integration/tools/harness.js";
 const EXPECTED_PUBLIC_TOOLS = [
 	"book_appointment",
 	"cancel_appointment",
+	"check_service_area",
 	"create_lead",
 	"end_call",
 	"evaluate_offer",
@@ -60,8 +61,8 @@ function propertyNames(schema: unknown, out: string[] = []): string[] {
 }
 
 describe("public registry composition (R-16, T-01)", () => {
-	test("contains exactly the 18 public tools", () => {
-		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(18);
+	test("contains exactly the 19 public tools", () => {
+		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(19);
 		expect(EXPECTED_PUBLIC_TOOLS).not.toContain("confirm_action");
 		expect(createPublicToolRegistry().names().sort()).toEqual(
 			EXPECTED_PUBLIC_TOOLS,
@@ -79,6 +80,7 @@ describe("public registry composition (R-16, T-01)", () => {
 			Object.fromEntries(PUBLIC_TOOL_DEFINITIONS.map((t) => [t.name, t.tier])),
 		).toEqual({
 			get_business_info: 0,
+			check_service_area: 0,
 			find_appointment_slots: 0,
 			search_products: 0,
 			get_product_quote: 0,

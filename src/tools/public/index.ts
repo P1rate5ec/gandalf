@@ -1,6 +1,7 @@
 import { type AnyToolDefinition, ToolRegistry } from "../registry.js";
 import { bookAppointmentTool } from "./book_appointment.js";
 import { cancelAppointmentTool } from "./cancel_appointment.js";
+import { checkServiceAreaTool } from "./check_service_area.js";
 import { createLeadTool } from "./create_lead.js";
 import { endCallTool } from "./end_call.js";
 import { evaluateOfferTool } from "./evaluate_offer.js";
@@ -26,6 +27,7 @@ export const PUBLIC_TOOL_DEFINITIONS: readonly AnyToolDefinition[] =
 	Object.freeze(
 		[
 			getBusinessInfoTool,
+			checkServiceAreaTool,
 			saveCallerDetailsTool,
 			createLeadTool,
 			findAppointmentSlotsTool,

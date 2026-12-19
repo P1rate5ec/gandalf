@@ -538,6 +538,8 @@ export interface CallSummary {
 	readonly simulated: boolean;
 	readonly end_reason: string | null;
 	readonly summary: string | null;
+	/** D-188: why code screened it as spam; null when not, and always null on an urgent call. */
+	readonly spam_reason: string | null;
 }
 
 /** Calls, newest first, a page at a time (`before` an instant). */
@@ -559,6 +561,9 @@ export async function callList(
 			simulated: calls.isSimulated,
 			end_reason: calls.endReason,
 			summary: calls.summary,
+			spam_reason: sql<
+				string | null
+			>`case when ${calls.urgent} then null else ${calls.spamReason} end`,
 		})
 		.from(calls)
 		.leftJoin(contacts, eq(contacts.id, calls.contactId))

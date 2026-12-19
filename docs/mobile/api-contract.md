@@ -262,7 +262,7 @@ type Call = CallSummary & {
 | `GET /contacts?q=<text>` | | `{ "contacts": { id, name, phone, email, created_at }[] }` (search: name, number, email) |
 | `GET /contacts/:id` | | `Contact` |
 | `POST /contacts/:id` | `{ "name"?: string, "notes"?: string }` (at least one) | `Contact`; `422 bad_words` (control characters, too long, a card number) |
-| `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id }[] }` |
+| `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id, source, source_words }[] }` (`source` and `source_words` since lane leadintake, below; leads of calls screened as spam are left out) |
 | `GET /appointments` | | `{ "appointments": { id, starts_at, ends_at, status, what, contact }[] }` (upcoming soonest first, then past) |
 | `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, updated_at, call_id }[] }` (open first) |
 | `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | `{ "seen": { "updated_at": ISO } }` (required since 2026-12-13: the task's `updated_at` as shown) | `{ "closed": true }`; `400 bad_request` (no `seen`), `409 changed` (the task changed since it was shown; nothing done), `409 not_open` |
@@ -898,6 +898,7 @@ type ReportRow = {
   starts_at: string; ends_at: string; partial: boolean;   // partial: the current one, counted to now
   calls: { answered: number; missed: number; simulated: number };
   leads: { total: number; phone: number; website: number; email: number; other: number;
+           sources?: { source: string; count: number }[];   // lane leadintake, below
            estimate_sent: number; became_job: number;
            to_estimate_pct: number | null; to_job_pct: number | null };
   estimates: { sent: number; accepted: number };
@@ -1178,3 +1179,32 @@ Rules:
 5. Only the owner is clocked: there is no crew or staff record (FL-392), and no `worker` field is taken.
 6. The phone keeps the last checklist and time of a job in its read cache (sealed, as section "field").
 
+## leadintake (2026-12-19, lane leadintake, D-187, D-188)
+
+Additive: older phones ignore the new fields; the phone treats each as optional.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /leads` | | each lead adds `source: LeadSource \| null` (null: not recorded) and `source_words: string` (fixed words, "Unknown" when null). Leads of calls screened as spam are left out; nothing is deleted |
+| `GET /calls` | | each `CallSummary` adds `spam: SpamReason \| null` (always null on an urgent call) |
+| `GET /calls/:id` | | `Call` adds `spam: CallSpam \| null` |
+| `POST /calls/:id/block` | none | `{ blocked: true, first: boolean, spam: CallSpam }`: the number this call came from is blocked; its later calls are screened as spam when they end, and this call too when it has ended. `404 not_found`, `422 no_number` (withheld), `409 urgent_call` (an urgent call's number is never blocked from it). A second block answers `first: false` |
+| `POST /calls/:id/unblock` | none | `{ blocked: false, first: boolean, spam: CallSpam }`: the block is lifted (kept with `unblocked_at`); calls that were spam only because of it are listed again. `404`, `422 no_number` |
+| `POST /calls/:id/not-spam` | none | `{ cleared: true, first: boolean, spam: CallSpam }`: the owner says this screened call is not spam; a block on its number stays. `404 not_found` |
+| `GET /reports?period=week\|month` | | each `ReportRow.leads` adds `sources`: leads from lead-notification emails by marketplace or website form, only those above 0. Leads of spam calls are not counted |
+
+```ts
+type LeadSource = "phone" | "website" | "email" | "website_form"
+  | "homestars" | "angi" | "yelp" | "thumbtack" | "houzz" | "google_lsa";
+type SpamReason = "blocked_number" | "repeat_caller" | "spam_phrase";
+type CallSpam = {
+  reason: SpamReason | null;   // null: not spam (always on an urgent call)
+  words: string | null;        // code's words, e.g. "Spam: a number you blocked."
+  blocked: boolean;            // the number this call came from is blocked now
+  can_block: boolean;          // false on an urgent call or one with no number
+};
+```
+
+An emergency always wins: a call that was urgent, heard the emergency script, or whose caller said
+anything the emergency lexicon matches is never screened, a blocked number included. Screening never hangs
+up on anybody: the call is answered as any other and only left out of the owner's lists afterwards.

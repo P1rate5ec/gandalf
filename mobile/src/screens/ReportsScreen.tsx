@@ -4,11 +4,22 @@ import { type Report, type ReportPeriod, type ReportRow, WEEKDAYS, type WeeklyBr
 import type { Money } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { formatMoney, formatWhen } from "../lib/format";
+import { formatMoney, formatWhen, plainWord } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, ErrorView, Fact, Field, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { space, useTheme, webThumb } from "../ui/theme";
+
+/** Fixed words for a lead-notification source (D-187), as the server names them. */
+const SOURCE_WORDS: Record<string, string> = {
+	homestars: "HomeStars",
+	angi: "Angi",
+	yelp: "Yelp",
+	thumbtack: "Thumbtack",
+	houzz: "Houzz",
+	google_lsa: "Google Local Services",
+	website_form: "Website form",
+};
 
 // One measure per chart, one hue: the palette's `chart` (D-171; 3:1 or better against the card in
 // both palettes, checked in src/__tests__/palette.test.tsx). The label and the value are always text
@@ -169,6 +180,7 @@ export default function ReportsScreen() {
 									<Fact label="Calls missed" value={String(row.calls.missed)} />
 									<Fact label="Leads" value={String(row.leads.total)} />
 									<Fact label="From" value={`phone ${row.leads.phone}, website ${row.leads.website}, email ${row.leads.email}, other ${row.leads.other}`} />
+									{row.leads.sources && row.leads.sources.length > 0 ? <Fact label="By email from" value={row.leads.sources.map((x) => `${SOURCE_WORDS[x.source] ?? plainWord(x.source)} ${x.count}`).join(", ")} /> : null}
 									<Fact label="Got an estimate" value={`${row.leads.estimate_sent} (${pct(row.leads.to_estimate_pct)})`} />
 									<Fact label="Became a job" value={`${row.leads.became_job} (${pct(row.leads.to_job_pct)})`} />
 									<Fact label="Estimates sent" value={String(row.estimates.sent)} />

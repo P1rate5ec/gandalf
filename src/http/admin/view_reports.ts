@@ -1,3 +1,4 @@
+import { leadSourceWords } from "../../domain/lead/source.js";
 import { reportMoneyText } from "../../domain/pricing/index.js";
 import {
 	bucketLabel,
@@ -137,7 +138,7 @@ ${table(
 			`${bucketLabel(period, r.key)}${r.partial ? " (so far)" : ""}`,
 			r.calls.answered,
 			r.calls.missed,
-			`${r.leads.total} · ${r.leads.phone}, ${r.leads.website}, ${r.leads.email}, ${r.leads.other}`,
+			`${r.leads.total} · ${r.leads.phone}, ${r.leads.website}, ${r.leads.email}, ${r.leads.other}${r.leads.sources.length === 0 ? "" : ` (${r.leads.sources.map((x) => `${leadSourceWords(x.source)} ${x.count}`).join(", ")})`}`,
 			r.leads.to_estimate_pct === null
 				? "-"
 				: `${r.leads.estimate_sent} (${r.leads.to_estimate_pct}%)`,

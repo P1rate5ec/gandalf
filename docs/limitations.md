@@ -2588,3 +2588,43 @@ and `cd mobile && npx jest src/__tests__/jobsched.test.tsx`. The full `pnpm chec
   in still waiting in the queue counts on the phone's own clock until it is sent.
 - **FL-399** open: no export of time (CSV or payroll), no hours on invoices, and the job list does not show
   which job the clock runs on (only the job pages say it).
+## 2026-12-19: lane leadintake (lead-notification emails, lead source, service area, spam screening)
+
+Implemented and tested in simulation (PGlite, fake Gmail, scripted model) only; not run on PostgreSQL, not
+in staging, no real email or call. Proofs, each run with `npx vitest run <files>`:
+`tests/unit/lead_email/parse.test.ts`, `tests/unit/service_area/check.test.ts`, `tests/unit/spam/screen.test.ts`,
+`tests/unit/receptionist/spam_screen.test.ts`, `tests/integration/leadintake/*.test.ts` (93 tests, all pass);
+mobile `npx jest src/__tests__/call_spam.test.tsx`. The full `pnpm check` gate was not run on this branch.
+
+- **FL-401** closed: lead-notification emails from HomeStars, Angi, Yelp, Thumbtack, Houzz, Google Local
+  Services and a configured website-form sender become a lead for the customer named in the body (name,
+  phone, email, address/postal code, job, description, source), parsed by code with no model; a field the
+  mail does not label stays unknown; the sender is decided by the From domain or a configured address alone,
+  and no reply is drafted to a marketplace (`lead_source.test.ts` "a HomeStars notification", "the same
+  words from a sender that is not HomeStars", "the website form counts only from its configured sender").
+- **FL-402** closed: a lead records where it came from (`leads.source`, migration 0034) and the source is shown
+  in the CRM's leads and contact pages, the phone's leads list and the reports (`lead_source.test.ts`,
+  `phone_spam.test.ts` "a lead on the phone says where it came from", `spam_lists.test.ts` "the report").
+- **FL-403** closed: from a call's screen on the phone the owner blocks or unblocks the number, or says a
+  screened call is not spam; nothing is deleted and an urgent call's number is never blocked from it
+  (`phone_spam.test.ts`, mobile `call_spam.test.tsx`).
+- **FL-404** closed: a call is screened as spam when it ends (blocked number, robocall/sales phrase in a short
+  call that left nothing, or repeated empty calls); its lead and tasks leave the lists and reports, it is
+  never texted back, and the emergency lexicon always wins (`spam_screen.test.ts`, `spam_lists.test.ts`).
+- **FL-406** closed: the public receptionist's `check_service_area` says inside, outside or unknown from
+  `service_area` in config alone; a trip fee is stated only through `src/domain/pricing` and only when
+  configured (`service_area_tool.test.ts`, `check.test.ts`).
+- **FL-400** open: the notification layouts are written from the general shape such mails take, with invented
+  people; none was checked against a real HomeStars, Angi, Yelp, Thumbtack, Houzz or Google mail. A real one
+  that labels differently gives unknown fields (never wrong ones). Google Local Services counts only from two
+  built-in no-reply addresses, which are assumptions until a real mail is seen.
+- **FL-405** open: the spam figures (`repeat_calls` 3 in 24 hours) and the built-in phrase list are
+  placeholders; screening happens only after a call ends, so a spam call still uses the line and the model;
+  nothing is hung up on. A screened call stays in the call list, marked.
+- **FL-407** open: the service area is unknown until the owner configures it (client file untouched); there
+  is no geocoding, a configured `radius` decides nothing, and a town is matched only by its name.
+- **FL-408** open: an older lead with no stored source is shown as phone when it has a call, even a website
+  chat's. The same customer from two marketplaces is one contact with two leads (matched by email or phone),
+  and a notification's customer details are not verified.
+- **FL-409** open: the computer's inspection UI shows a lead's source but has no block/unblock button and does
+  not show a call's spam reason; that is on the phone only.

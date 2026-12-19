@@ -1,8 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { Linking, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { displayName, formatTime, plainWord, redactCards, telUrl } from "../lib/format";
+import { refusalWords } from "../lib/refusals";
+import { useSession } from "../session/SessionContext";
 import { Button, Card, Icon, Loaded, Pill, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { callDetail } from "./CallsScreen";
@@ -16,6 +19,24 @@ export default function CallScreen() {
 	const r = useResource((api) => api.call(callId), callId);
 	const c = r.data;
 	const tel = c?.from ? telUrl(c.from) : null;
+	const { api } = useSession();
+	const [busy, setBusy] = useState<"block" | "unblock" | "not_spam" | null>(null);
+	const [problem, setProblem] = useState<string | null>(null);
+	// D-188: block or unblock this call's number, or say it is not spam. Nothing is deleted.
+	const act = async (what: "block" | "unblock" | "not_spam") => {
+		setBusy(what);
+		setProblem(null);
+		try {
+			if (what === "block") await api.blockNumber(callId);
+			else if (what === "unblock") await api.unblockNumber(callId);
+			else await api.callNotSpam(callId);
+			await r.refresh();
+		} catch (e) {
+			setProblem(refusalWords(e));
+		} finally {
+			setBusy(null);
+		}
+	};
 	return (
 		<Screen>
 			<ScreenHeader title={c ? displayName(c.contact, c.from) : "Call"} back subtitle={c ? callDetail(c, tz) : undefined} />
@@ -28,6 +49,8 @@ export default function CallScreen() {
 								{c.simulated ? <Pill label="Practice call" tone="sim" /> : null}
 								{!c.note.ended ? <Pill label="Still on the line" tone="accent" /> : null}
 								{c.end_reason ? <Pill label={plainWord(c.end_reason)} /> : null}
+								{c.spam?.reason ? <Pill label="Spam" tone="danger" /> : null}
+								{c.spam?.blocked ? <Pill label="Number blocked" /> : null}
 							</View>
 							<Card tone={c.urgent ? "accent" : "plain"} >
 								<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
@@ -49,6 +72,30 @@ export default function CallScreen() {
 									<Button label="Contact" kind="secondary" icon="person-outline" onPress={() => router.push(`/contacts/${encodeURIComponent(c.contact_id!)}` as never)} style={{ flex: 1 }} testID="call-contact" />
 								) : null}
 							</View>
+							{c.spam ? (
+								<Card>
+									<View testID="call-spam" />
+									<Txt testID="call-spam-words">
+										{c.spam.words ?? (c.spam.blocked ? "This number is blocked: its next calls are answered, then kept out of your leads and tasks." : "Not spam.")}
+									</Txt>
+									{c.spam.words ? <Txt variant="tiny" muted>The call and what it left are kept; it is only left out of your lists. An emergency is never spam.</Txt> : null}
+									<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
+										{c.spam.blocked ? (
+											<Button label="Unblock number" kind="secondary" icon="lock-open-outline" busy={busy === "unblock"} onPress={() => void act("unblock")} testID="call-unblock" />
+										) : c.spam.can_block ? (
+											<Button label="Block number" kind="secondary" icon="ban-outline" busy={busy === "block"} onPress={() => void act("block")} testID="call-block" />
+										) : null}
+										{c.spam.reason ? (
+											<Button label="Not spam" kind="secondary" icon="checkmark-outline" busy={busy === "not_spam"} onPress={() => void act("not_spam")} testID="call-not-spam" />
+										) : null}
+									</View>
+									{problem ? (
+										<Txt color={t.danger} testID="call-spam-problem">
+											{problem}
+										</Txt>
+									) : null}
+								</Card>
+							) : null}
 						</View>
 						<SectionTitle>What was said</SectionTitle>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>

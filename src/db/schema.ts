@@ -16,7 +16,9 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+import { LEAD_SOURCES } from "../domain/lead/source.js";
 import * as e from "../domain/shared/enums.js";
+import { SPAM_REASONS } from "../domain/spam/reasons.js";
 
 /*
  * Hand-written SQL lives in src/db/migrations (extension, exclusion constraint,
@@ -138,12 +140,22 @@ export const calls = pgTable(
 			.default("not_applicable"),
 		summary: text("summary"),
 		urgent: boolean("urgent").notNull().default(false),
+		/**
+		 * Migration 0034 (D-188): why code screened this call as spam; null for every other call.
+		 * Code never sets it on an urgent call, and every reader treats an urgent call as not spam
+		 * (no database rule: marking a call urgent must never fail). The call, its turns and its records stay; lists leave them out.
+		 */
+		spamReason: text("spam_reason"),
 		isSimulated: boolean("is_simulated").notNull().default(false),
 		isSeeded: isSeeded(),
 		createdAt: createdAt(),
 	},
 	(t) => [
 		unique("calls_provider_call_id_key").on(t.provider, t.providerCallId),
+		check(
+			"calls_spam_reason_check",
+			sql`${t.spamReason} is null or ${t.spamReason} in (${sql.raw(SPAM_REASONS.map((r) => `'${r}'`).join(", "))})`,
+		),
 		check(
 			"calls_direction_check",
 			sql`${t.direction} in ('inbound', 'outbound')`,
@@ -173,24 +185,35 @@ export const callTurns = pgTable(
 	(t) => [unique("call_turns_call_id_seq_key").on(t.callId, t.seq)],
 );
 
-export const leads = pgTable("leads", {
-	id: id(),
-	contactId: uuid("contact_id").references(() => contacts.id),
-	callId: uuid("call_id").references(() => calls.id),
-	kind: leadKind("kind").notNull(),
-	status: leadStatus("status").notNull().default("new"),
-	jobType: text("job_type"),
-	jobSiteId: uuid("job_site_id").references(() => jobSites.id),
-	/** Job location as the caller said it; a lead may exist before any contact or job site. */
-	locationText: text("location_text"),
-	timingText: text("timing_text"),
-	budgetText: text("budget_text"),
-	details: text("details"),
-	isVerified: boolean("is_verified").notNull().default(false),
-	isSeeded: isSeeded(),
-	createdAt: createdAt(),
-	updatedAt: updatedAt(),
-});
+export const leads = pgTable(
+	"leads",
+	{
+		id: id(),
+		contactId: uuid("contact_id").references(() => contacts.id),
+		callId: uuid("call_id").references(() => calls.id),
+		kind: leadKind("kind").notNull(),
+		status: leadStatus("status").notNull().default("new"),
+		jobType: text("job_type"),
+		jobSiteId: uuid("job_site_id").references(() => jobSites.id),
+		/** Job location as the caller said it; a lead may exist before any contact or job site. */
+		locationText: text("location_text"),
+		timingText: text("timing_text"),
+		budgetText: text("budget_text"),
+		details: text("details"),
+		/** Migration 0034 (D-187): where the lead came from, set by code; null when not recorded. */
+		source: text("source"),
+		isVerified: boolean("is_verified").notNull().default(false),
+		isSeeded: isSeeded(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		check(
+			"leads_source_check",
+			sql`${t.source} is null or ${t.source} in (${sql.raw(LEAD_SOURCES.map((r) => `'${r}'`).join(", "))})`,
+		),
+	],
+);
 
 export const appointments = pgTable(
 	"appointments",
@@ -487,6 +510,8 @@ export * from "./schema_heartbeats.js";
 export * from "./schema_jobs.js";
 /** Job checklists and time worked (migration 0032, lane jobsched, D-185, D-186). */
 export * from "./schema_jobsched.js";
+/** Numbers the owner blocked (migration 0034, lane leadintake, D-188). */
+export * from "./schema_leadintake.js";
 /** The owner's word into a live call or chat (migration 0026, lane livecalls, D-165). */
 export * from "./schema_live.js";
 /* The back office: price book, estimates, invoices, suppliers, job photos. */
