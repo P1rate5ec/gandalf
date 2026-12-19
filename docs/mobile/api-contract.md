@@ -986,3 +986,37 @@ Rules:
 8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
    `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
    removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).
+
+## payments (2026-12-19, lane payments, D-181, D-182)
+
+Online payment of an invoice by link. The computer asks the business's payment provider for a hosted
+checkout page for what is still owed (decided in `src/domain/pricing/`, integer minor units with the
+currency); the message carrying its address waits in Approve like every other message. The customer
+types the card on the provider's page only: no card number, expiry or code ever reaches the computer
+or the phone. Off unless Bobby sets `PAYMENTS_PROVIDER` and its key (`docs/runbooks/payments.md`).
+
+`PayLink` is `{ state, available: boolean, amount: Money | null, created_at, expires_at, settled_at:
+string | null, seen: boolean }`. `state` is `"none"` (no link, or it was replaced or its message
+dropped), `"waiting"` (its message is in Approve), `"approved"` (approved, not delivered yet),
+`"sent"`, `"expired"` (lapsed unpaid), `"paid_online"` (paid on the page and recorded on the invoice
+as a payment of method `card_online`) or `"paid_unapplied"` (paid on the page and NOT recorded: the
+amount or currency differed, or the invoice was paid another way or voided; the owner checks it at the
+provider). `available` is true when a provider is set up. `seen` is false while a payment that came in
+on it has not been looked at.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /invoices/:id` | | gains `pay_link: PayLink` (absent on a computer from before 2026-12-19). Provider events are applied before it is read |
+| `POST /invoices/:id/pay-link` | `{ number, total_minor, balance_minor, channel: "sms" \| "email" }` (what the phone saw) | `{ invoice_id, link_id, message_id, amount: Money, expires_at }`; `400 bad_request`; `409 changed` (number, total or balance differ now); `409 invalid_transition` (not issued, or nothing owed); `409 not_allowed` (disputed, currency not kept in hundredths); `409 payments_off` (no provider); `422 invalid_input` (no number or email for the customer); `502 provider_failed` (the provider made no page; nothing is kept) |
+| `POST /invoices/:id/pay-link/seen` | `{}` | `{ seen: number }` |
+
+Rules:
+
+1. `needs_face_id`: sending a pay link is an act on what a customer owes; the phone asks Face ID first.
+2. One open link per invoice: a new one replaces the old (its unsent message is withdrawn and its
+   page closed). Recording a payment by hand, or voiding the invoice, closes the open link too.
+3. A page lives 23 hours (the provider's limit is 24). The message says until when.
+4. `GET /today` gains a `needs_you` card of kind `invoice` per unseen online payment ("Invoice N was
+   paid online", or "An online payment for invoice N needs you"), linked to `money` with the invoice id.
+5. Push gains the kind `payment`, body "A payment came in online." (no amount, name or number), link
+   tab `money` with the invoice id.

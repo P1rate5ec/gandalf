@@ -2365,3 +2365,44 @@ gate was not run on this branch). FL numbers below may collide with other open b
   `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
 - **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
   whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
+
+## 2026-12-19: lane payments (online invoice payment by link), tested in simulation only
+
+Implemented and tested in simulation (PGlite, a fake payment provider, the Stripe-shaped adapter against
+a fetch of the test's own) only. No real provider was called, no account or key exists, nothing ran on
+PostgreSQL, in staging or in production. Migration 0031. Proofs (each run alone with
+`npx vitest run <file>`; the full `pnpm check` gate was not run in this lane):
+`tests/unit/payments/pay_link_amount.test.ts`, `tests/unit/payments/stripe_adapter.test.ts`,
+`tests/unit/payments/payments_env.test.ts`, `tests/integration/payments/pay_links.test.ts`,
+`tests/integration/payments/owner_tool.test.ts`, `tests/integration/http/carrier/payment_events.test.ts`,
+`tests/integration/phone_api/pay_links.test.ts`, `tests/unit/db/runtime_role.test.ts`, and on the phone
+`mobile/src/__tests__/pay_link.test.tsx`.
+
+- **FL-370** closed in simulation (competitor gap "Take card payments", P1): the owner makes a pay link
+  for an issued invoice from the phone ("Send pay link", Face ID) or through the assistant's
+  `invoice_pay_link` (after his yes). The amount is the remaining balance from `src/domain/pricing/`
+  (`payLinkAmount`, integer minor units with the currency); the message carrying it waits in Approve.
+  Proof: `pay_links.test.ts` "createPayLink", `owner_tool.test.ts`, phone `pay_links.test.ts`.
+- **FL-371** open: `src/adapters/payments/stripe_checkout.ts` and `stripe_webhook.ts` are written from the
+  provider's public documentation and have never been run against it; the wire format is unconfirmed.
+- **FL-372** closed in simulation: the provider's events are taken only with a valid signature over the
+  body as received, within 5 minutes, and fail closed (403, no words); off without a signing secret
+  (404). Proof: `stripe_adapter.test.ts` "readStripeEvent", `payment_events.test.ts`.
+- **FL-373** closed in simulation: an event is kept once by (provider, event id) and applied once
+  (`payment_event_outcomes`, invoice locked), exactly like a manual payment (`putPayment`, method
+  `card_online`); another amount or currency, or an invoice paid or voided meanwhile, is kept
+  `unapplied` and never touches the invoice. The owner is told (Today card, push "A payment came in
+  online."). Proof: `pay_links.test.ts` "a provider's event", phone `pay_links.test.ts`.
+- **FL-374** open: when the owner declines a pay link's message in Approve, the link shows `none` but the
+  provider's page stays open until it lapses (at most 23 hours); nobody has its address, but it is not
+  closed at the provider.
+- **FL-375** open: `pnpm carrier` (where events arrive) still needs voice or texts on and its Twilio
+  settings to start; a business that wants only online payment cannot run it alone.
+- **FL-376** open: the computer's admin pages show a `card_online` payment but have no "Send pay link"
+  and no link state; the phone and the assistant are the only ways in.
+- **FL-377** open: refunds, disputes and chargebacks at the provider are not read (those events are
+  ignored); a refunded online payment stays recorded until the owner takes it back by hand.
+- **FL-378** open: provider events are applied when the owner's side reads (Today, the invoice, the push
+  beat with a paired phone); with nothing open, a payment waits in `payment_provider_events` until then.
+- **FL-379** open: the `pay-links` specialist is a desk of its own because `office-billing` already holds
+  the most tools one may; the orchestrator must route a pay link request to it.

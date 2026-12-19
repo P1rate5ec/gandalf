@@ -1659,3 +1659,28 @@ still his to check.
   download, after asking), never a system package without asking, never a login or a key; the cluster is
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
+
+- **D-181 Online invoice payment by link, behind a payment port (lane payments, 2026-12-19).** From the
+  competitor matrix gap "Take card payments" (P1). (1) Hosted checkout only: the customer types the card
+  on the provider's page; no card detail reaches Gandalf, a prompt or a transcript (invariant 6). (2) The
+  provider is a port (`src/adapters/payments/port.ts`) with a fake for tests and a Stripe-Checkout-shaped
+  HTTP adapter (no SDK), off unless `PAYMENTS_PROVIDER=stripe` with `STRIPE_SECRET_KEY` and
+  `PAYMENTS_RETURN_URL`, all set by Bobby (`docs/runbooks/payments.md`). (3) The amount is the invoice's
+  remaining balance, decided by `payLinkAmount` in `src/domain/pricing/` in integer minor units, only
+  for currencies the ledger keeps in hundredths, never for a disputed invoice; the owner's seen number,
+  total and balance must still hold. (4) One open link per invoice; a new link, a manual payment or a
+  void closes it and withdraws its unsent message. (5) The message carrying the link goes through the
+  normal approval queue. (6) Phone: `pay_link` on invoice detail, `POST /invoices/:id/pay-link`
+  (Face ID), `POST /invoices/:id/pay-link/seen`; assistant: `invoice_pay_link` (approval) on a
+  `pay-links` desk. Migration 0031. Limits FL-370 to FL-379.
+
+- **D-182 A payment provider's event is written by the public line and applied by the owner's side
+  (lane payments, 2026-12-19).** As with estimate answers (D-166): `pnpm carrier` verifies the
+  signature (`Stripe-Signature`, HMAC-SHA256, 5-minute tolerance; fail closed, 403 with no words) and
+  only inserts into `payment_provider_events`, once per (provider, event id); the public role writes
+  nothing else of payments. The owner's side (`settlePaymentEvents`, run before Today, the invoice and
+  on the push beat) applies each event once (`payment_event_outcomes`), with the invoice locked: a paid
+  page with exactly the link's amount and currency on a still-owed invoice becomes a payment of method
+  `card_online`, recorded by `payment_provider`, through the same `putPayment` as a manual one;
+  anything else is kept `unapplied` for the owner and the invoice is untouched. The owner is told by a
+  Today card and a push in fixed words with no amount or name.
