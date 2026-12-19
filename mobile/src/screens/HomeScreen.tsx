@@ -12,7 +12,7 @@ import { placesFor } from "../lib/moreMenu";
 import { refusalWords } from "../lib/refusals";
 import { speak } from "../lib/speak";
 import { soundsLikeApproval } from "../lib/voice";
-import { type ChatMsg, newChatId, titleOf, useChats } from "../session/ChatContext";
+import { answerMsg, type ChatMsg, chatOfTurns, newChatId, titleOf, useChats } from "../session/ChatContext";
 import { loadPrefs } from "../session/prefs";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, ConfirmSheet, Field, Icon, IconButton, Notice, Pill, Row, Screen, Sheet, SimulationBanner, Txt } from "../ui/components";
@@ -20,6 +20,7 @@ import { EdgeSwipe, useDrawer } from "../ui/Drawer";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CompactApproval, useApprovalDecider } from "./parts/ApprovalCard";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
+import { JobNoteSheet } from "./parts/JobNoteSheet";
 import { BriefMessage, type Chip, ChatMessage, Hero, NeedCard, ResultLine, RunningSteps, StreamLabel, SuggestionChips, VoiceState } from "./parts/HomeParts";
 import { needsOf } from "./TodayScreen";
 
@@ -174,6 +175,11 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 	const [stoppingAll, setStoppingAll] = useState(false);
 	const [plusOpen, setPlusOpen] = useState(false);
 	const [moreOpen, setMoreOpen] = useState(false);
+	const [noteOpen, setNoteOpen] = useState(false);
+	/** What saving a job note from here came to (D-178). */
+	const [noteSaved, setNoteSaved] = useState<string | null>(null);
+	/** Bumped whenever the chat on screen changes, so a slower read of another chat is dropped. */
+	const loadSeq = useRef(0);
 	const scroll = useRef<ScrollViewInstance>(null);
 	const finished = useRef<Set<string>>(new Set());
 
@@ -229,6 +235,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 	}, [save, chatId, msgs, conversationId]);
 
 	const reset = useCallback((load?: { id: string; msgs: ChatMsg[]; conversationId?: string }) => {
+		loadSeq.current += 1;
 		finished.current = new Set();
 		setTask(null);
 		setText("");
@@ -246,7 +253,23 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 		seenSeq.current = chats.openSeq;
 		const c = chats.activeId ? chats.get(chats.activeId) : undefined;
 		reset(c ? { id: c.id, msgs: c.msgs, conversationId: c.conversationId } : undefined);
-	}, [chats.openSeq, chats.activeId, chats.get, reset, standalone]);
+		// The chat as the computer has it (D-177): an answer that came while another chat was open is
+		// there (FL-302), and a question it is still on is watched again. If the computer can't be
+		// reached, or is older than the route, what the phone remembers stays.
+		if (!c?.conversationId) return;
+		const conversation = c.conversationId;
+		const mine = loadSeq.current;
+		api
+			.askConversation(conversation)
+			.then((view) => {
+				if (mine !== loadSeq.current) return;
+				const { msgs: loaded, live, settled } = chatOfTurns(view.turns);
+				finished.current = new Set(settled);
+				setMsgs(loaded);
+				setTask(live ? { task_id: live.task_id, conversation_id: conversation, state: live.state, reply: null, steps: [] } : null);
+			})
+			.catch(() => {});
+	}, [chats.openSeq, chats.activeId, chats.get, reset, standalone, api]);
 
 	// A tapped alert "Your answer is ready" opens the answer it names.
 	useEffect(() => {
@@ -275,16 +298,8 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 			if (finished.current.has(tk.task_id) || finished.current.has(key)) return;
 			if (ACTIVE.includes(tk.state)) return;
 			finished.current.add(key);
-			const words: Record<AskState, string> = {
-				running: "",
-				done: tk.reply ?? "Done.",
-				waiting_owner: tk.reply ?? "Gandalf has a question for you. Answer it above.",
-				waiting_approval: "This needs your OK first. It's waiting in Approvals.",
-				failed: tk.reply ?? "Gandalf couldn't finish that. Nothing was changed.",
-				stopped: "Stopped. Nothing more will be done.",
-			};
-			const who = tk.state === "done" || tk.state === "waiting_owner" ? "gandalf" : "system";
-			push({ id: `r_${key}`, who, text: words[tk.state], state: tk.state, steps: who === "gandalf" && tk.steps.length > 0 ? tk.steps : undefined });
+			const answer = answerMsg(tk);
+			if (answer) push(answer);
 			if (tk.state === "waiting_approval") void approvals.refresh();
 			if (tk.state === "done") haptic("success");
 			if (tk.state === "done" && tk.reply && speakAnswers && byVoice.current.has(tk.task_id)) speak(api.voiceReplySource(tk.task_id));
@@ -330,6 +345,8 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 	const send = async (raw: string) => {
 		const q = raw.trim();
 		if (!q || sending) return;
+		// A read of this chat still on its way would put the list back without this question.
+		loadSeq.current += 1;
 		haptic("tap");
 		setSending(true);
 		setText("");
@@ -451,6 +468,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 					{brief ? <BriefMessage text={brief} /> : null}
 
 					{decider.notice ? <Notice text={decider.notice.text} tone={decider.notice.tone} testID="home-approve-notice" /> : null}
+					{noteSaved ? <Notice text={noteSaved} tone="good" testID="home-job-note-saved" /> : null}
 					{waiting.length > 0 || unreadable.length > 0 ? <StreamLabel testID="home-approvals-label">{`Waiting for your OK (${waiting.length})`}</StreamLabel> : null}
 					{unreadable.length > 0 ? (
 						<Card tone="danger">
@@ -572,7 +590,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 			{talk.state !== "idle" ? <VoiceState state={talk.state} seconds={talk.seconds} level={talk.level} onStop={() => talkControl.current?.stop()} /> : null}
 			{!standalone ? <EdgeSwipe /> : null}
 
-			<Sheet visible={plusOpen} title="Add" detail="A photo or a note. Gandalf asks you before anything is saved or sent." onClose={() => setPlusOpen(false)}>
+			<Sheet visible={plusOpen} title="Add" detail="A photo or a note for a job or for stock." onClose={() => setPlusOpen(false)}>
 				{served.has("intake") ? (
 					<Row
 						icon="camera-outline"
@@ -598,14 +616,25 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 				<Row
 					icon="document-text-outline"
 					title="Job note"
-					detail="Write it here; Gandalf adds it to the job you name"
+					detail="Pick the job and write it; it's saved on the job"
 					onPress={() => {
 						setPlusOpen(false);
-						setText(JOB_NOTE_START);
+						setNoteSaved(null);
+						setNoteOpen(true);
 					}}
 					testID="plus-job-note"
 				/>
 			</Sheet>
+
+			{noteOpen ? (
+				<JobNoteSheet
+					onClose={() => setNoteOpen(false)}
+					onSaved={(words) => {
+						setNoteOpen(false);
+						setNoteSaved(words);
+					}}
+				/>
+			) : null}
 
 			<Sheet visible={moreOpen} title="Ask about" onClose={() => setMoreOpen(false)}>
 				{MORE_SUGGESTIONS.map((s, i) => (
@@ -640,9 +669,6 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 
 /** The pill is the field's outline; the web preview's focus ring would draw a second box inside it. */
 const WEB_NO_OUTLINE = (Platform.OS === "web" ? { outlineWidth: 0 } : null) as object | null;
-
-/** What Job note puts in the box: the owner finishes it, then sends. */
-export const JOB_NOTE_START = "Add a note to the job for ";
 
 const STREAM_CARD = { gap: space.m, padding: space.l } as const;
 

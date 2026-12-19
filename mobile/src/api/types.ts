@@ -1,4 +1,5 @@
 import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
+import type { ChatsApi } from "./chats";
 import type { FieldApi, Replay } from "./field";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 
@@ -504,7 +505,7 @@ export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi, ChatsApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
