@@ -23,6 +23,8 @@ import {
 } from "../../services/owner/phone_reads.js";
 import { buildBriefing } from "../../services/owner_day/briefing.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
+import { unseenOnlinePayments } from "../../services/payments/pay_links.js";
+import { settlePaymentEvents } from "../../services/payments/settle.js";
 import { listStock } from "../../services/resale/stock.js";
 import { type PhoneContext, send } from "./app.js";
 import { decidePhoneApproval, phoneApprovals } from "./approvals.js";
@@ -187,6 +189,8 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 	});
 
 	app.get("/today", async () => {
+		// D-182: a provider's events are applied first, so a payment shows without anyone asking.
+		await settlePaymentEvents(services).catch(() => undefined);
 		const now = services.clock.now();
 		const day = businessDay(services) ?? {
 			start: new Date(now.getTime() - (now.getTime() % 86_400_000)),
@@ -202,6 +206,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			owed,
 			alerts,
 			unanswered,
+			paidOnline,
 		] = await Promise.all([
 			buildBriefing(services, "briefing"),
 			phoneApprovals(sources),
@@ -212,6 +217,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			owedInvoices(services),
 			listOwnerAlerts(services, { unacknowledged: true }),
 			listUnanswered(services),
+			unseenOnlinePayments(services),
 		]);
 		const needs: NeedsYou[] = [
 			...approvals.map((a) => ({
@@ -263,6 +269,19 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 				),
 				at: iso(q.last_at),
 				link: { tab: "unanswered" as const, id: q.id },
+			})),
+			// D-181: money that came in on a pay link, until the owner opens the invoice.
+			...paidOnline.map((p) => ({
+				id: `pay_link:${p.link_id}`,
+				kind: "invoice" as const,
+				title: p.applied
+					? `Invoice ${p.number} was paid online`
+					: `An online payment for invoice ${p.number} needs you`,
+				detail: p.applied
+					? "Recorded on the invoice."
+					: "Not put on the invoice: open it to see why.",
+				at: iso(p.settled_at ?? now),
+				link: { tab: "money" as const, id: p.invoice_id },
 			})),
 			...owed
 				.filter((i) => i.overdue)

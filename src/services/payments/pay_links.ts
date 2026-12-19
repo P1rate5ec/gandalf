@@ -317,7 +317,9 @@ export async function createPayLink(
 export interface OnlinePaymentNews {
 	readonly link_id: string;
 	readonly invoice_id: string;
+	readonly number: number;
 	readonly applied: boolean;
+	readonly settled_at: Date | null;
 }
 
 /** Payments that came in on a pay link and that the owner has not looked at, oldest first. */
@@ -328,9 +330,12 @@ export async function unseenOnlinePayments(
 		.select({
 			link_id: invoicePayLinks.id,
 			invoice_id: invoicePayLinks.invoiceId,
+			number: invoices.number,
 			status: invoicePayLinks.status,
+			settled_at: invoicePayLinks.settledAt,
 		})
 		.from(invoicePayLinks)
+		.innerJoin(invoices, eq(invoices.id, invoicePayLinks.invoiceId))
 		.where(
 			and(
 				inArray(invoicePayLinks.status, ["paid", "unapplied"]),
@@ -342,7 +347,9 @@ export async function unseenOnlinePayments(
 	return rows.map((r) => ({
 		link_id: r.link_id,
 		invoice_id: r.invoice_id,
+		number: r.number,
 		applied: r.status === "paid",
+		settled_at: r.settled_at,
 	}));
 }
 

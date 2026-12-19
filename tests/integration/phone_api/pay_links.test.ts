@@ -7,6 +7,7 @@ import {
 	outboundMessages,
 	payments,
 } from "../../../src/db/schema.js";
+import { openSignals, wordsFor } from "../../../src/owner/push/signals.js";
 import { recordPaymentEvent } from "../../../src/services/payments/events.js";
 import { type Harness, harness, INVOICE, seed } from "./support.js";
 
@@ -124,5 +125,55 @@ describe("phone: pay link", () => {
 			state: "paid_online",
 			seen: true,
 		});
+	});
+
+	test("the owner is told: a card on Today and a push signal in fixed words, until the invoice is opened and marked seen", async () => {
+		const made = (await ask()).body;
+		const [link] = await h.deps.db.select().from(invoicePayLinks);
+		await recordPaymentEvent(h.deps, {
+			provider: "fake",
+			event_id: "evt_phone_2",
+			kind: "checkout_paid",
+			session_id: link?.sessionId ?? "",
+			reference: made.link_id,
+			amount_minor: 250_001,
+			currency: "CAD",
+		});
+		// Today settles the event itself: nobody had to open the invoice first.
+		const today = (await h.get("/today")).body;
+		const card = today.needs_you.find((n: { id: string }) =>
+			n.id.startsWith("pay_link:"),
+		);
+		expect(card).toMatchObject({
+			kind: "invoice",
+			link: { tab: "money", id: INVOICE },
+		});
+		expect(card.title).toMatch(/^Invoice \d+ was paid online$/);
+		const sources = {
+			services: h.deps,
+			surface: h.surface,
+			messages: undefined,
+		};
+		const signals = (await openSignals(sources)).filter(
+			(s) => s.kind === "payment",
+		);
+		expect(signals).toEqual([
+			expect.objectContaining({
+				kind: "payment",
+				urgent: false,
+				link: { tab: "money", id: INVOICE },
+			}),
+		]);
+		// No amount, name or number on a lock screen.
+		expect(wordsFor(signals).body).toBe("A payment came in online.");
+		await h.post(`/invoices/${INVOICE}/pay-link/seen`, {});
+		expect(
+			(await openSignals(sources)).filter((s) => s.kind === "payment"),
+		).toEqual([]);
+		expect(
+			(await h.get("/today")).body.needs_you.filter((n: { id: string }) =>
+				n.id.startsWith("pay_link:"),
+			),
+		).toEqual([]);
 	});
 });

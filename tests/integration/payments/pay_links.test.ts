@@ -322,7 +322,11 @@ describe("a provider's event", () => {
 			seen: false,
 		});
 		expect(await unseenOnlinePayments(deps)).toEqual([
-			{ link_id: made.link_id, invoice_id, applied: true },
+			expect.objectContaining({
+				link_id: made.link_id,
+				invoice_id,
+				applied: true,
+			}),
 		]);
 		const audit = await deps.db.select().from(auditEvents);
 		expect(
@@ -404,7 +408,11 @@ describe("a provider's event", () => {
 			seen: false,
 		});
 		expect(await unseenOnlinePayments(deps)).toEqual([
-			{ link_id: made.link_id, invoice_id, applied: false },
+			expect.objectContaining({
+				link_id: made.link_id,
+				invoice_id,
+				applied: false,
+			}),
 		]);
 	});
 
