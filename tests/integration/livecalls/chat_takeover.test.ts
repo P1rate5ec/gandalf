@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ManualClock } from "../../../src/adapters/clock/manual.js";
 import {
@@ -7,6 +8,7 @@ import {
 	say,
 } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
+import { calls } from "../../../src/db/schema.js";
 import { HELD_CHAT_IDLE_MS } from "../../../src/domain/shared/chat_hold.js";
 import { BrainHttpError } from "../../../src/http/brain/errors.js";
 import {
@@ -395,6 +397,12 @@ describe("taking a web chat over", () => {
 		const next = await restart([words("Hello again.")], "crash");
 		expect(next.brain.activeCalls()).toBe(0);
 		expect((await liveCallView(services, id))?.ended_at).not.toBeNull();
+		// FL-416: a hold that lapsed is closed as a limit, not as a provider failure.
+		const [row] = await services.db
+			.select({ end_reason: calls.endReason })
+			.from(calls)
+			.where(eq(calls.id, id));
+		expect(row?.end_reason).toBe("limit_reached");
 		const again = await write("Still there?");
 		expect((again.body.replies as string[]).join(" ")).toContain(
 			"Hello again.",

@@ -186,10 +186,12 @@ export class TextConversations {
 			const key = `web_chat\u0000${chat.provider_call_id.slice(0, cut)}`;
 			try {
 				const last = chat.last_activity.getTime();
+				// FL-416: a hold past its limit, or over the cap at the restart, ends as a limit (the
+				// enum has no reason of its own for it; a dedicated one needs a migration).
+				const lapsed = restored >= cap || now - last >= calls.heldIdleSessionMs;
 				const taken =
 					!this.byKey.has(key) &&
-					restored < cap &&
-					now - last < calls.heldIdleSessionMs &&
+					!lapsed &&
 					(await calls.resume({
 						provider: chat.provider,
 						provider_call_id: chat.provider_call_id,
@@ -200,9 +202,18 @@ export class TextConversations {
 				if (!taken) {
 					// Already live here (nothing to do), or not taken up: its row is closed.
 					if (!calls.isLive(chat.call_id))
-						await endWithoutSession(services, chat.call_id, "provider_failure");
+						await endWithoutSession(
+							services,
+							chat.call_id,
+							lapsed && !this.byKey.has(key)
+								? "limit_reached"
+								: "provider_failure",
+						);
 					continue;
 				}
+				// FL-417: the repeat-message guard starts empty. The transport's message_id is not
+				// stored with the call's turns, so it cannot be rebuilt from them; a message sent again
+				// across the restart is taken as new (the owner holds the chat, so no model answers it).
 				this.byKey.set(key, {
 					from_e164: null,
 					tail: Promise.resolve(),
