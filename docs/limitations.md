@@ -2365,3 +2365,37 @@ gate was not run on this branch). FL numbers below may collide with other open b
   `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
 - **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
   whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
+
+## 2026-12-19: outbound sending hardened (lane delsafety, D-179, D-180), tested in simulation only
+
+Implemented and tested in simulation (PGlite) only; not run on PostgreSQL, not in staging, nothing sent.
+Proofs, each run alone with `npx vitest run <file>` (the full `pnpm check` gate was not run on this branch):
+`tests/integration/delivery/last_check.test.ts`, `tests/unit/delivery/draft_check.test.ts`,
+`tests/integration/http/admin_approvals_mend.test.ts`, `tests/integration/phone_api/approvals_mend.test.ts`,
+`tests/integration/delivery/stalled.test.ts`.
+
+- **FL-339** closed in simulation: the delivery worker looks once more, by the one card rule
+  (`card_address.ts`), at exactly what it would hand a provider for a customer (address, subject, words);
+  a match is blocked with `may_hold_card`, the owner gets a task that quotes nothing, and a check that
+  throws refuses. Proof: `last_check.test.ts` "FL-339: the last look for a card number".
+- **FL-340** closed in simulation: a waiting message whose words alone may hold a card number has a
+  "Write new words" box on the desk (empty; the old words are never put in it) and `can_change_words` on
+  the phone; the new words are checked again (alone and beside the person's name) and then a yes is taken.
+  An address or a name that may hold one still offers only Decline, and the service refuses new words for
+  it. Proof: `admin_approvals_mend.test.ts` "FL-340 ...", `approvals_mend.test.ts` "FL-340 ...".
+- **FL-360** open: the written-draft check (D-179) reads words with fixed patterns. It can miss a request
+  phrased another way, and it flags ordinary words (for example "PayPal" named in passing, or a link to a
+  supplier's site not in `messaging.allowed_link_domains`). It refuses nothing the owner was shown; it only
+  makes him see why, and stops what goes without him.
+- **FL-361** open: an automatic follow-up or a campaign that waits for the owner's yes is not shown the
+  check's findings on the approvals card; a flagged one is stopped when it would be sent (the owner gets a
+  task saying why), after his yes. Only one-by-one messages show them before the yes.
+- **FL-362** open: `pnpm deliver --approve` cannot approve a flagged message (it has no way to say the
+  reasons were seen); it prints them and says to approve on the desk or the phone.
+- **FL-363** open: "Sending stalled" counts only one-by-one messages the owner approved
+  (`outbound_messages` with `status = approved`); an approved follow-up or campaign message that does not
+  go is not counted. It is in the briefing's words and the phone's `/today`; the computer's owner page
+  shows it only through the spoken briefing (its page files belong to open PRs 10/11 and were not touched).
+- **FL-364** open: the phone app does not yet read `can_change_words` or `checks` (the findings are in
+  the payload it shows, and its Change box already calls the change route); `mobile/` was not touched.
+- **FL-341** stays open (unchanged).

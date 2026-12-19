@@ -1659,3 +1659,28 @@ still his to check.
   download, after asking), never a system package without asking, never a login or a key; the cluster is
   the same throwaway one as D-045 (trust, 127.0.0.1:54329, no socket). Tested on Linux only
   (`docs/runbooks/setup.md`).
+
+- **D-179 A written-draft check before the owner's yes and before anything goes by itself (2026-12-19).**
+  Lane delsafety. Every written message to a customer is read by code (`src/domain/delivery/draft_check.ts`)
+  for: a link to a host that is not the business's website (`website.address`), an allowed host
+  (`messaging.allowed_link_domains`) or the owner's booking or review link; a phone number that is not the
+  business's (`website.contact.phone_e164`, the hand-off number, `messaging.business_numbers_e164`) or the
+  person's own; card details, gift cards, wire or money transfers and digital currencies; and payment asked
+  for in a message that carries no estimate or invoice. The program's own "never send a card number"
+  warning is read past. It says why in its own words (never a whole number, never a card). (1) A message
+  that goes with no yes (an automatic follow-up) does not go when flagged: blocked `draft_flagged`, owner
+  told by a task. (2) A one-by-one message shows the findings beside its Approve (desk) and in its payload
+  (phone, so the hash covers them); a yes must name the findings it was shown (`flags_seen`), anything
+  else is `changed`, none is `flagged`. The owner may still approve: the check informs, it does not decide
+  for him. Unknown config allows nothing (invariant 2). Limits FL-360 to FL-362.
+
+- **D-180 Card numbers at the last moment, and new words for a message that may hold one (2026-12-19).**
+  Lane delsafety. (1) The delivery worker asks the one card rule (`card_address.ts`) once more of exactly
+  what would leave for a customer; a match never goes (blocked `may_hold_card`, a task for the owner that
+  quotes nothing); an error in the check refuses (FL-339). The owner's own alerts are not judged by it. (2)
+  Words alone that may hold a card number can be replaced: an empty box on the desk, the change route on
+  the phone; the new words are screened alone and beside the person's name, and words that may have held
+  a card teach the writing style nothing. An address or name that may hold one is not mended by words
+  (FL-340). (3) "Sending stalled": approved messages unsent past `messaging.stalled_after_minutes`
+  (default 30) are said in the briefing and in the phone's `/today` as a count and the oldest age only
+  (FL-363).

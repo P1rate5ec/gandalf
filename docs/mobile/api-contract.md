@@ -986,3 +986,25 @@ Rules:
 8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
    `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
    removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).
+
+## delsafety (2026-12-19, lane delsafety, D-179, D-180)
+
+Additive only; no route is new and no existing field changes meaning. An older app keeps working.
+
+1. `GET /approvals`, kind `message`, two new fields:
+   - `can_change_words: boolean`: new words may be written with `POST /messages/:id/change`. It is `true`
+     also for a message whose words alone may hold a card number (FL-340): such a message is shown with
+     the card replaced by the mark, a yes answers `409 holds_card`, and new words (checked again; a card
+     number in them, or one finished with the person's name, is `422 bad_words`) make it approvable. It is
+     `false` when the message carries a document, or its address or the person's name may hold a card
+     number (only Decline then).
+   - `checks: string[]`: what the written-draft check (D-179) found in the words, in the program's words
+     (a link to another site, a phone number that is not the business's or this person's, card details,
+     gift cards, a wire or money transfer, a payment asked for with no document). The same lines are in
+     `payload` under "Look before you approve:", so `payload_sha256` covers them and a yes by that hash is
+     a yes that was shown them. Empty: nothing was found.
+2. `POST /messages/:id/change` may answer `409 holds_card` ("its address or the person's name may hold
+   a card number"): new words cannot mend it; decline it.
+3. `GET /today` has `sending_stalled: { count: number, oldest_minutes: number } | null`: messages the owner
+   approved that have not gone out after `messaging.stalled_after_minutes` (config/business, default 30).
+   A count and the oldest one's age only; never a name, an address or words. The `brief` says it too.
