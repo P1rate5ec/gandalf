@@ -24,7 +24,9 @@ import { lockEstimate } from "./estimates.js";
  * not touched. A question is kept for the owner to answer. Every answer is settled once.
  *
  * Settling runs before the owner's estimate lists and answers are read (phone and computer), so the
- * owner always sees the estimate as the customer left it.
+ * owner always sees the estimate as the customer left it, and by itself on the owner's timers
+ * (`settleAnswersTick`, FL-272, D-183): the owner server's day tick and the phone API's minute
+ * tick, so an answer is applied within about a minute while either runs.
  */
 
 export interface AnswerView {
@@ -155,6 +157,20 @@ export async function settleAnswers(
 		else if (outcome === "question") counts.questions++;
 	}
 	return counts;
+}
+
+/**
+ * The background settler (FL-272): the same settling, for a timer. Never throws: a failure answers
+ * null and the next tick tries again (every answer is settled once, whoever settles it).
+ */
+export async function settleAnswersTick(
+	deps: ServiceDeps,
+): Promise<{ applied: number; stale: number; questions: number } | null> {
+	try {
+		return await settleAnswers(deps);
+	} catch {
+		return null;
+	}
 }
 
 /** Answers, newest first: of one estimate, or the ones the owner has not looked at. */
