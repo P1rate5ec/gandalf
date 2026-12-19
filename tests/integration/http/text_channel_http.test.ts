@@ -330,9 +330,12 @@ describe("what a text cannot do", () => {
 		const { deps, text, llm } = await open([words("Okay.")]);
 		await text("my card is 4111 1111 1111 1111");
 		expect(JSON.stringify(llm.requests)).not.toContain("4111");
-		expect(
-			JSON.stringify(await deps.db.select().from(callTurns)),
-		).not.toContain("4111");
+		// The stored turns hold timings such as total_ms 114.754111, so look for the card's own
+		// digits (any part of it), not for "4111" alone.
+		const stored = JSON.stringify(await deps.db.select().from(callTurns));
+		expect(stored).not.toMatch(/4111\D{0,3}1111/);
+		expect(stored).not.toMatch(/1111\D{0,3}1111/);
+		expect(stored).not.toContain("my card is 4111");
 	});
 });
 
