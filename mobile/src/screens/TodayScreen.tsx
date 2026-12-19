@@ -3,15 +3,15 @@ import { memo, useCallback, useState } from "react";
 import { FlatList, type ListRenderItem, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { NeedsYou, Today } from "../api/types";
 import type { Usage } from "../api/usage";
-import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
+import { useResource } from "../hooks/useResource";
 import { formatShort, formatTime, redactCards } from "../lib/format";
 import { hrefFor, needHref } from "../lib/links";
+import { OfflineNote, QueueBar } from "../offline/ui";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { LIST_TUNING } from "../ui/listPerf";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
-import { OfflineNote, QueueBar } from "../offline/ui";
 
 /** One "needs you" card as the screen shows it. */
 export type Need = { id: string; kind: NeedsYou["kind"]; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
@@ -32,7 +32,19 @@ export function needsOf(d: Today): Need[] {
 		const a = alerts[0]!;
 		out.push({ id: a.id, kind: "alert", icon: "alert-circle", title: a.title, detail: a.detail, at: a.at, href: hrefFor(a.link), urgent: true });
 	} else if (alerts.length > 1) {
-		out.push({ id: "alerts", kind: "alert", icon: "alert-circle", title: `${alerts.length} urgent alerts`, detail: alerts.slice(0, 3).map((a) => a.title).join(" · "), at: alerts[0]!.at, href: "/alerts", urgent: true });
+		out.push({
+			id: "alerts",
+			kind: "alert",
+			icon: "alert-circle",
+			title: `${alerts.length} urgent alerts`,
+			detail: alerts
+				.slice(0, 3)
+				.map((a) => a.title)
+				.join(" · "),
+			at: alerts[0]!.at,
+			href: "/alerts",
+			urgent: true,
+		});
 	}
 	if (approvals.length > 0) {
 		out.push({
@@ -55,7 +67,18 @@ export function needsOf(d: Today): Need[] {
 			if (unansweredShown) continue;
 			unansweredShown = true;
 			if (unanswered.length > 1) {
-				out.push({ id: "unanswered", kind: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length} things Gandalf couldn't answer`, detail: unanswered.slice(0, 3).map((q) => q.title).join(" · "), at: n.at, href: "/unanswered" });
+				out.push({
+					id: "unanswered",
+					kind: "unanswered",
+					icon: "help-buoy",
+					title: `Callers asked ${unanswered.length} things Gandalf couldn't answer`,
+					detail: unanswered
+						.slice(0, 3)
+						.map((q) => q.title)
+						.join(" · "),
+					at: n.at,
+					href: "/unanswered",
+				});
 				continue;
 			}
 		}
@@ -110,7 +133,11 @@ export function AskBar({ onPress, onTap, onHeard }: { onPress: () => void; onTap
 				/>
 			</View>
 			{talk.state !== "idle" || problem ? (
-				<View style={[styles.talkNote, { backgroundColor: talk.state === "recording" ? t.dangerSoft : t.cardAlt }]} accessibilityRole="alert" testID="today-voice-note">
+				<View
+					style={[styles.talkNote, { backgroundColor: talk.state === "recording" ? t.dangerSoft : t.cardAlt }]}
+					accessibilityRole="alert"
+					testID="today-voice-note"
+				>
 					<Txt variant="small">
 						{talk.state === "recording" ? `Listening… ${talk.seconds}s of 60. Let go to stop.` : talk.state === "hearing" ? "Hearing what you said…" : problem}
 					</Txt>
@@ -129,9 +156,7 @@ function CountTile({ label, value, onPress }: { label: string; value: number; on
 			accessibilityLabel={`${value} ${label}`}
 			style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? t.cardAlt : t.card }]}
 		>
-			<Txt variant="hero">
-				{String(value)}
-			</Txt>
+			<Txt variant="hero">{String(value)}</Txt>
 			<Txt variant="small" muted>
 				{label}
 			</Txt>
@@ -188,14 +213,29 @@ export function usageWarningOf(u: Pick<Usage, "warning"> | null | undefined): st
 }
 
 /** Above the list: the ask bar, a usage warning when there is one, and the brief. */
-const TodayTop = memo(function TodayTop({ brief, count, go, usageWarning }: { brief: string; count: number; go: (href: string) => void; usageWarning?: string | null }) {
+const TodayTop = memo(function TodayTop({
+	brief,
+	count,
+	go,
+	usageWarning,
+}: {
+	brief: string;
+	count: number;
+	go: (href: string) => void;
+	usageWarning?: string | null;
+}) {
 	const t = useTheme();
 	return (
 		<>
 			<View style={{ paddingHorizontal: space.l, gap: space.l }}>
 				<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
 				{usageWarning ? (
-					<Pressable onPress={() => go("/usage")} accessibilityRole="button" accessibilityLabel={`Close to a call limit. ${usageWarning}`} testID="today-usage-warning">
+					<Pressable
+						onPress={() => go("/usage")}
+						accessibilityRole="button"
+						accessibilityLabel={`Close to a call limit. ${usageWarning}`}
+						testID="today-usage-warning"
+					>
 						<Card tone="danger">
 							<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
 								<Icon name="speedometer-outline" size={18} color={t.danger} />
@@ -230,11 +270,31 @@ const TodayTop = memo(function TodayTop({ brief, count, go, usageWarning }: { br
 });
 
 /** Below the list: today's visits (a day's worth) and the counts. */
-const TodayBottom = memo(function TodayBottom({ appointments, counts, tz, go }: { appointments: Today["appointments"]; counts: Today["counts"]; tz: string; go: (href: string) => void }) {
+const TodayBottom = memo(function TodayBottom({
+	appointments,
+	counts,
+	tz,
+	go,
+}: {
+	appointments: Today["appointments"];
+	counts: Today["counts"];
+	tz: string;
+	go: (href: string) => void;
+}) {
 	const t = useTheme();
 	return (
 		<>
-			<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" style={{ fontWeight: "600" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
+			<SectionTitle
+				right={
+					<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits">
+						<Txt variant="small" style={{ fontWeight: "600" }}>
+							All visits
+						</Txt>
+					</Pressable>
+				}
+			>
+				Today's visits
+			</SectionTitle>
 			<View style={{ paddingHorizontal: space.l }}>
 				<Card style={{ padding: 0, gap: 0 }}>
 					{appointments.length === 0 ? (
@@ -250,9 +310,7 @@ const TodayBottom = memo(function TodayBottom({ appointments, counts, tz, go }: 
 								accessibilityLabel={`${formatTime(a.starts_at, tz)}, ${a.contact}, ${a.what}${a.address ? `, ${a.address}` : ""}`}
 							>
 								<View style={[styles.apptTime, { backgroundColor: t.primarySoft }]}>
-									<Txt variant="heading">
-										{formatTime(a.starts_at, tz)}
-									</Txt>
+									<Txt variant="heading">{formatTime(a.starts_at, tz)}</Txt>
 								</View>
 								<View style={{ flex: 1 }}>
 									<Txt variant="heading">{a.contact}</Txt>
@@ -294,7 +352,10 @@ export default function TodayScreen() {
 	});
 	const go = useCallback((href: string) => router.push(href as never), [router]);
 	const count = r.data?.needs.length ?? 0;
-	const renderItem = useCallback<ListRenderItem<Need>>(({ item, index }) => <NeedRow n={item} first={index === 0} last={index === count - 1} tz={tz} onOpen={go} />, [count, tz, go]);
+	const renderItem = useCallback<ListRenderItem<Need>>(
+		({ item, index }) => <NeedRow n={item} first={index === 0} last={index === count - 1} tz={tz} onOpen={go} />,
+		[count, tz, go],
+	);
 
 	if (r.loading) {
 		return (
@@ -334,7 +395,15 @@ export default function TodayScreen() {
 }
 
 const styles = StyleSheet.create({
-	askBar: { flexDirection: "row", alignItems: "center", borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingLeft: space.l, paddingRight: 6, minHeight: TAP },
+	askBar: {
+		flexDirection: "row",
+		alignItems: "center",
+		borderRadius: radius.pill,
+		borderWidth: StyleSheet.hairlineWidth,
+		paddingLeft: space.l,
+		paddingRight: 6,
+		minHeight: TAP,
+	},
 	askInput: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.s, minHeight: TAP },
 	talkNote: { borderRadius: radius.s, padding: space.m },
 	need: { flexDirection: "row", alignItems: "center", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m, minHeight: TAP + 12 },

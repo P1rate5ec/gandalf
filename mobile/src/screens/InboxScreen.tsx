@@ -5,10 +5,10 @@ import type { Channel, ThreadSummary } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { CHANNEL_LABEL, displayName, formatShort, initials, redactCards } from "../lib/format";
+import { OfflineNote } from "../offline/ui";
 import { EmptyView, ErrorView, Icon, type IconName, LoadingView, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { LIST_TUNING } from "../ui/listPerf";
 import { space, TAP, useTheme } from "../ui/theme";
-import { OfflineNote } from "../offline/ui";
 
 export const CHANNEL_ICON: Record<Channel, IconName> = {
 	call: "call",
@@ -114,7 +114,14 @@ export default function InboxScreen() {
 const styles = StyleSheet.create({
 	chips: { flexDirection: "row", gap: space.s, paddingHorizontal: space.l, paddingBottom: space.s },
 	chip: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderRadius: 999, minHeight: 44 },
-	row: { flexDirection: "row", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m, borderBottomWidth: StyleSheet.hairlineWidth, minHeight: TAP + 20 },
+	row: {
+		flexDirection: "row",
+		gap: space.m,
+		paddingHorizontal: space.l,
+		paddingVertical: space.m,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+		minHeight: TAP + 20,
+	},
 	avatar: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
 	dot: { position: "absolute", top: 0, right: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
 });

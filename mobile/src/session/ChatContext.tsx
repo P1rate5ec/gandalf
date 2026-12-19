@@ -49,7 +49,13 @@ export function answerMsg(tk: { task_id: string; state: AskState; reply: string 
 		stopped: "Stopped. Nothing more will be done.",
 	};
 	const who = tk.state === "done" || tk.state === "waiting_owner" ? "gandalf" : "system";
-	return { id: `r_${tk.task_id}:${tk.state}`, who, text: words[tk.state], state: tk.state, steps: who === "gandalf" && tk.steps && tk.steps.length > 0 ? tk.steps : undefined };
+	return {
+		id: `r_${tk.task_id}:${tk.state}`,
+		who,
+		text: words[tk.state],
+		state: tk.state,
+		steps: who === "gandalf" && tk.steps && tk.steps.length > 0 ? tk.steps : undefined,
+	};
 }
 
 const STILL_LIVE: AskState[] = ["running", "waiting_owner", "waiting_approval"];
@@ -74,7 +80,6 @@ export function chatOfTurns(turns: readonly AskTurn[]): { msgs: ChatMsg[]; live:
 	return { msgs, live: last && STILL_LIVE.includes(last.state) ? last : null, settled };
 }
 
-
 const MAX_CHATS = 12;
 let seq = 0;
 export function newChatId(): string {
@@ -82,7 +87,19 @@ export function newChatId(): string {
 	return `chat_${Date.now().toString(36)}_${seq}`;
 }
 
-const NOOP: Chats = { chats: [], activeId: null, openSeq: 0, newChat: () => {}, openChat: () => {}, save: () => {}, get: () => undefined, refresh: async () => {}, hasOlder: false, older: async () => {}, fromComputer: false };
+const NOOP: Chats = {
+	chats: [],
+	activeId: null,
+	openSeq: 0,
+	newChat: () => {},
+	openChat: () => {},
+	save: () => {},
+	get: () => undefined,
+	refresh: async () => {},
+	hasOlder: false,
+	older: async () => {},
+	fromComputer: false,
+};
 const Ctx = createContext<Chats>(NOOP);
 
 export function useChats(): Chats {
@@ -95,7 +112,13 @@ export function titleOf(msgs: ChatMsg[]): string {
 	return one.length > 48 ? `${one.slice(0, 47)}…` : one;
 }
 
-const ofComputer = (c: AskConversation): Chat => ({ id: remoteChatId(c.id), title: redactCards(c.title), conversationId: c.id, msgs: [], updatedAt: Date.parse(c.last_at) || 0 });
+const ofComputer = (c: AskConversation): Chat => ({
+	id: remoteChatId(c.id),
+	title: redactCards(c.title),
+	conversationId: c.id,
+	msgs: [],
+	updatedAt: Date.parse(c.last_at) || 0,
+});
 
 export function ChatProvider({ children }: { children: ReactNode }) {
 	/** The chats of this app session, in memory. */

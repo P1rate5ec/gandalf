@@ -16,7 +16,8 @@ function pairErrorWords(e: unknown): string {
 		if (e.code === "refused") return "That computer only answers the Gandalf phone app. The web preview can't pair with a real computer.";
 		if (e.kind === "local") return e.message;
 		if (e.code === "bad_request") return `The computer didn't accept that. Check the code, and keep the phone's name to ${DEVICE_NAME_MAX} letters or fewer.`;
-		if (e.kind === "server" && e.status && e.status < 500) return "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.";
+		if (e.kind === "server" && e.status && e.status < 500)
+			return "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.";
 		return e.message;
 	}
 	return "Pairing didn't work. Try again.";
@@ -68,7 +69,10 @@ export default function PairScreen() {
 
 	return (
 		<KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-			<ScrollView contentContainerStyle={{ paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xxl, paddingHorizontal: space.xl, gap: space.l }} keyboardShouldPersistTaps="handled">
+			<ScrollView
+				contentContainerStyle={{ paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xxl, paddingHorizontal: space.xl, gap: space.l }}
+				keyboardShouldPersistTaps="handled"
+			>
 				<View style={[styles.logo, { backgroundColor: t.primary }]}>
 					<Icon name="sparkles" size={36} color={t.onPrimary} />
 				</View>
@@ -76,7 +80,8 @@ export default function PairScreen() {
 					Connect to your computer
 				</Txt>
 				<Txt muted>
-					Gandalf runs on your computer. This phone is its remote control. On the computer, run <Txt style={{ fontWeight: "700" }}>pnpm phone:pair</Txt> and it shows a code that works once, for 10 minutes.
+					Gandalf runs on your computer. This phone is its remote control. On the computer, run <Txt style={{ fontWeight: "700" }}>pnpm phone:pair</Txt> and it
+					shows a code that works once, for 10 minutes.
 				</Txt>
 
 				{unpairNote ? (
@@ -159,7 +164,15 @@ export default function PairScreen() {
 						<Txt variant="small" muted>
 							Name for this phone
 						</Txt>
-						<TextInput value={name} onChangeText={(v) => setName(v.slice(0, DEVICE_NAME_MAX))} maxLength={DEVICE_NAME_MAX} style={inputStyle} accessibilityLabel="Name for this phone" placeholderTextColor={t.muted} testID="pair-name" />
+						<TextInput
+							value={name}
+							onChangeText={(v) => setName(v.slice(0, DEVICE_NAME_MAX))}
+							maxLength={DEVICE_NAME_MAX}
+							style={inputStyle}
+							accessibilityLabel="Name for this phone"
+							placeholderTextColor={t.muted}
+							testID="pair-name"
+						/>
 						<Button label="Connect" icon="link" onPress={() => void go(url, code)} busy={busy} testID="pair-connect" />
 						<Button label="Scan instead" kind="ghost" onPress={() => setMode("scan")} />
 					</View>
@@ -168,7 +181,9 @@ export default function PairScreen() {
 				{mock ? (
 					<Card tone="accent">
 						<Txt variant="heading">Practice mode</Txt>
-						<Txt muted>This build has no computer behind it. Use any name as the address (like office.ts.net) and any 8-character code to look around with made-up data.</Txt>
+						<Txt muted>
+							This build has no computer behind it. Use any name as the address (like office.ts.net) and any 8-character code to look around with made-up data.
+						</Txt>
 					</Card>
 				) : null}
 

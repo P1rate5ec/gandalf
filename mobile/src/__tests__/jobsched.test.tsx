@@ -32,7 +32,8 @@ describe("wall times and the clock face", () => {
 	});
 
 	it("refuses what is not a wall time, a day that does not exist and a skipped hour; a repeated hour is the earlier", () => {
-		for (const bad of ["", "tomorrow", "2030-02-30 10:00", "2030-01-07 24:00", "2030-01-07 9:05", "2030-01-07 10:05:00"]) expect(parseWallMinute(bad, TZ)).toBeNull();
+		for (const bad of ["", "tomorrow", "2030-02-30 10:00", "2030-01-07 24:00", "2030-01-07 9:05", "2030-01-07 10:05:00"])
+			expect(parseWallMinute(bad, TZ)).toBeNull();
 		// Clocks go forward at 2:00 on 2030-03-10 in Toronto.
 		expect(parseWallMinute("2030-03-10 02:30", TZ)).toBeNull();
 		// And back at 2:00 on 2030-11-03: 1:30 comes twice; the first is in daylight time.
@@ -72,7 +73,12 @@ describe("the client's routes (contract section jobsched)", () => {
 		await c.clockOut("j1", at, key);
 		await c.editTimeEntry("j1", "e1", at, null);
 		await c.removeTimeEntry("j1", "e1");
-		const seen = calls.map((x) => [x.init?.method, x.url.replace("https://office.example/m/v1", ""), x.init?.body ?? null, (x.init?.headers as Record<string, string>)["Idempotency-Key"] ?? null]);
+		const seen = calls.map((x) => [
+			x.init?.method,
+			x.url.replace("https://office.example/m/v1", ""),
+			x.init?.body ?? null,
+			(x.init?.headers as Record<string, string>)["Idempotency-Key"] ?? null,
+		]);
 		expect(seen).toEqual([
 			["GET", "/jobs/j1/checklist", null, null],
 			["POST", "/jobs/j1/checklist", JSON.stringify({ label: "Seal the frames" }), key.key],
@@ -101,7 +107,12 @@ describe("the queue", () => {
 
 	it("takes a line added, a tick, clock in and clock out, each with plain words", () => {
 		expect(four.map(queueable)).toEqual([true, true, true, true]);
-		expect(four.map(labelOf)).toEqual(["Checklist on Kitchen renovation: add “Seal the frames”", "Checklist on Kitchen renovation: done: “Seal the frames”", "Clock in on Kitchen renovation", "Clock out of Kitchen renovation"]);
+		expect(four.map(labelOf)).toEqual([
+			"Checklist on Kitchen renovation: add “Seal the frames”",
+			"Checklist on Kitchen renovation: done: “Seal the frames”",
+			"Clock in on Kitchen renovation",
+			"Clock out of Kitchen renovation",
+		]);
 	});
 
 	it("keeps the checklist and the time of a job for when the computer can't be reached", () => {

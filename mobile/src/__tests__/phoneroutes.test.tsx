@@ -98,7 +98,10 @@ describe("Recent chats come from the computer", () => {
 		const seen: string[] = [];
 		const fetchImpl = async (url: string) => {
 			seen.push(String(url));
-			return new Response(JSON.stringify({ conversations: [], next_before: null, turns: [], more: false, conversation_id: "c" }), { status: 200, headers: { "content-type": "application/json" } });
+			return new Response(JSON.stringify({ conversations: [], next_before: null, turns: [], more: false, conversation_id: "c" }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			});
 		};
 		const client = new GandalfClient({ baseUrl: "https://office.example", token: "t", fetch: fetchImpl });
 		await client.askConversations();

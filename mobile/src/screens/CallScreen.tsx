@@ -42,7 +42,10 @@ export default function CallScreen() {
 			<ScreenHeader title={c ? displayName(c.contact, c.from) : "Call"} back subtitle={c ? callDetail(c, tz) : undefined} />
 			<Loaded r={r}>
 				{(c) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 								{c.urgent ? <Pill label="Urgent" tone="danger" /> : null}
@@ -52,7 +55,7 @@ export default function CallScreen() {
 								{c.spam?.reason ? <Pill label="Spam" tone="danger" /> : null}
 								{c.spam?.blocked ? <Pill label="Number blocked" /> : null}
 							</View>
-							<Card tone={c.urgent ? "accent" : "plain"} >
+							<Card tone={c.urgent ? "accent" : "plain"}>
 								<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
 									<Icon name="reader-outline" size={18} color={t.primary} />
 									<Txt variant="tiny" color={t.primary} style={{ textTransform: "uppercase" }}>
@@ -69,24 +72,57 @@ export default function CallScreen() {
 							<View style={{ flexDirection: "row", gap: space.s }}>
 								{tel ? <Button label="Call back" icon="call" onPress={() => void Linking.openURL(tel)} style={{ flex: 1 }} /> : null}
 								{c.contact_id ? (
-									<Button label="Contact" kind="secondary" icon="person-outline" onPress={() => router.push(`/contacts/${encodeURIComponent(c.contact_id!)}` as never)} style={{ flex: 1 }} testID="call-contact" />
+									<Button
+										label="Contact"
+										kind="secondary"
+										icon="person-outline"
+										onPress={() => router.push(`/contacts/${encodeURIComponent(c.contact_id!)}` as never)}
+										style={{ flex: 1 }}
+										testID="call-contact"
+									/>
 								) : null}
 							</View>
 							{c.spam ? (
 								<Card>
 									<View testID="call-spam" />
 									<Txt testID="call-spam-words">
-										{c.spam.words ?? (c.spam.blocked ? "This number is blocked: its next calls are answered, then kept out of your leads and tasks." : "Not spam.")}
+										{c.spam.words ??
+											(c.spam.blocked ? "This number is blocked: its next calls are answered, then kept out of your leads and tasks." : "Not spam.")}
 									</Txt>
-									{c.spam.words ? <Txt variant="tiny" muted>The call and what it left are kept; it is only left out of your lists. An emergency is never spam.</Txt> : null}
+									{c.spam.words ? (
+										<Txt variant="tiny" muted>
+											The call and what it left are kept; it is only left out of your lists. An emergency is never spam.
+										</Txt>
+									) : null}
 									<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 										{c.spam.blocked ? (
-											<Button label="Unblock number" kind="secondary" icon="lock-open-outline" busy={busy === "unblock"} onPress={() => void act("unblock")} testID="call-unblock" />
+											<Button
+												label="Unblock number"
+												kind="secondary"
+												icon="lock-open-outline"
+												busy={busy === "unblock"}
+												onPress={() => void act("unblock")}
+												testID="call-unblock"
+											/>
 										) : c.spam.can_block ? (
-											<Button label="Block number" kind="secondary" icon="ban-outline" busy={busy === "block"} onPress={() => void act("block")} testID="call-block" />
+											<Button
+												label="Block number"
+												kind="secondary"
+												icon="ban-outline"
+												busy={busy === "block"}
+												onPress={() => void act("block")}
+												testID="call-block"
+											/>
 										) : null}
 										{c.spam.reason ? (
-											<Button label="Not spam" kind="secondary" icon="checkmark-outline" busy={busy === "not_spam"} onPress={() => void act("not_spam")} testID="call-not-spam" />
+											<Button
+												label="Not spam"
+												kind="secondary"
+												icon="checkmark-outline"
+												busy={busy === "not_spam"}
+												onPress={() => void act("not_spam")}
+												testID="call-not-spam"
+											/>
 										) : null}
 									</View>
 									{problem ? (
@@ -109,7 +145,10 @@ export default function CallScreen() {
 											<View
 												accessible
 												accessibilityLabel={`${caller ? "Caller" : "Receptionist"}: ${turn.text}`}
-												style={[styles.turn, caller ? { backgroundColor: t.card, borderColor: t.border } : { backgroundColor: t.primarySoft, borderColor: t.primarySoft }]}
+												style={[
+													styles.turn,
+													caller ? { backgroundColor: t.card, borderColor: t.border } : { backgroundColor: t.primarySoft, borderColor: t.primarySoft },
+												]}
 											>
 												<Txt variant="tiny" muted>
 													{`${caller ? "Caller" : "Receptionist"} · ${formatTime(turn.at, tz)}`}

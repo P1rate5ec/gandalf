@@ -1,9 +1,10 @@
 // The redesign (D-170): Home is the conversation, a side drawer replaces the tab bar, what needs the
 // owner shows in the stream, and the composer changes with what is happening.
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
+
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { View } from "react-native";
 import { MockGandalf } from "../api/mock";
 import type { Today } from "../api/types";
@@ -28,7 +29,7 @@ const Audio = jest.requireMock("expo-audio") as {
 const Haptics = jest.requireMock("expo-haptics") as { impactAsync: jest.Mock; notificationAsync: jest.Mock };
 
 const U = (n: number) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
-const FOLLOW_UP = `follow_up:${U(804)}`;
+const _FOLLOW_UP = `follow_up:${U(804)}`;
 const DEPOSIT = `message:${U(802)}`;
 
 beforeEach(() => {
@@ -90,7 +91,11 @@ describe("navigation: the drawer replaces the tab bar", () => {
 		group.places.push({ key: "warranty", title: "Warranty claims", detail: "x", icon: "shield-outline", href: "/warranty", needs: 2 });
 		try {
 			expect(drawerPlaces([1, 2]).map((p) => p.key)).toContain("warranty");
-			expect(drawerSections([1, 2]).find((s) => s.title === group.title)?.places.map((p) => p.key)).toContain("warranty");
+			expect(
+				drawerSections([1, 2])
+					.find((s) => s.title === group.title)
+					?.places.map((p) => p.key),
+			).toContain("warranty");
 		} finally {
 			group.places.pop();
 		}
@@ -98,7 +103,13 @@ describe("navigation: the drawer replaces the tab bar", () => {
 
 	it("follows the computer's versions: a v1-only computer gets only its places; a computer without v1 loses the core", () => {
 		const v1 = drawerPlaces([1]).map((p) => p.key);
-		expect(v1).toEqual(["today", "inbox", "approvals", ...MORE_PLACES.filter((p) => p.needs === 1 && (PINNED_KEYS as readonly string[]).includes(p.key)).map((p) => p.key), ...MORE_PLACES.filter((p) => p.needs === 1 && !(PINNED_KEYS as readonly string[]).includes(p.key)).map((p) => p.key)]);
+		expect(v1).toEqual([
+			"today",
+			"inbox",
+			"approvals",
+			...MORE_PLACES.filter((p) => p.needs === 1 && (PINNED_KEYS as readonly string[]).includes(p.key)).map((p) => p.key),
+			...MORE_PLACES.filter((p) => p.needs === 1 && !(PINNED_KEYS as readonly string[]).includes(p.key)).map((p) => p.key),
+		]);
 		expect(drawerPlaces([2]).map((p) => p.key)).not.toContain("today");
 	});
 
@@ -235,7 +246,13 @@ describe("Home: the stream", () => {
 
 	it("is calm when there is nothing: the greeting and 'How can I help you today?'", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
-		const quiet: Today = { greeting: "Good morning", brief: "", needs_you: [], appointments: [], counts: { calls_today: 0, new_leads: 0, approvals: 0, unpaid_invoices: 0 } };
+		const quiet: Today = {
+			greeting: "Good morning",
+			brief: "",
+			needs_you: [],
+			appointments: [],
+			counts: { calls_today: 0, new_leads: 0, approvals: 0, unpaid_invoices: 0 },
+		};
 		jest.spyOn(api, "today").mockResolvedValue(quiet);
 		jest.spyOn(api, "approvals").mockResolvedValue({ approvals: [] });
 		jest.spyOn(api, "askQuestions").mockResolvedValue({ questions: [] });

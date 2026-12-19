@@ -11,7 +11,6 @@ import { Button, Card, Chips, ConfirmSheet, EmptyView, ErrorView, Field, Loading
 import { space, useTheme, webThumb } from "../ui/theme";
 import { isOldComputer } from "./LiveScreen";
 
-
 export const SENDING_WORDS: Record<TextBackSending, string> = {
 	owner_approves_each: "Each text waits for my yes",
 	automatic: "Send them by themselves",
@@ -61,7 +60,11 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 	const goAutomatic = async () => {
 		const b = await face.check("Let text-backs go without asking you");
 		if (!b.ok) return setNotice({ text: b.message, tone: "danger" });
-		await apply("sending", () => api.setTextBack({ sending: "automatic" }), "Text-backs now go by themselves, outside quiet hours, never to anyone who said STOP.");
+		await apply(
+			"sending",
+			() => api.setTextBack({ sending: "automatic" }),
+			"Text-backs now go by themselves, outside quiet hours, never to anyone who said STOP.",
+		);
 	};
 	const save = async () => {
 		const body = (words ?? "").trim();
@@ -84,7 +87,10 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 					<ErrorView error={r.error} onRetry={r.reload} />
 				)
 			) : (
-				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}>
+				<ScrollView
+					contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
+				>
 					<Card>
 						<View style={{ flexDirection: "row", alignItems: "center", gap: space.m }}>
 							<View style={{ flex: 1 }}>
@@ -114,7 +120,11 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 							onChange={(v) => void choose(v)}
 							testID="text-back-sending"
 						/>
-						{r.data.waiting > 0 ? <Txt testID="text-back-waiting">{r.data.waiting === 1 ? "1 text-back waits for you in Approve." : `${r.data.waiting} text-backs wait for you in Approve.`}</Txt> : null}
+						{r.data.waiting > 0 ? (
+							<Txt testID="text-back-waiting">
+								{r.data.waiting === 1 ? "1 text-back waits for you in Approve." : `${r.data.waiting} text-backs wait for you in Approve.`}
+							</Txt>
+						) : null}
 					</Card>
 					{r.data.blockers.length > 0 ? (
 						<Card tone="accent">
@@ -137,9 +147,17 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 							testID="text-back-words"
 						/>
 						<Txt variant="small" muted>
-							Keep {"{{business_name}}"} so they know who it is, and STOP so they can opt out. {r.data.words ? `Saved words, version ${r.data.words.version}.` : "Not saved yet: these are suggested words."}
+							Keep {"{{business_name}}"} so they know who it is, and STOP so they can opt out.{" "}
+							{r.data.words ? `Saved words, version ${r.data.words.version}.` : "Not saved yet: these are suggested words."}
 						</Txt>
-						<Button label="Save the words" icon="checkmark" onPress={() => void save()} busy={busy === "words"} disabled={(words ?? r.data.words?.body ?? r.data.starter).trim() === (r.data.words?.body ?? "")} testID="text-back-save" />
+						<Button
+							label="Save the words"
+							icon="checkmark"
+							onPress={() => void save()}
+							busy={busy === "words"}
+							disabled={(words ?? r.data.words?.body ?? r.data.starter).trim() === (r.data.words?.body ?? "")}
+							testID="text-back-save"
+						/>
 					</Card>
 					<Txt variant="small" muted>
 						{r.data.quiet_hours ? `Never between ${r.data.quiet_hours.start} and ${r.data.quiet_hours.end}. ` : ""}

@@ -98,7 +98,11 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 			run: async () => {
 				const res = await api.sendEstimate(x.id, seenOf(x), channel, byOwner(channel));
 				void live.refreshApprovals();
-				return res.message_id ? "The estimate's message is waiting in Approve. Nothing went out yet." : me?.simulation ? "Recorded as given. Simulation: nothing real was sent." : "Recorded as given.";
+				return res.message_id
+					? "The estimate's message is waiting in Approve. Nothing went out yet."
+					: me?.simulation
+						? "Recorded as given. Simulation: nothing real was sent."
+						: "Recorded as given.";
 			},
 		});
 	};
@@ -109,7 +113,10 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 			{act.notice ? <Notice text={act.notice.text} tone={act.notice.tone} testID="estimate-notice" /> : null}
 			<Loaded r={r}>
 				{(e) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<Card>
 								<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -123,11 +130,11 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 							</Card>
 							{e.suggestion?.kind === "mark_lead_won" ? (
 								<View testID="estimate-suggestion">
-								<Card>
-									<Txt variant="heading">{e.suggestion.title}</Txt>
-									<Txt muted>{e.suggestion.detail}</Txt>
-									<Button label="Mark lead won" kind="good" icon="trophy-outline" onPress={() => void markWon(e)} busy={winning} testID="estimate-lead-won" />
-								</Card>
+									<Card>
+										<Txt variant="heading">{e.suggestion.title}</Txt>
+										<Txt muted>{e.suggestion.detail}</Txt>
+										<Button label="Mark lead won" kind="good" icon="trophy-outline" onPress={() => void markWon(e)} busy={winning} testID="estimate-lead-won" />
+									</Card>
 								</View>
 							) : null}
 							{e.state === "draft" ? (
@@ -152,11 +159,34 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 								</View>
 							) : null}
 							{CHANGEABLE.includes(e.state) ? (
-								<Button label="Change it" kind="secondary" icon="create-outline" onPress={() => router.push(`/quotes/new?estimate=${encodeURIComponent(e.id)}` as never)} testID="estimate-change" />
+								<Button
+									label="Change it"
+									kind="secondary"
+									icon="create-outline"
+									onPress={() => router.push(`/quotes/new?estimate=${encodeURIComponent(e.id)}` as never)}
+									testID="estimate-change"
+								/>
 							) : null}
 							<View style={{ flexDirection: "row", gap: space.s }}>
-								<Button label="Customer's view" kind="ghost" icon="eye-outline" onPress={() => router.push(`/quotes/preview/${encodeURIComponent(e.id)}` as never)} style={{ flex: 1 }} testID="estimate-preview" />
-								<Button label="Save as template" kind="ghost" icon="copy-outline" onPress={() => { setTemplateName(e.title.slice(0, 80)); setNaming(true); }} style={{ flex: 1 }} testID="estimate-template" />
+								<Button
+									label="Customer's view"
+									kind="ghost"
+									icon="eye-outline"
+									onPress={() => router.push(`/quotes/preview/${encodeURIComponent(e.id)}` as never)}
+									style={{ flex: 1 }}
+									testID="estimate-preview"
+								/>
+								<Button
+									label="Save as template"
+									kind="ghost"
+									icon="copy-outline"
+									onPress={() => {
+										setTemplateName(e.title.slice(0, 80));
+										setNaming(true);
+									}}
+									style={{ flex: 1 }}
+									testID="estimate-template"
+								/>
 							</View>
 							{e.state === "awaiting_release" ? (
 								<Button label="Its message is in Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve" as never)} />
@@ -188,18 +218,33 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 						) : null}
 						{e.job_id ? (
 							<View style={{ padding: space.l }}>
-								<Button label="Open the job" kind="secondary" icon="hammer-outline" onPress={() => router.push(`/jobs/${encodeURIComponent(e.job_id!)}` as never)} />
+								<Button
+									label="Open the job"
+									kind="secondary"
+									icon="hammer-outline"
+									onPress={() => router.push(`/jobs/${encodeURIComponent(e.job_id!)}` as never)}
+								/>
 							</View>
 						) : null}
 					</ScrollView>
 				)}
 			</Loaded>
-			<Sheet visible={sending} title="How does it go to the customer?" detail="Text and email wait in Approve for the exact words. Paper and in person are you handing it over." onClose={() => setSending(false)}>
+			<Sheet
+				visible={sending}
+				title="How does it go to the customer?"
+				detail="Text and email wait in Approve for the exact words. Paper and in person are you handing it over."
+				onClose={() => setSending(false)}
+			>
 				<Chips value={channel} onChange={setChannel} options={DOC_CHANNELS} testID="estimate-channel" />
 				<Button label="Next" icon="arrow-forward" onPress={() => e && send(e)} testID="estimate-send-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSending(false)} />
 			</Sheet>
-			<Sheet visible={naming} title="Save as a template" detail="The title, terms and lines are kept; the customer and the notes are not. Price book lines take the price book's price when used." onClose={() => setNaming(false)}>
+			<Sheet
+				visible={naming}
+				title="Save as a template"
+				detail="The title, terms and lines are kept; the customer and the notes are not. Price book lines take the price book's price when used."
+				onClose={() => setNaming(false)}
+			>
 				<Field label="Template name" value={templateName} onChangeText={setTemplateName} maxLength={80} testID="estimate-template-name" />
 				<Button
 					label="Save template"

@@ -122,7 +122,14 @@ export function JobNoteSheet({ onClose, onSaved }: { onClose: () => void; onSave
 				</Txt>
 			) : null}
 			{problem ? <Notice text={problem} tone="danger" testID="job-note-sheet-problem" /> : null}
-			<Button label="Save note" icon="create-outline" onPress={() => void save()} busy={saving} disabled={!picked || !note.trim() || card} testID="job-note-sheet-save" />
+			<Button
+				label="Save note"
+				icon="create-outline"
+				onPress={() => void save()}
+				busy={saving}
+				disabled={!picked || !note.trim() || card}
+				testID="job-note-sheet-save"
+			/>
 		</Sheet>
 	);
 }

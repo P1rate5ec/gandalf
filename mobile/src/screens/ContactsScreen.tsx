@@ -4,10 +4,10 @@ import { FlatList, type ListRenderItem, RefreshControl, TextInput, View } from "
 import type { ContactSummary } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { displayName, formatPhone } from "../lib/format";
+import { OfflineNote } from "../offline/ui";
 import { EmptyView, Icon, Loaded, Row, Screen, ScreenHeader } from "../ui/components";
 import { LIST_TUNING } from "../ui/listPerf";
 import { radius, space, TAP, useTheme } from "../ui/theme";
-import { OfflineNote } from "../offline/ui";
 
 /** One contact; renders again only when its own details change, not on each letter typed (D-172). */
 const ContactRow = memo(function ContactRow({ c, first, onOpen }: { c: ContactSummary; first: boolean; onOpen: (id: string) => void }) {
@@ -42,7 +42,19 @@ export default function ContactsScreen() {
 			<ScreenHeader title="Contacts" back />
 			<OfflineNote data={r.data} />
 			<View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>
-				<View style={{ flexDirection: "row", alignItems: "center", gap: space.s, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, borderRadius: radius.pill, paddingHorizontal: space.l, minHeight: TAP }}>
+				<View
+					style={{
+						flexDirection: "row",
+						alignItems: "center",
+						gap: space.s,
+						borderWidth: 1,
+						borderColor: t.border,
+						backgroundColor: t.card,
+						borderRadius: radius.pill,
+						paddingHorizontal: space.l,
+						minHeight: TAP,
+					}}
+				>
 					<Icon name="search" size={20} color={t.muted} />
 					<TextInput
 						value={typed}

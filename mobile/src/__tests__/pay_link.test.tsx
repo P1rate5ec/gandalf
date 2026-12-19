@@ -15,7 +15,16 @@ jest.mock("expo-router", () => {
 const U = (n: number) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
 const yes = () => jest.fn(async () => ({ ok: true as const }));
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const link = (over: Partial<PayLink>): PayLink => ({ state: "none", available: true, amount: null, created_at: null, expires_at: null, settled_at: null, seen: true, ...over });
+const link = (over: Partial<PayLink>): PayLink => ({
+	state: "none",
+	available: true,
+	amount: null,
+	created_at: null,
+	expires_at: null,
+	settled_at: null,
+	seen: true,
+	...over,
+});
 
 beforeEach(() => {
 	jest.clearAllMocks();
@@ -90,7 +99,10 @@ describe("pay link", () => {
 		const client = new GandalfClient({ baseUrl: "https://office.example.ts.net", token: "t", fetch: fetchImpl as never });
 		await client.sendPayLink(U(100), { total_minor: 10, number: 7 }, 5, "sms");
 		await client.payLinkSeen(U(100));
-		expect(calls[0]).toEqual({ url: expect.stringMatching(/\/m\/v1\/invoices\/[^/]+\/pay-link$/), body: { total_minor: 10, number: 7, balance_minor: 5, channel: "sms" } });
+		expect(calls[0]).toEqual({
+			url: expect.stringMatching(/\/m\/v1\/invoices\/[^/]+\/pay-link$/),
+			body: { total_minor: 10, number: 7, balance_minor: 5, channel: "sms" },
+		});
 		expect(calls[1]?.url).toMatch(/\/pay-link\/seen$/);
 	});
 });

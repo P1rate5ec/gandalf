@@ -18,7 +18,12 @@ export function OfflineNote({ data, testID = "offline-note" }: { data: unknown; 
 	if (at === undefined) return null;
 	const words = `Offline, last updated ${formatWhen(at, tz)}`;
 	return (
-		<View accessibilityRole="alert" accessibilityLabel={`${words}. What you see may be out of date.`} style={[s.note, { backgroundColor: t.cardAlt, borderColor: t.border }]} testID={testID}>
+		<View
+			accessibilityRole="alert"
+			accessibilityLabel={`${words}. What you see may be out of date.`}
+			style={[s.note, { backgroundColor: t.cardAlt, borderColor: t.border }]}
+			testID={testID}
+		>
 			<Icon name="cloud-offline-outline" size={18} color={t.muted} />
 			<View style={{ flex: 1 }}>
 				<Txt variant="small" style={{ fontWeight: "600" }}>
@@ -63,6 +68,24 @@ export function QueueBar({ testID = "queue-bar" }: { testID?: string }) {
 }
 
 const s = StyleSheet.create({
-	note: { flexDirection: "row", gap: space.s, alignItems: "flex-start", marginHorizontal: space.l, marginBottom: space.s, padding: space.m, borderRadius: radius.s, borderWidth: 1 },
-	bar: { flexDirection: "row", gap: space.s, alignItems: "center", marginHorizontal: space.l, marginBottom: space.s, paddingHorizontal: space.m, minHeight: TAP, borderRadius: radius.s },
+	note: {
+		flexDirection: "row",
+		gap: space.s,
+		alignItems: "flex-start",
+		marginHorizontal: space.l,
+		marginBottom: space.s,
+		padding: space.m,
+		borderRadius: radius.s,
+		borderWidth: 1,
+	},
+	bar: {
+		flexDirection: "row",
+		gap: space.s,
+		alignItems: "center",
+		marginHorizontal: space.l,
+		marginBottom: space.s,
+		paddingHorizontal: space.m,
+		minHeight: TAP,
+		borderRadius: radius.s,
+	},
 });

@@ -58,8 +58,23 @@ export default function QueueScreen() {
 				) : null}
 				{stopped ? (
 					<View style={{ flexDirection: "row", gap: space.s }}>
-						<Button label="Try again" icon="refresh" onPress={() => void act(item.key, "retry")} busy={busy === item.key} style={{ flex: 1 }} testID={`queue-retry-${item.key}`} />
-						<Button label="Remove" kind="secondary" icon="trash-outline" onPress={() => void act(item.key, "remove")} disabled={busy === item.key} style={{ flex: 1 }} testID={`queue-remove-${item.key}`} />
+						<Button
+							label="Try again"
+							icon="refresh"
+							onPress={() => void act(item.key, "retry")}
+							busy={busy === item.key}
+							style={{ flex: 1 }}
+							testID={`queue-retry-${item.key}`}
+						/>
+						<Button
+							label="Remove"
+							kind="secondary"
+							icon="trash-outline"
+							onPress={() => void act(item.key, "remove")}
+							disabled={busy === item.key}
+							style={{ flex: 1 }}
+							testID={`queue-remove-${item.key}`}
+						/>
 					</View>
 				) : null}
 			</Card>
@@ -77,7 +92,9 @@ export default function QueueScreen() {
 				ListHeaderComponent={
 					<View style={{ gap: space.s, marginBottom: space.s }}>
 						<Txt muted>{QUEUE_HELP}</Txt>
-						{f.items.length > 0 ? <Button label="Send now" icon="cloud-upload-outline" onPress={() => void sendNow()} busy={busy === "all"} testID="queue-send" /> : null}
+						{f.items.length > 0 ? (
+							<Button label="Send now" icon="cloud-upload-outline" onPress={() => void sendNow()} busy={busy === "all"} testID="queue-send" />
+						) : null}
 					</View>
 				}
 				ListEmptyComponent={<EmptyView title="Nothing waiting" detail="Everything you did has reached your computer." />}

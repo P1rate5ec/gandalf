@@ -75,7 +75,15 @@ export function clockFace(seconds: number): string {
 }
 
 function wallParts(at: number, timeZone: string) {
-	const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(at));
+	const parts = new Intl.DateTimeFormat("en-US", {
+		timeZone,
+		hourCycle: "h23",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+	}).formatToParts(new Date(at));
 	const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? Number.NaN);
 	return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour") % 24, minute: get("minute") };
 }
@@ -106,6 +114,7 @@ export function parseWallMinute(words: string, timeZone: string): string | null 
 	};
 	// The offsets either side of the guess (a day apart covers every change of the clocks).
 	const candidates = [offsetAt(asUtc - 86_400_000), offsetAt(asUtc + 86_400_000)].map((o) => asUtc - o).sort((a, b) => a - b);
-	for (const at of candidates) if (wallMinute(new Date(at).toISOString(), timeZone) === `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`) return new Date(at).toISOString();
+	for (const at of candidates)
+		if (wallMinute(new Date(at).toISOString(), timeZone) === `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`) return new Date(at).toISOString();
 	return null;
 }

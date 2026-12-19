@@ -12,11 +12,7 @@ import { useTheme } from "./theme";
 export function RecoveryScreen({ onRetry }: { onRetry: () => void }) {
 	const t = useTheme();
 	return (
-		<View
-			style={{ flex: 1, backgroundColor: t.bg, padding: 24, justifyContent: "center", gap: 16 }}
-			accessibilityRole="alert"
-			testID="recovery-screen"
-		>
+		<View style={{ flex: 1, backgroundColor: t.bg, padding: 24, justifyContent: "center", gap: 16 }} accessibilityRole="alert" testID="recovery-screen">
 			<Text accessibilityRole="header" style={{ color: t.text, fontSize: 22, fontWeight: "700" }}>
 				Something went wrong on this screen
 			</Text>

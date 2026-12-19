@@ -25,7 +25,6 @@ const SOURCE_WORDS: Record<string, string> = {
 // both palettes, checked in src/__tests__/palette.test.tsx). The label and the value are always text
 // beside the bar, so nothing is told by colour or length alone; the full numbers are in the table below.
 
-
 export const moneyList = (list: Money[]): string => (list.length === 0 ? "None" : list.map((m) => formatMoney(m)).join(", "));
 
 const pct = (n: number | null): string => (n === null ? "-" : `${n}%`);
@@ -48,7 +47,14 @@ export function shortLabel(label: string): string {
 type Measure = { title: string; value: (r: ReportRow) => number; shown?: (r: ReportRow) => string };
 
 /** Horizontal bars for one measure, oldest at the top; read out as one sentence. */
-export function Bars({ title, caption, rows, value, shown = (r) => String(value(r)), testID }: Measure & { caption: string; rows: ReportRow[]; testID: string }) {
+export function Bars({
+	title,
+	caption,
+	rows,
+	value,
+	shown = (r) => String(value(r)),
+	testID,
+}: Measure & { caption: string; rows: ReportRow[]; testID: string }) {
 	const t = useTheme();
 	const most = Math.max(1, ...rows.map(value));
 	const summary = rows.map((r) => `${r.label}${r.partial ? " so far" : ""}: ${shown(r)}`).join("; ");
@@ -126,9 +132,7 @@ export default function ReportsScreen() {
 		{ key: "answered", title: "Calls answered", value: (x) => x.calls.answered },
 		{ key: "missed", title: "Calls missed", value: (x) => x.calls.missed },
 		{ key: "leads", title: "New leads", value: (x) => x.leads.total },
-		...(currency
-			? [{ key: "paid", title: `Paid (${currency})`, value: paidIn, shown: (x: ReportRow) => formatMoney({ minor: paidIn(x), currency }) }]
-			: []),
+		...(currency ? [{ key: "paid", title: `Paid (${currency})`, value: paidIn, shown: (x: ReportRow) => formatMoney({ minor: paidIn(x), currency }) }] : []),
 	];
 
 	return (
@@ -165,7 +169,15 @@ export default function ReportsScreen() {
 							</Txt>
 						</Card>
 						{measures.map((m) => (
-							<Bars key={m.key} title={m.title} caption={period === "week" ? "Each bar is a week, named by its Monday." : "Each bar is a month."} rows={rows} value={m.value} shown={m.shown} testID={`chart-${m.key}`} />
+							<Bars
+								key={m.key}
+								title={m.title}
+								caption={period === "week" ? "Each bar is a week, named by its Monday." : "Each bar is a month."}
+								rows={rows}
+								value={m.value}
+								shown={m.shown}
+								testID={`chart-${m.key}`}
+							/>
 						))}
 					</View>
 					<SectionTitle>The numbers</SectionTitle>
@@ -180,7 +192,12 @@ export default function ReportsScreen() {
 									<Fact label="Calls missed" value={String(row.calls.missed)} />
 									<Fact label="Leads" value={String(row.leads.total)} />
 									<Fact label="From" value={`phone ${row.leads.phone}, website ${row.leads.website}, email ${row.leads.email}, other ${row.leads.other}`} />
-									{row.leads.sources && row.leads.sources.length > 0 ? <Fact label="By email from" value={row.leads.sources.map((x) => `${SOURCE_WORDS[x.source] ?? plainWord(x.source)} ${x.count}`).join(", ")} /> : null}
+									{row.leads.sources && row.leads.sources.length > 0 ? (
+										<Fact
+											label="By email from"
+											value={row.leads.sources.map((x) => `${SOURCE_WORDS[x.source] ?? plainWord(x.source)} ${x.count}`).join(", ")}
+										/>
+									) : null}
 									<Fact label="Got an estimate" value={`${row.leads.estimate_sent} (${pct(row.leads.to_estimate_pct)})`} />
 									<Fact label="Became a job" value={`${row.leads.became_job} (${pct(row.leads.to_job_pct)})`} />
 									<Fact label="Estimates sent" value={String(row.estimates.sent)} />

@@ -6,13 +6,13 @@ import {
 	KeyboardAvoidingView,
 	Modal,
 	Platform,
-	ScrollView,
-	TextInput,
-	type TextInputProps,
 	Pressable,
+	ScrollView,
 	type StyleProp,
 	StyleSheet,
 	Text,
+	TextInput,
+	type TextInputProps,
 	type TextProps,
 	View,
 	type ViewStyle,
@@ -32,13 +32,7 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
 }
 
 type Variant = keyof typeof typo;
-export function Txt({
-	variant = "body",
-	muted,
-	color,
-	style,
-	...rest
-}: TextProps & { variant?: Variant; muted?: boolean; color?: string }) {
+export function Txt({ variant = "body", muted, color, style, ...rest }: TextProps & { variant?: Variant; muted?: boolean; color?: string }) {
 	const t = useTheme();
 	return <Text {...rest} style={[typo[variant], { color: color ?? (muted ? t.muted : t.text) }, style]} />;
 }
@@ -91,7 +85,8 @@ export function IconButton({
 }) {
 	const t = useTheme();
 	return (
-		<PressableScale scaleTo={0.9}
+		<PressableScale
+			scaleTo={0.9}
 			onPress={onPress}
 			disabled={disabled}
 			accessibilityRole="button"
@@ -111,7 +106,19 @@ export function IconButton({
 }
 
 /** Top of every screen: safe area, simulation banner, a big title and an optional back button. */
-export function ScreenHeader({ title, back, right, subtitle, left }: { title: string; back?: boolean; right?: ReactNode; subtitle?: string; left?: ReactNode }) {
+export function ScreenHeader({
+	title,
+	back,
+	right,
+	subtitle,
+	left,
+}: {
+	title: string;
+	back?: boolean;
+	right?: ReactNode;
+	subtitle?: string;
+	left?: ReactNode;
+}) {
 	const insets = useSafeAreaInsets();
 	const t = useTheme();
 	const router = useRouter();
@@ -121,7 +128,8 @@ export function ScreenHeader({ title, back, right, subtitle, left }: { title: st
 			<View style={styles.header}>
 				{left}
 				{back ? (
-					<PressableScale scaleTo={0.9}
+					<PressableScale
+						scaleTo={0.9}
 						onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
 						accessibilityRole="button"
 						accessibilityLabel="Back"
@@ -211,11 +219,7 @@ export function Button({
 			accessibilityHint={accessibilityHint}
 			accessibilityState={{ disabled: !!off, busy: !!busy }}
 			testID={testID}
-			style={({ pressed }) => [
-				styles.button,
-				{ backgroundColor: c.bg, borderColor: c.border, opacity: quiet ? 1 : off ? 0.5 : pressed ? 0.88 : 1 },
-				style,
-			]}
+			style={({ pressed }) => [styles.button, { backgroundColor: c.bg, borderColor: c.border, opacity: quiet ? 1 : off ? 0.5 : pressed ? 0.88 : 1 }, style]}
 		>
 			{busy ? <ActivityIndicator color={c.fg} /> : icon ? <Icon name={icon} size={20} color={c.fg} /> : null}
 			<Txt variant="heading" color={c.fg}>
@@ -308,7 +312,8 @@ export function Row({
 	const line = divider ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.separator } : null;
 	if (!onPress) return <View style={[styles.row, line]}>{body}</View>;
 	return (
-		<PressableScale scaleTo={0.98}
+		<PressableScale
+			scaleTo={0.98}
 			onPress={onPress}
 			accessibilityRole="button"
 			accessibilityLabel={accessibilityLabel ?? [title, detail].filter(Boolean).join(". ")}
@@ -401,10 +406,7 @@ export function ConfirmSheet({
 	return (
 		<Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
 			<Pressable style={[styles.scrim, { backgroundColor: t.scrim }]} onPress={onCancel} accessibilityLabel="Close" accessibilityRole="button" />
-			<View
-				style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + space.l, borderColor: t.border }]}
-				accessibilityViewIsModal
-			>
+			<View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + space.l, borderColor: t.border }]} accessibilityViewIsModal>
 				<View style={[styles.grabber, { backgroundColor: t.border }]} />
 				<Txt variant="title" accessibilityRole="header">
 					{title}
@@ -418,7 +420,13 @@ export function ConfirmSheet({
 }
 
 /** Loading, then an error with retry, then the content. */
-export function Loaded<T>({ r, children }: { r: { loading: boolean; data: T | null; error: unknown; reload: () => Promise<void> }; children: (data: T) => ReactNode }) {
+export function Loaded<T>({
+	r,
+	children,
+}: {
+	r: { loading: boolean; data: T | null; error: unknown; reload: () => Promise<void> };
+	children: (data: T) => ReactNode;
+}) {
 	if (r.loading) return <LoadingView />;
 	if (r.data === null) return <ErrorView error={r.error} onRetry={() => void r.reload()} />;
 	return <>{children(r.data)}</>;
@@ -434,14 +442,29 @@ export function RowCard({ children }: { children: ReactNode }) {
 }
 
 /** A bottom sheet holding a small form (amount, channel, words). */
-export function Sheet({ visible, title, detail, children, onClose }: { visible: boolean; title: string; detail?: string; children: ReactNode; onClose: () => void }) {
+export function Sheet({
+	visible,
+	title,
+	detail,
+	children,
+	onClose,
+}: {
+	visible: boolean;
+	title: string;
+	detail?: string;
+	children: ReactNode;
+	onClose: () => void;
+}) {
 	const t = useTheme();
 	const insets = useSafeAreaInsets();
 	return (
 		<Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
 				<Pressable style={[styles.scrim, { backgroundColor: t.scrim }]} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
-				<View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + space.l, borderColor: t.border, maxHeight: "88%" }]} accessibilityViewIsModal>
+				<View
+					style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + space.l, borderColor: t.border, maxHeight: "88%" }]}
+					accessibilityViewIsModal
+				>
 					<View style={[styles.grabber, { backgroundColor: t.border }]} />
 					<Txt variant="title" accessibilityRole="header">
 						{title}
@@ -468,14 +491,31 @@ export function Field({ label, style, ...rest }: TextInputProps & { label: strin
 				placeholderTextColor={t.muted}
 				accessibilityLabel={label}
 				{...rest}
-				style={[styles.field, { color: t.text, backgroundColor: t.cardAlt, borderColor: t.border }, rest.multiline ? { minHeight: 96, textAlignVertical: "top", paddingTop: 12 } : null, style]}
+				style={[
+					styles.field,
+					{ color: t.text, backgroundColor: t.cardAlt, borderColor: t.border },
+					rest.multiline ? { minHeight: 96, textAlignVertical: "top", paddingTop: 12 } : null,
+					style,
+				]}
 			/>
 		</View>
 	);
 }
 
 /** Pick one of a few choices: big chips that wrap. */
-export function Chips<T extends string>({ label, options, value, onChange, testID }: { label?: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; testID?: string }) {
+export function Chips<T extends string>({
+	label,
+	options,
+	value,
+	onChange,
+	testID,
+}: {
+	label?: string;
+	options: { value: T; label: string }[];
+	value: T;
+	onChange: (v: T) => void;
+	testID?: string;
+}) {
 	const t = useTheme();
 	return (
 		<View style={{ gap: 4 }}>
@@ -543,12 +583,36 @@ export const styles = StyleSheet.create({
 	simWrap: { alignItems: "center", paddingTop: space.xs },
 	sim: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 3, paddingHorizontal: space.m, borderRadius: radius.pill },
 	iconButton: { borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
-	header: { flexDirection: "row", alignItems: "center", gap: space.m, paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: space.m, minHeight: TAP + space.s },
+	header: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.m,
+		paddingHorizontal: space.l,
+		paddingTop: space.s,
+		paddingBottom: space.m,
+		minHeight: TAP + space.s,
+	},
 	back: { width: 40, height: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
 	card: { borderRadius: radius.m, padding: space.l, gap: space.s },
-	button: { minHeight: TAP, borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: space.xl, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s },
+	button: {
+		minHeight: TAP,
+		borderRadius: radius.pill,
+		borderWidth: 1,
+		paddingHorizontal: space.xl,
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: space.s,
+	},
 	pill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, alignSelf: "flex-start" },
-	sectionTitle: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: space.l, paddingTop: space.xl, paddingBottom: space.s },
+	sectionTitle: {
+		flexDirection: "row",
+		justifyContent: "space-between",
+		alignItems: "center",
+		paddingHorizontal: space.l,
+		paddingTop: space.xl,
+		paddingBottom: space.s,
+	},
 	row: { minHeight: TAP + 12, flexDirection: "row", alignItems: "center", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m },
 	rowIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 	center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.m, padding: space.xl, minHeight: 320 },

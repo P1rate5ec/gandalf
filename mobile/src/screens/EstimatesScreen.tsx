@@ -17,7 +17,13 @@ export default function EstimatesScreen() {
 			<ScreenHeader title="Estimates" back />
 			<View style={{ flexDirection: "row", gap: space.s, paddingHorizontal: space.l, paddingBottom: space.s }}>
 				<Button label="New estimate" icon="add" onPress={() => router.push("/quotes/new" as never)} style={{ flex: 1 }} testID="estimates-new" />
-				<Button label="Answers" icon="chatbox-ellipses-outline" kind="secondary" onPress={() => router.push("/quotes/answers" as never)} testID="estimates-answers" />
+				<Button
+					label="Answers"
+					icon="chatbox-ellipses-outline"
+					kind="secondary"
+					onPress={() => router.push("/quotes/answers" as never)}
+					testID="estimates-answers"
+				/>
 			</View>
 			<Loaded r={r}>
 				{(d) => (
@@ -31,7 +37,9 @@ export default function EstimatesScreen() {
 								divider={index > 0}
 								icon="document-text-outline"
 								title={`${e.contact ?? "No customer"} · ${formatMoney(e.total)}`}
-								detail={[`Estimate ${e.number} v${e.version}`, e.title, e.valid_until ? `good until ${formatDay(e.valid_until, tz)}` : null].filter(Boolean).join(" · ")}
+								detail={[`Estimate ${e.number} v${e.version}`, e.title, e.valid_until ? `good until ${formatDay(e.valid_until, tz)}` : null]
+									.filter(Boolean)
+									.join(" · ")}
 								right={<Pill label={plainWord(e.state)} tone={statusTone(e.state)} />}
 								onPress={() => router.push(`/estimates/${encodeURIComponent(e.id)}` as never)}
 								testID={`estimate-${e.id}`}

@@ -45,7 +45,7 @@ export const MOCK_PRICE_BOOK: PriceBookItem[] = [
 function qtyOf(text: string): bigint | null {
 	const m = /^(\d{1,7})(?:\.(\d{1,3}))?$/.exec(text.trim());
 	if (!m) return null;
-	const q = BigInt(m[1] ?? "0") * QTY_SCALE + BigInt(((m[2] ?? "") + "000").slice(0, 3));
+	const q = BigInt(m[1] ?? "0") * QTY_SCALE + BigInt(`${m[2] ?? ""}000`.slice(0, 3));
 	return q > 0n ? q : null;
 }
 
@@ -55,7 +55,17 @@ function amountOf(unit: number, qty: bigint, bps: number): number {
 	return Number((num * 2n + den) / (2n * den));
 }
 
-type Row = { description: string; unit: string; quantity: string; unit_minor: number; markup_bps: number; amount: number; tax_class: "standard" | "exempt"; item_code: string | null; own_price: number | null };
+type Row = {
+	description: string;
+	unit: string;
+	quantity: string;
+	unit_minor: number;
+	markup_bps: number;
+	amount: number;
+	tax_class: "standard" | "exempt";
+	item_code: string | null;
+	own_price: number | null;
+};
 
 type Stored = { estimate: Estimate; terms: string; rows: Row[]; versionMadeAt: Date };
 
@@ -137,16 +147,37 @@ export class MockQuotes {
 			const n = i + 1;
 			const qty = qtyOf(l.quantity);
 			if (qty === null) refuse(422, "invalid_input", `Line ${n}: the quantity is not a plain number.`);
-			if (!Number.isSafeInteger(l.markup_bps) || l.markup_bps < 0 || l.markup_bps > MAX_MARKUP_BPS) refuse(422, "invalid_input", "A markup is between 0 and 1000 percent.");
+			if (!Number.isSafeInteger(l.markup_bps) || l.markup_bps < 0 || l.markup_bps > MAX_MARKUP_BPS)
+				refuse(422, "invalid_input", "A markup is between 0 and 1000 percent.");
 			if (l.item_code !== null) {
 				const item = MOCK_PRICE_BOOK.find((x) => x.code.toLowerCase() === l.item_code?.toLowerCase());
 				if (!item) refuse(404, "not_found", `Line ${n}: ${l.item_code} is not in the price book.`);
 				if (l.unit_price_minor !== null) refuse(422, "invalid_input", `Line ${n}: a price book line takes its price from the price book.`);
-				return { description: l.description.trim() || item.description, unit: l.unit.trim() || item.unit, quantity: l.quantity, unit_minor: item.price.minor, markup_bps: l.markup_bps, amount: amountOf(item.price.minor, qty, l.markup_bps), tax_class: item.tax_class, item_code: item.code, own_price: null };
+				return {
+					description: l.description.trim() || item.description,
+					unit: l.unit.trim() || item.unit,
+					quantity: l.quantity,
+					unit_minor: item.price.minor,
+					markup_bps: l.markup_bps,
+					amount: amountOf(item.price.minor, qty, l.markup_bps),
+					tax_class: item.tax_class,
+					item_code: item.code,
+					own_price: null,
+				};
 			}
 			if (l.unit_price_minor === null) refuse(422, "invalid_input", `Line ${n} needs a price: ${l.description}`);
 			if (l.description.trim().length === 0) refuse(422, "invalid_input", `Line ${n} needs a description.`);
-			return { description: l.description.trim(), unit: l.unit.trim(), quantity: l.quantity, unit_minor: l.unit_price_minor, markup_bps: l.markup_bps, amount: amountOf(l.unit_price_minor, qty, l.markup_bps), tax_class: l.tax_class, item_code: null, own_price: l.unit_price_minor };
+			return {
+				description: l.description.trim(),
+				unit: l.unit.trim(),
+				quantity: l.quantity,
+				unit_minor: l.unit_price_minor,
+				markup_bps: l.markup_bps,
+				amount: amountOf(l.unit_price_minor, qty, l.markup_bps),
+				tax_class: l.tax_class,
+				item_code: null,
+				own_price: l.unit_price_minor,
+			};
 		});
 	}
 
@@ -161,7 +192,14 @@ export class MockQuotes {
 		const rows = this.rows(lines);
 		const t = this.totals(rows);
 		return {
-			lines: rows.map((r) => ({ description: r.description, unit: r.unit, quantity: r.quantity, unit_price: CAD(r.unit_minor), markup_bps: r.markup_bps, amount: CAD(r.amount) })),
+			lines: rows.map((r) => ({
+				description: r.description,
+				unit: r.unit,
+				quantity: r.quantity,
+				unit_price: CAD(r.unit_minor),
+				markup_bps: r.markup_bps,
+				amount: CAD(r.amount),
+			})),
 			subtotal: CAD(t.subtotal),
 			tax_status: "added",
 			tax: CAD(t.tax),
@@ -169,7 +207,14 @@ export class MockQuotes {
 		};
 	}
 
-	private store(id: string, number: number, version: number, contactId: string, q: Omit<NewQuote, "contact_id" | "lead_id" | "job_id">, jobId: string | null): QuoteMade {
+	private store(
+		id: string,
+		number: number,
+		version: number,
+		contactId: string,
+		q: Omit<NewQuote, "contact_id" | "lead_id" | "job_id">,
+		jobId: string | null,
+	): QuoteMade {
 		if (q.title.trim().length === 0) refuse(422, "invalid_input", "Give the estimate a title.");
 		const rows = this.rows(q.lines);
 		const t = this.totals(rows);
@@ -224,9 +269,31 @@ export class MockQuotes {
 			? s.rows.map((r) =>
 					r.item_code !== null
 						? { ...this.bookDraft({ item_code: r.item_code, quantity: r.quantity, markup_bps: r.markup_bps }), description: r.description }
-						: { item_code: null, description: r.description, quantity: r.quantity, unit: r.unit, unit_price_minor: r.own_price, markup_bps: r.markup_bps, tax_class: r.tax_class, book_price: null, status: "priced", note: null },
+						: {
+								item_code: null,
+								description: r.description,
+								quantity: r.quantity,
+								unit: r.unit,
+								unit_price_minor: r.own_price,
+								markup_bps: r.markup_bps,
+								tax_class: r.tax_class,
+								book_price: null,
+								status: "priced",
+								note: null,
+							},
 				)
-			: e.lines.map((l) => ({ item_code: null, description: l.description, quantity: l.quantity, unit: l.unit, unit_price_minor: l.unit_price.minor, markup_bps: 0, tax_class: "standard", book_price: null, status: "priced", note: null }));
+			: e.lines.map((l) => ({
+					item_code: null,
+					description: l.description,
+					quantity: l.quantity,
+					unit: l.unit,
+					unit_price_minor: l.unit_price.minor,
+					markup_bps: 0,
+					tax_class: "standard",
+					book_price: null,
+					status: "priced",
+					note: null,
+				}));
 		return {
 			estimate_id: e.id,
 			number: e.number,
@@ -266,7 +333,11 @@ export class MockQuotes {
 	}
 
 	listTemplates(): { templates: QuoteTemplate[] } {
-		return { templates: this.templates.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, title: t.title, lines: t.lines.length, updated_at: t.updated_at })) };
+		return {
+			templates: this.templates
+				.filter((t) => !t.archived)
+				.map((t) => ({ id: t.id, name: t.name, title: t.title, lines: t.lines.length, updated_at: t.updated_at })),
+		};
 	}
 
 	template(id: string): QuoteTemplateDetail {
@@ -278,7 +349,8 @@ export class MockQuotes {
 	saveTemplate(estimateId: string, name: string) {
 		const clean = name.trim();
 		if (clean.length < 1 || clean.length > 80) refuse(400, "bad_request", "Send the estimate and a name.");
-		if (this.templates.some((t) => !t.archived && t.name.toLowerCase() === clean.toLowerCase())) refuse(409, "not_allowed", "A template with that name already exists.");
+		if (this.templates.some((t) => !t.archived && t.name.toLowerCase() === clean.toLowerCase()))
+			refuse(409, "not_allowed", "A template with that name already exists.");
 		const e = this.forEdit(estimateId);
 		const id = nextId();
 		this.templates.unshift({ id, name: clean, title: e.title, terms: e.terms, lines: e.lines, updated_at: this.now().toISOString(), archived: false });
@@ -309,7 +381,19 @@ export class MockQuotes {
 		if (/permit/.test(lower)) lines.push(this.bookDraft({ item_code: "PERMIT", quantity: "1", markup_bps: 0 }));
 		for (const extra of [/haul|dump|disposal/, /hot tub|pergola|lighting/]) {
 			const m = extra.exec(lower);
-			if (m) lines.push({ item_code: null, description: m[0][0]?.toUpperCase() + m[0].slice(1), quantity: "1", unit: "job", unit_price_minor: null, markup_bps: 0, tax_class: "standard", book_price: null, status: "needs_price", note: "Not in the price book. Type a price." });
+			if (m)
+				lines.push({
+					item_code: null,
+					description: m[0][0]?.toUpperCase() + m[0].slice(1),
+					quantity: "1",
+					unit: "job",
+					unit_price_minor: null,
+					markup_bps: 0,
+					tax_class: "standard",
+					book_price: null,
+					status: "needs_price",
+					note: "Not in the price book. Type a price.",
+				});
 		}
 		return {
 			title: /deck/.test(lower) ? "Deck" : /tile/.test(lower) ? "Tile work" : "Estimate",

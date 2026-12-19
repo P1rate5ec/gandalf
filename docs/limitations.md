@@ -2675,3 +2675,17 @@ Proofs, each `npx vitest run <file>`: `tests/integration/payments/pay_links.test
 - **FL-419** open: a marketplace lead-notification email is trusted by its From address alone
   (`src/services/connections/sync.ts`, `parseLeadEmail`): no SPF, DKIM or DMARC alignment is checked, so a
   forged From of HomeStars or a configured sender makes a lead. It never sends anything or replies.
+
+## 2026-12-19: FL-337 / FL-322 closed, the root biome config covers `mobile/`
+
+`biome.json` now includes `mobile/**` (not `node_modules`, `assets`, native folders) with a 160-column
+line width for mobile code. `biome check --write` reformatted the app; the few hand fixes are a comma
+expression in `JobWork.tsx` and two `biome-ignore` lines with reasons in `mobile/src/api/mock.ts`.
+Proof: `npx biome check .` exits 0 (9 warnings); `cd mobile && npx tsc --noEmit` clean; `npx jest`
+31 suites, 485 tests passed.
+
+- **FL-337** and **FL-322** closed.
+- **FL-420** open (choice): for mobile code `noNonNullAssertion` and `noReactNativeRawText` are off
+  (the app draws text through its own `Txt`, which the rule does not know; the 77 `!` are held by
+  `tsc --strict`), and `noArrayIndexKey` is a warning (9 static lists). Tests under
+  `mobile/src/__tests__/` also allow hook factories, exports and unsafe optional chaining.

@@ -7,9 +7,9 @@ import { useResource } from "../../hooks/useResource";
 import { containsCardNumber, formatDay, formatTime, plainWord, redactCards } from "../../lib/format";
 import { refusalWords } from "../../lib/refusals";
 import { QUEUED_WORDS, useField } from "../../offline/FieldContext";
-import { useApi } from "../../session/SessionContext";
 import { cachedAt } from "../../offline/offlineApi";
 import type { QueuedAction } from "../../offline/queue";
+import { useApi } from "../../session/SessionContext";
 import { Button, Card, Field, IconButton, Notice, Pill, SectionTitle, Txt } from "../../ui/components";
 import { space, useTheme } from "../../ui/theme";
 
@@ -79,7 +79,15 @@ export function JobChecklistCard({ jobId, jobTitle, offline }: { jobId: string; 
 
 	const tick = (id: string, words: string, done: boolean) =>
 		act(`tick-${id}`, async () => {
-			const out = await field.run({ kind: "checklist_tick", job_id: jobId, job_title: jobTitle, item_id: id, label: words, done, at: new Date().toISOString() });
+			const out = await field.run({
+				kind: "checklist_tick",
+				job_id: jobId,
+				job_title: jobTitle,
+				item_id: id,
+				label: words,
+				done,
+				at: new Date().toISOString(),
+			});
 			if (out.sent) r.setData((prev) => (prev ? { ...prev, items: prev.items.map((i) => (i.id === id ? { ...i, done } : i)) } : prev));
 			return out.sent ? null : { text: QUEUED_WORDS, tone: "good" };
 		});
@@ -124,12 +132,33 @@ export function JobChecklistCard({ jobId, jobTitle, offline }: { jobId: string; 
 								</View>
 								{away ? null : (
 									<>
-										<IconButton icon="arrow-up" label={`Move up: ${item.label}`} onPress={() => void move(at, -1)} disabled={busy !== null || at === 0} size={36} iconSize={18} testID={`checklist-up-${item.id}`} />
-										<IconButton icon="arrow-down" label={`Move down: ${item.label}`} onPress={() => void move(at, 1)} disabled={busy !== null || at === items.length - 1} size={36} iconSize={18} testID={`checklist-down-${item.id}`} />
+										<IconButton
+											icon="arrow-up"
+											label={`Move up: ${item.label}`}
+											onPress={() => void move(at, -1)}
+											disabled={busy !== null || at === 0}
+											size={36}
+											iconSize={18}
+											testID={`checklist-up-${item.id}`}
+										/>
+										<IconButton
+											icon="arrow-down"
+											label={`Move down: ${item.label}`}
+											onPress={() => void move(at, 1)}
+											disabled={busy !== null || at === items.length - 1}
+											size={36}
+											iconSize={18}
+											testID={`checklist-down-${item.id}`}
+										/>
 										<IconButton
 											icon="trash-outline"
 											label={`Remove: ${item.label}`}
-											onPress={() => void act(`remove-${item.id}`, async () => (await api.removeChecklistItem(jobId, item.id), null))}
+											onPress={() =>
+												void act(`remove-${item.id}`, async () => {
+													await api.removeChecklistItem(jobId, item.id);
+													return null;
+												})
+											}
 											disabled={busy !== null}
 											size={36}
 											iconSize={18}
@@ -150,11 +179,28 @@ export function JobChecklistCard({ jobId, jobTitle, offline }: { jobId: string; 
 							</View>
 						) : null,
 					)}
-					{items.length === 0 && waitingAdds.length === 0 ? <Txt muted>{r.loading ? "Loading the checklist…" : r.error && !list ? "The checklist can't be shown right now." : "No lines yet."}</Txt> : null}
+					{items.length === 0 && waitingAdds.length === 0 ? (
+						<Txt muted>{r.loading ? "Loading the checklist…" : r.error && !list ? "The checklist can't be shown right now." : "No lines yet."}</Txt>
+					) : null}
 				</Card>
-				<Field label="Add a line" value={label} onChangeText={setLabel} maxLength={CHECKLIST_LABEL_MAX} placeholder="e.g. Seal the window frames" testID="checklist-input" />
+				<Field
+					label="Add a line"
+					value={label}
+					onChangeText={setLabel}
+					maxLength={CHECKLIST_LABEL_MAX}
+					placeholder="e.g. Seal the window frames"
+					testID="checklist-input"
+				/>
 				{card ? <Txt color={t.danger}>{WORK_WORDS.card}</Txt> : null}
-				<Button label="Add to the checklist" icon="add" kind="secondary" onPress={() => void add()} busy={busy === "add"} disabled={!label.trim() || card || (busy !== null && busy !== "add") || !list} testID="checklist-add" />
+				<Button
+					label="Add to the checklist"
+					icon="add"
+					kind="secondary"
+					onPress={() => void add()}
+					busy={busy === "add"}
+					disabled={!label.trim() || card || (busy !== null && busy !== "add") || !list}
+					testID="checklist-add"
+				/>
 				{list && !away && list.job_type !== null && list.template !== null ? (
 					<Button
 						label={`Add the lines saved for ${plainWord(list.job_type)} jobs (${list.template.lines})`}
@@ -169,7 +215,12 @@ export function JobChecklistCard({ jobId, jobTitle, offline }: { jobId: string; 
 					<Button
 						label={`Save these lines for every ${plainWord(list.job_type)} job`}
 						kind="ghost"
-						onPress={() => void act("save", async () => ({ text: `Saved ${(await api.saveChecklistTemplate(jobId)).lines} lines for ${plainWord(list.job_type)} jobs.`, tone: "good" }))}
+						onPress={() =>
+							void act("save", async () => ({
+								text: `Saved ${(await api.saveChecklistTemplate(jobId)).lines} lines for ${plainWord(list.job_type)} jobs.`,
+								tone: "good",
+							}))
+						}
 						busy={busy === "save"}
 						disabled={busy !== null && busy !== "save"}
 						testID="checklist-template-save"
@@ -274,11 +325,31 @@ export function JobClockCard({ jobId, jobTitle, offline, now = Date.now }: { job
 						Only your own time is recorded: there is no crew list yet.
 					</Txt>
 				</Card>
-				{elsewhere ? <Txt muted testID="clock-elsewhere">{WORK_WORDS.elsewhere}</Txt> : null}
+				{elsewhere ? (
+					<Txt muted testID="clock-elsewhere">
+						{WORK_WORDS.elsewhere}
+					</Txt>
+				) : null}
 				{running ? (
-					<Button label="Clock out" icon="stop-circle-outline" kind="danger" onPress={() => void clock("clock_out")} busy={busy === "clock_out"} disabled={busy !== null || !time} testID="clock-out" />
+					<Button
+						label="Clock out"
+						icon="stop-circle-outline"
+						kind="danger"
+						onPress={() => void clock("clock_out")}
+						busy={busy === "clock_out"}
+						disabled={busy !== null || !time}
+						testID="clock-out"
+					/>
 				) : (
-					<Button label="Clock in" icon="play-circle-outline" kind="good" onPress={() => void clock("clock_in")} busy={busy === "clock_in"} disabled={busy !== null || !time || elsewhere} testID="clock-in" />
+					<Button
+						label="Clock in"
+						icon="play-circle-outline"
+						kind="good"
+						onPress={() => void clock("clock_in")}
+						busy={busy === "clock_in"}
+						disabled={busy !== null || !time || elsewhere}
+						testID="clock-in"
+					/>
 				)}
 				{(time?.entries ?? []).length > 0 ? (
 					<Card>
@@ -286,10 +357,26 @@ export function JobClockCard({ jobId, jobTitle, offline, now = Date.now }: { job
 							editing?.id === e.id ? (
 								<View key={e.id} style={{ gap: space.s }} testID={`time-edit-${e.id}`}>
 									<Field label={`Started (${tz})`} value={editing.start} onChangeText={(v) => setEditing({ ...editing, start: v })} testID="time-edit-start" />
-									{editing.end !== null ? <Field label={`Ended (${tz})`} value={editing.end} onChangeText={(v) => setEditing({ ...editing, end: v })} testID="time-edit-end" /> : null}
+									{editing.end !== null ? (
+										<Field label={`Ended (${tz})`} value={editing.end} onChangeText={(v) => setEditing({ ...editing, end: v })} testID="time-edit-end" />
+									) : null}
 									<View style={{ flexDirection: "row", gap: space.s }}>
-										<Button label="Save times" onPress={() => void saveEdit()} busy={busy === "edit"} disabled={busy !== null} style={{ flex: 1 }} testID="time-edit-save" />
-										<Button label="Cancel" kind="secondary" onPress={() => setEditing(null)} disabled={busy !== null} style={{ flex: 1 }} testID="time-edit-cancel" />
+										<Button
+											label="Save times"
+											onPress={() => void saveEdit()}
+											busy={busy === "edit"}
+											disabled={busy !== null}
+											style={{ flex: 1 }}
+											testID="time-edit-save"
+										/>
+										<Button
+											label="Cancel"
+											kind="secondary"
+											onPress={() => setEditing(null)}
+											disabled={busy !== null}
+											style={{ flex: 1 }}
+											testID="time-edit-cancel"
+										/>
 									</View>
 									<Button
 										label="Remove this entry"

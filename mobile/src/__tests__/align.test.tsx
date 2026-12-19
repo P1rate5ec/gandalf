@@ -43,7 +43,16 @@ function Status() {
 
 describe("the hash rule (v1 as built 17)", () => {
 	const card = "Pay deposit with card 4242 4242 4242 4242";
-	const a: Approval = { id: "assistant:x", kind: "assistant", title: "Pay?", summary: "s", payload: card, payload_sha256: sha(card), expires_at: null, needs_face_id: true };
+	const a: Approval = {
+		id: "assistant:x",
+		kind: "assistant",
+		title: "Pay?",
+		summary: "s",
+		payload: card,
+		payload_sha256: sha(card),
+		expires_at: null,
+		needs_face_id: true,
+	};
 
 	it("blocks approve when the shown words hold a card number, and declines with the shown hash", async () => {
 		expect(holdsCard(a)).toBe(true);
@@ -67,7 +76,12 @@ describe("the hash rule (v1 as built 17)", () => {
 		const p = "Hello";
 		const api = new MockGandalf({ delayMs: 0 });
 		jest.spyOn(api, "answerApproval").mockRejectedValue(new ApiError("server", "refused", "x", 409));
-		expect(await decide(api, { ...a, payload: p, payload_sha256: sha(p) }, "approve", ok)).toEqual({ done: false, why: "refused", refusal: "refused", message: REFUSAL_WORDS.refused });
+		expect(await decide(api, { ...a, payload: p, payload_sha256: sha(p) }, "approve", ok)).toEqual({
+			done: false,
+			why: "refused",
+			refusal: "refused",
+			message: REFUSAL_WORDS.refused,
+		});
 	});
 
 	it("the Approve screen disables approve on a card number and still lets you decline", async () => {

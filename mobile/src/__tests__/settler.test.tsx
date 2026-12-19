@@ -25,7 +25,8 @@ beforeEach(() => {
 });
 
 const U = (n: number) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
-const WARN = "Calls with no caller ID: 45 of 50 in the last 24 hours (90%). A call over a limit is answered by fixed lines that take a message for a callback, without the assistant.";
+const WARN =
+	"Calls with no caller ID: 45 of 50 in the last 24 hours (90%). A call over a limit is answered by fixed lines that take a message for a callback, without the assistant.";
 
 async function usageOf(api: MockGandalf, over: Partial<Usage> = {}): Promise<Usage> {
 	return { ...(await api.usage()), ...over };

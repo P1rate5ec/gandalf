@@ -198,7 +198,11 @@ describe("plumbing", () => {
 		await client.liveCall("abc", 7);
 		await client.liveSay("abc", "On my way.");
 		await client.replyInThread("c1", "Thanks");
-		expect(calls.map((c) => c.url)).toEqual(["https://office.example/m/v1/live/abc?after=7", "https://office.example/m/v1/live/abc/say", "https://office.example/m/v1/inbox/c1/reply"]);
+		expect(calls.map((c) => c.url)).toEqual([
+			"https://office.example/m/v1/live/abc?after=7",
+			"https://office.example/m/v1/live/abc/say",
+			"https://office.example/m/v1/inbox/c1/reply",
+		]);
 		expect(calls[1]!.body).toEqual({ text: "On my way." });
 		expect(calls[2]!.body).toEqual({ body: "Thanks" });
 	});

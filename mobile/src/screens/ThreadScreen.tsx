@@ -5,18 +5,34 @@ import { isApiError } from "../api/client";
 import type { Approval, ThreadItem } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { CHANNEL_LABEL, deliveryLabel, displayName, formatMoney, formatWhen, redactCards, telUrl } from "../lib/format";
 import { decide, OUTCOME_WORDS, shownDigest } from "../lib/approve";
 import type { BiometricResult } from "../lib/biometric";
+import { CHANNEL_LABEL, deliveryLabel, displayName, formatMoney, formatWhen, redactCards, telUrl } from "../lib/format";
 import { afterSheet, useFaceId } from "../lib/guard";
 import { refusalWords } from "../lib/refusals";
+import { OfflineNote } from "../offline/ui";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
-import { Button, Card, ConfirmSheet, ErrorView, Field, Icon, LoadingView, Notice, Pill, Row, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
-import { ComposeSheet } from "./parts/ComposeSheet";
+import {
+	Button,
+	Card,
+	ConfirmSheet,
+	ErrorView,
+	Field,
+	Icon,
+	LoadingView,
+	Notice,
+	Pill,
+	Row,
+	Screen,
+	ScreenHeader,
+	SectionTitle,
+	Sheet,
+	Txt,
+} from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CHANNEL_ICON } from "./InboxScreen";
-import { OfflineNote } from "../offline/ui";
+import { ComposeSheet } from "./parts/ComposeSheet";
 
 const STATE_TONE = { draft: "plain", awaiting_approval: "accent", sent: "good", simulated: "sim", failed: "danger" } as const;
 
@@ -74,7 +90,15 @@ export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove
 			{item.state === "awaiting_approval" && draft?.approval ? (
 				<View style={{ flexDirection: "row", gap: space.s }} testID={`draft-${item.id}`}>
 					<Button label="Edit" kind="secondary" icon="pencil" onPress={draft.onEdit} disabled={draft.busy} style={styles.small} testID={`edit-${item.id}`} />
-					<Button label="Drop" kind="secondary" icon="trash-outline" onPress={draft.onDrop} disabled={draft.busy} style={styles.small} testID={`drop-${item.id}`} />
+					<Button
+						label="Drop"
+						kind="secondary"
+						icon="trash-outline"
+						onPress={draft.onDrop}
+						disabled={draft.busy}
+						style={styles.small}
+						testID={`drop-${item.id}`}
+					/>
 					<Button label="Send" kind="good" icon="scan" onPress={draft.onRelease} busy={draft.busy} style={styles.small} testID={`release-${item.id}`} />
 				</View>
 			) : null}
@@ -88,12 +112,34 @@ type DraftAct = "edit" | "approve" | "decline";
  * One message with its draft actions. Memoised with stable callbacks (D-172): typing a reply renders
  * the reply box, not every message of a long conversation.
  */
-const ThreadBubble = memo(function ThreadBubble({ item, approval, busy, onApprove, onAct }: { item: ThreadItem; approval: Approval | undefined; busy: boolean; onApprove: () => void; onAct: (act: DraftAct, item: ThreadItem, approval: Approval) => void }) {
+const ThreadBubble = memo(function ThreadBubble({
+	item,
+	approval,
+	busy,
+	onApprove,
+	onAct,
+}: {
+	item: ThreadItem;
+	approval: Approval | undefined;
+	busy: boolean;
+	onApprove: () => void;
+	onAct: (act: DraftAct, item: ThreadItem, approval: Approval) => void;
+}) {
 	return (
 		<Bubble
 			item={item}
 			onApprove={onApprove}
-			draft={approval ? { approval, busy, onEdit: () => onAct("edit", item, approval), onRelease: () => onAct("approve", item, approval), onDrop: () => onAct("decline", item, approval) } : undefined}
+			draft={
+				approval
+					? {
+							approval,
+							busy,
+							onEdit: () => onAct("edit", item, approval),
+							onRelease: () => onAct("approve", item, approval),
+							onDrop: () => onAct("decline", item, approval),
+						}
+					: undefined
+			}
 		/>
 	);
 });
@@ -141,7 +187,15 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 			const res = await decide(api, a, ans, face.check);
 			if (!res.done) return setNotice({ text: res.message, tone: "danger" });
 			const sim = res.outcome === "approved" && me?.simulation ? " Simulation: nothing real was sent." : "";
-			setNotice({ text: res.outcome === "approved" ? `Approved to send.${sim}` : ans === "decline" && res.outcome === "declined" ? "Dropped. It won't go out." : OUTCOME_WORDS[res.outcome], tone: res.outcome === "approved" || res.outcome === "declined" ? "good" : "danger" });
+			setNotice({
+				text:
+					res.outcome === "approved"
+						? `Approved to send.${sim}`
+						: ans === "decline" && res.outcome === "declined"
+							? "Dropped. It won't go out."
+							: OUTCOME_WORDS[res.outcome],
+				tone: res.outcome === "approved" || res.outcome === "declined" ? "good" : "danger",
+			});
 		} catch (e) {
 			setNotice({ text: refusalWords(e), tone: "danger" });
 		} finally {
@@ -159,9 +213,15 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 		setNotice(null);
 		try {
 			const digest = await shownDigest(approval);
-			if (!digest) return setNotice({ text: "What the computer sent doesn't match its own fingerprint, so the phone can't change it. Change it on the computer.", tone: "danger" });
+			if (!digest)
+				return setNotice({
+					text: "What the computer sent doesn't match its own fingerprint, so the phone can't change it. Change it on the computer.",
+					tone: "danger",
+				});
 			const res = await api.changeMessage(item.id, digest, words.trim());
-			setNotice(res.outcome === "changed_words" ? { text: "Changed. The new words wait in Approve.", tone: "good" } : { text: OUTCOME_WORDS.changed, tone: "danger" });
+			setNotice(
+				res.outcome === "changed_words" ? { text: "Changed. The new words wait in Approve.", tone: "good" } : { text: OUTCOME_WORDS.changed, tone: "danger" },
+			);
 		} catch (e) {
 			setNotice({ text: refusalWords(e), tone: "danger" });
 		} finally {
@@ -277,7 +337,14 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 					{theyTexted && r.data.contact.phone ? (
 						<View style={{ paddingHorizontal: space.l, paddingTop: space.l, gap: space.s }} testID="thread-reply">
 							<Field label="Reply by text" value={reply} onChangeText={setReply} multiline maxLength={1000} testID="thread-reply-words" />
-							<Button label="Draft the reply" icon="chatbubble-outline" onPress={() => void sendReply()} disabled={!reply.trim()} busy={replying} testID="thread-reply-send" />
+							<Button
+								label="Draft the reply"
+								icon="chatbubble-outline"
+								onPress={() => void sendReply()}
+								disabled={!reply.trim()}
+								busy={replying}
+								testID="thread-reply-send"
+							/>
 						</View>
 					) : null}
 					<View style={{ padding: space.l }}>
@@ -308,7 +375,13 @@ export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Pro
 					</Txt>
 				</View>
 				<Field label="New words" value={words} onChangeText={setWords} multiline maxLength={4000} testID="edit-words" />
-				<Button label="Save the new words" icon="checkmark" onPress={() => void saveEdit()} disabled={!words.trim() || words.trim() === editing?.item.text} testID="edit-save" />
+				<Button
+					label="Save the new words"
+					icon="checkmark"
+					onPress={() => void saveEdit()}
+					disabled={!words.trim() || words.trim() === editing?.item.text}
+					testID="edit-save"
+				/>
 				<Button label="Cancel" kind="secondary" onPress={() => setEditing(null)} />
 			</Sheet>
 			<ConfirmSheet

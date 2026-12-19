@@ -1,5 +1,5 @@
-import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
 // The device token lives only in the platform's secure storage (Keychain / Keystore). It is never
 // written to plain storage, logs or crash reports. On the web preview (developer use only) there is

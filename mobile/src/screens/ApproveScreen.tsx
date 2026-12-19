@@ -4,8 +4,8 @@ import type { Approval, ApprovalAnswer } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { type BiometricResult, confirmWithBiometrics } from "../lib/biometric";
 import { Card, EmptyView, ErrorView, Icon, LoadingView, Screen, ScreenHeader, Txt } from "../ui/components";
-import { ApprovalBody, useApprovalDecider } from "./parts/ApprovalCard";
 import { radius, space, useTheme } from "../ui/theme";
+import { ApprovalBody, useApprovalDecider } from "./parts/ApprovalCard";
 
 const SWIPE = 110;
 
@@ -121,7 +121,18 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 
 const styles = StyleSheet.create({
 	under: { flexDirection: "row", borderRadius: radius.m, overflow: "hidden" },
-	hint: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", gap: space.s, paddingHorizontal: space.xl, borderRadius: radius.m },
+	hint: {
+		position: "absolute",
+		top: 0,
+		bottom: 0,
+		left: 0,
+		right: 0,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.s,
+		paddingHorizontal: space.xl,
+		borderRadius: radius.m,
+	},
 	hintRight: { justifyContent: "flex-end" },
 	notice: { marginHorizontal: space.l, padding: space.m, borderRadius: radius.s },
 });

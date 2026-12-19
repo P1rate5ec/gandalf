@@ -1,12 +1,12 @@
-import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 import type { ChatsApi } from "./chats";
 import type { FieldApi, Replay } from "./field";
 import type { JobschedApi } from "./jobsched";
-import type { StyleOverrides, StylePreview, StyleView } from "./style";
+import type { LiveCallsApi } from "./livecalls";
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 
 import type { QuotesApi } from "./quotes";
 import type { RoutinesApi } from "./routines";
-import type { LiveCallsApi } from "./livecalls";
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
@@ -142,13 +142,7 @@ export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired" | 
  */
 export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card" | "refused";
 
-export type AskState =
-	| "running"
-	| "waiting_approval"
-	| "waiting_owner"
-	| "done"
-	| "failed"
-	| "stopped";
+export type AskState = "running" | "waiting_approval" | "waiting_owner" | "done" | "failed" | "stopped";
 
 export type AskStep = { kind: string; text: string; at: string };
 
@@ -547,8 +541,20 @@ export type Connection = {
 };
 export type ConnectionsList = { connections: Connection[]; how_to_connect: string; can_reach_providers: boolean };
 export type ConnectionSync = { outcome: "ok" | "failed" | "skipped"; note: string; connection: Connection };
-export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
-export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
+export type ConnectionGone = {
+	disconnected: true;
+	revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up";
+	note: string;
+};
+export type QuickBooksInvoice = {
+	id: string;
+	number: string | null;
+	customer: string | null;
+	balance: Money;
+	total: Money;
+	due_on: string | null;
+	overdue: boolean;
+};
 
 /** Every call the app makes. The real client and the mock both implement it. */
 export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi, ChatsApi, UsageApi, JobschedApi {
@@ -597,15 +603,37 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, Quo
 	changeMessage(messageId: string, shownSha256: string, body: string): Promise<ChangeResult>;
 	estimates(): Promise<{ estimates: EstimateSummary[] }>;
 	estimate(id: string): Promise<Estimate>;
-	sendEstimate(id: string, seen: SeenEstimate, channel: DocChannel, byOwner: boolean): Promise<{ estimate_id: string; message_id: string | null; quote_event_id?: string | null }>;
+	sendEstimate(
+		id: string,
+		seen: SeenEstimate,
+		channel: DocChannel,
+		byOwner: boolean,
+	): Promise<{ estimate_id: string; message_id: string | null; quote_event_id?: string | null }>;
 	stepEstimate(id: string, seen: SeenEstimate, to: EstimateStep): Promise<{ estimate_id: string; state: string }>;
 	invoices(): Promise<{ invoices: InvoiceSummary[] }>;
 	invoice(id: string): Promise<Invoice>;
-	issueInvoice(id: string, seen: SeenInvoice, dueOn: string, channel: DocChannel, byOwner: boolean): Promise<{ invoice_id: string; message_id?: string | null }>;
-	recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string): Promise<{ payment_id: string; state: string; due_minor: number; due: Money }>;
+	issueInvoice(
+		id: string,
+		seen: SeenInvoice,
+		dueOn: string,
+		channel: DocChannel,
+		byOwner: boolean,
+	): Promise<{ invoice_id: string; message_id?: string | null }>;
+	recordPayment(
+		id: string,
+		seen: SeenInvoice,
+		amount: Money,
+		method: PaymentMethod,
+		receivedOn: string,
+	): Promise<{ payment_id: string; state: string; due_minor: number; due: Money }>;
 	voidInvoice(id: string, seen: SeenInvoice): Promise<{ invoice_id: string }>;
 	disputeInvoice(id: string, disputed: boolean): Promise<{ invoice_id: string }>;
-	sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel): Promise<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>;
+	sendPayLink(
+		id: string,
+		seen: SeenInvoice,
+		balanceMinor: number,
+		channel: PayLinkChannel,
+	): Promise<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>;
 	payLinkSeen(id: string): Promise<{ seen: number }>;
 	stockItem(id: string): Promise<StockDetail>;
 	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */

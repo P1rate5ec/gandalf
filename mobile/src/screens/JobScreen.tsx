@@ -2,13 +2,13 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { MAX_CAPTION } from "../api/client";
+import { JOB_NOTE_MAX, type NoteSource } from "../api/field";
 import type { JobPhotoStage, PhotoUpload } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { containsCardNumber, formatDay, formatMoney, formatWhen, plainWord, redactCards } from "../lib/format";
 import { type PickResult, pickPhoto } from "../lib/photo";
 import { refusalWords } from "../lib/refusals";
-import { JOB_NOTE_MAX, type NoteSource } from "../api/field";
 import { QUEUED_WORDS, useField } from "../offline/FieldContext";
 import { cachedAt } from "../offline/offlineApi";
 import { OfflineNote, QueueBar } from "../offline/ui";
@@ -177,7 +177,9 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 									</Txt>
 								</View>
 							))}
-							{waitingNotes.length === 0 && (notes.data?.notes ?? []).length === 0 ? <Txt muted>{notes.loading ? "Loading notes…" : notes.error && !notes.data ? "Notes can't be shown right now." : "No notes yet."}</Txt> : null}
+							{waitingNotes.length === 0 && (notes.data?.notes ?? []).length === 0 ? (
+								<Txt muted>{notes.loading ? "Loading notes…" : notes.error && !notes.data ? "Notes can't be shown right now." : "No notes yet."}</Txt>
+							) : null}
 						</Card>
 						<Field
 							label="Add a note"
@@ -215,7 +217,15 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 									testID="job-note-voice"
 								/>
 							)}
-							<Button label={source === "voice" ? "Save these words" : "Save note"} icon="create-outline" onPress={() => void saveNote()} busy={saving} disabled={!note.trim() || noteCard || talk.state !== "idle"} style={{ flex: 1 }} testID="job-note-save" />
+							<Button
+								label={source === "voice" ? "Save these words" : "Save note"}
+								icon="create-outline"
+								onPress={() => void saveNote()}
+								busy={saving}
+								disabled={!note.trim() || noteCard || talk.state !== "idle"}
+								style={{ flex: 1 }}
+								testID="job-note-save"
+							/>
 						</View>
 						{offline ? (
 							<Txt variant="small" muted testID="job-note-offline">
@@ -227,7 +237,11 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 					<SectionTitle>Job history</SectionTitle>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>
-							{j.notes.length === 0 ? <Txt muted>Nothing recorded yet.</Txt> : j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {noteWords(n, tz)}</Txt>)}
+							{j.notes.length === 0 ? (
+								<Txt muted>Nothing recorded yet.</Txt>
+							) : (
+								j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {noteWords(n, tz)}</Txt>)
+							)}
 						</Card>
 					</View>
 
@@ -268,7 +282,9 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 										key={i.id}
 										icon="receipt-outline"
 										title={`Invoice ${i.number} · ${formatMoney(i.total)}`}
-										detail={i.balance.minor === 0 ? "Paid in full" : `Still owed ${formatMoney(i.balance)}${i.due_at ? ` · due ${formatDay(i.due_at, tz)}` : ""}`}
+										detail={
+											i.balance.minor === 0 ? "Paid in full" : `Still owed ${formatMoney(i.balance)}${i.due_at ? ` · due ${formatDay(i.due_at, tz)}` : ""}`
+										}
 										right={<Pill label={plainWord(i.state)} tone={stageTone(i.state)} />}
 										onPress={() => router.push(`/invoices/${encodeURIComponent(i.id)}` as never)}
 									/>
@@ -280,7 +296,9 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 					<SectionTitle>{`Photos (${j.photos.length})`}</SectionTitle>
 					{waitingPhotos.length > 0 ? (
 						<Txt variant="small" muted style={{ paddingHorizontal: space.l, marginBottom: space.s }} testID="job-photos-waiting">
-							{waitingPhotos.length === 1 ? "1 more photo is saved on this phone, waiting to send." : `${waitingPhotos.length} more photos are saved on this phone, waiting to send.`}
+							{waitingPhotos.length === 1
+								? "1 more photo is saved on this phone, waiting to send."
+								: `${waitingPhotos.length} more photos are saved on this phone, waiting to send.`}
 						</Txt>
 					) : null}
 					<View style={styles.photos}>
@@ -289,7 +307,14 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 						) : (
 							j.photos.map((p) => (
 								<View key={p.id} style={styles.photo}>
-									<AuthPhoto owner="jobs" ownerId={j.id} photoId={p.id} label={`Photo: ${p.caption ?? "no caption"}, ${formatDay(p.at, tz)}`} style={styles.picture} testID={`job-photo-${p.id}`} />
+									<AuthPhoto
+										owner="jobs"
+										ownerId={j.id}
+										photoId={p.id}
+										label={`Photo: ${p.caption ?? "no caption"}, ${formatDay(p.at, tz)}`}
+										style={styles.picture}
+										testID={`job-photo-${p.id}`}
+									/>
 									<Txt variant="small" numberOfLines={1}>
 										{p.caption ? redactCards(p.caption) : "No caption"}
 									</Txt>
@@ -307,7 +332,14 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 						{photo ? (
 							<>
 								<Chips label="When" value={stage} onChange={setStage} options={STAGES} testID="job-photo-stage" />
-								<Field label="Caption (optional)" value={caption} onChangeText={setCaption} placeholder="e.g. Tile in, grout tomorrow" maxLength={MAX_CAPTION} testID="job-photo-caption" />
+								<Field
+									label="Caption (optional)"
+									value={caption}
+									onChangeText={setCaption}
+									placeholder="e.g. Tile in, grout tomorrow"
+									maxLength={MAX_CAPTION}
+									testID="job-photo-caption"
+								/>
 								{card ? <Txt color={t.danger}>A card number is never kept.</Txt> : null}
 								<Button label="Add to this job" icon="cloud-upload-outline" onPress={() => void send()} busy={busy} disabled={card} testID="job-photo-send" />
 							</>

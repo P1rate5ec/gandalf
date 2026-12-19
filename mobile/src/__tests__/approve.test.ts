@@ -9,7 +9,17 @@ const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 const ok = async () => ({ ok: true as const });
 
 function approval(payload: string, extra: Partial<Approval> = {}): Approval {
-	return { id: "message:7c0f2a1e-5b3d-4e6f-8a9b-000000000001", kind: "message", title: "Send this message?", summary: "sms to Ada", payload, payload_sha256: sha(payload), expires_at: null, needs_face_id: true, ...extra };
+	return {
+		id: "message:7c0f2a1e-5b3d-4e6f-8a9b-000000000001",
+		kind: "message",
+		title: "Send this message?",
+		summary: "sms to Ada",
+		payload,
+		payload_sha256: sha(payload),
+		expires_at: null,
+		needs_face_id: true,
+		...extra,
+	};
 }
 
 function apiAnswering(answer: GandalfApi["answerApproval"]): GandalfApi {
@@ -70,7 +80,9 @@ describe("approving only what was shown", () => {
 
 describe("refusal words", () => {
 	it("uses the office's own sentence for a step that isn't allowed", () => {
-		expect(refusalWords(new ApiError("server", "invalid_transition", "A request that is approved cannot be rejected.", 409))).toBe("A request that is approved cannot be rejected. Nothing was done.");
+		expect(refusalWords(new ApiError("server", "invalid_transition", "A request that is approved cannot be rejected.", 409))).toBe(
+			"A request that is approved cannot be rejected. Nothing was done.",
+		);
 		expect(refusalWords(new ApiError("server", "changed", "x", 409))).toBe(REFUSAL_WORDS.changed);
 		expect(refusalWords(new ApiError("offline", "offline", "x", null))).toBe(REFUSAL_WORDS.offline);
 	});

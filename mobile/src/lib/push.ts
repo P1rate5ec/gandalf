@@ -1,8 +1,8 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import type { GandalfApi } from "../api/types";
 import type { PushStatus } from "../api/pushvoice";
+import type { GandalfApi } from "../api/types";
 import { hrefFor } from "./links";
 
 /*
@@ -29,9 +29,7 @@ export function configureForeground(): void {
 	});
 }
 
-export type PushSetup =
-	| { ok: true; status: PushStatus }
-	| { ok: false; why: "web" | "denied" | "no_project" | "no_token" | "server"; message: string };
+export type PushSetup = { ok: true; status: PushStatus } | { ok: false; why: "web" | "denied" | "no_project" | "no_token" | "server"; message: string };
 
 export const PUSH_WORDS = {
 	web: "Alerts work in the phone app, not in a browser.",

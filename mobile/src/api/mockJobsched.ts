@@ -14,7 +14,8 @@ type Item = ChecklistItem & { removed: boolean };
 type Entry = { id: string; job_id: string; started_at: string; ended_at: string | null; edited: boolean; removed: boolean };
 
 const AHEAD_MS = 2 * 60 * 1000;
-const seconds = (e: { started_at: string; ended_at: string | null }) => (e.ended_at === null ? null : Math.max(0, Math.floor((Date.parse(e.ended_at) - Date.parse(e.started_at)) / 1000)));
+const seconds = (e: { started_at: string; ended_at: string | null }) =>
+	e.ended_at === null ? null : Math.max(0, Math.floor((Date.parse(e.ended_at) - Date.parse(e.started_at)) / 1000));
 const shape = (e: Entry): TimeEntry => ({ id: e.id, started_at: e.started_at, ended_at: e.ended_at, seconds: seconds(e), edited: e.edited });
 const same = (l: string) => l.trim().toLowerCase();
 
@@ -68,7 +69,8 @@ export class MockJobsched {
 		if (words.length === 0) refuse(422, "refused", "A line needs some words.");
 		if (words.length > CHECKLIST_LABEL_MAX) refuse(422, "refused", `A line is at most ${CHECKLIST_LABEL_MAX} characters.`);
 		// biome-ignore lint/suspicious/noControlCharactersInRegex: the point is to find them
-		if (containsCardNumber(words) || /[\u0000-\u001f\u007f]/.test(words)) refuse(422, "refused", "A line is one line of words. A card number is never kept. Change the words.");
+		if (containsCardNumber(words) || /[\u0000-\u001f\u007f]/.test(words))
+			refuse(422, "refused", "A line is one line of words. A card number is never kept. Change the words.");
 		const live = this.live(jobId);
 		if (live.length >= CHECKLIST_ITEMS_MAX) refuse(422, "refused", `A job's checklist holds at most ${CHECKLIST_ITEMS_MAX} lines.`);
 		const at = this.now().toISOString();
@@ -154,7 +156,12 @@ export class MockJobsched {
 		this.job(jobId);
 		this.notAhead(at);
 		const run = this.running();
-		if (run) refuse(409, "conflict", run.job_id === jobId ? "The clock is already running on this job." : "The clock is running on another job. Clock out there first.");
+		if (run)
+			refuse(
+				409,
+				"conflict",
+				run.job_id === jobId ? "The clock is already running on this job." : "The clock is running on another job. Clock out there first.",
+			);
 		const e: Entry = { id: this.id("te"), job_id: jobId, started_at: new Date(Date.parse(at)).toISOString(), ended_at: null, edited: false, removed: false };
 		this.entries.push(e);
 		return { entry_id: e.id, job_id: jobId, started_at: e.started_at };

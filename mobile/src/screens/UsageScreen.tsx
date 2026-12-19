@@ -17,7 +17,12 @@ export function CapRow({ c }: { c: CapUse }) {
 	const t = useTheme();
 	const width = `${Math.min(100, Math.max(0, c.pct))}%` as const;
 	return (
-		<View accessible accessibilityLabel={`${c.label}: ${c.used} of ${c.limit}, ${c.pct} percent${c.warn ? ", close to the limit" : ""}`} testID={`usage-cap-${c.key}`} style={{ gap: space.xs }}>
+		<View
+			accessible
+			accessibilityLabel={`${c.label}: ${c.used} of ${c.limit}, ${c.pct} percent${c.warn ? ", close to the limit" : ""}`}
+			testID={`usage-cap-${c.key}`}
+			style={{ gap: space.xs }}
+		>
 			<View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.m }}>
 				<Txt>{c.label}</Txt>
 				<Txt style={c.warn ? { color: t.danger, fontWeight: "600" } : undefined}>{`${c.used} of ${c.limit} (${c.pct}%)`}</Txt>
@@ -42,7 +47,10 @@ export default function UsageScreen() {
 			<ScreenHeader title="Usage" back subtitle="This month, counted by your computer" />
 			<Loaded r={r}>
 				{(u) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						{u.warning ? (
 							<View style={{ paddingHorizontal: space.l, paddingTop: space.l }}>
 								<Card tone="danger">
@@ -69,7 +77,8 @@ export default function UsageScreen() {
 								<Fact label="Receptionist: tokens" value={u.model.receptionist_tokens === null ? "Not measured yet" : whole(u.model.receptionist_tokens)} />
 								{u.model.spend === null ? (
 									<Txt variant="tiny" muted testID="usage-spend-note">
-										No model price is set on your computer, and calls don't record their tokens yet, so spend in money isn't shown. The call limits below are what holds spending down.
+										No model price is set on your computer, and calls don't record their tokens yet, so spend in money isn't shown. The call limits below are
+										what holds spending down.
 									</Txt>
 								) : null}
 							</Card>
@@ -80,7 +89,10 @@ export default function UsageScreen() {
 								{u.caps.map((c) => (
 									<CapRow key={c.key} c={c} />
 								))}
-								<Txt variant="tiny" muted>{`Today warns you at ${u.warn_at_pct}% of a limit. A call over a limit is answered by fixed lines that take a message for a callback, without the assistant. Limits are set on the computer.`}</Txt>
+								<Txt
+									variant="tiny"
+									muted
+								>{`Today warns you at ${u.warn_at_pct}% of a limit. A call over a limit is answered by fixed lines that take a message for a callback, without the assistant. Limits are set on the computer.`}</Txt>
 							</Card>
 						</View>
 						<Txt variant="tiny" muted style={{ paddingHorizontal: space.l, paddingTop: space.m }}>{`As of ${formatWhen(u.as_of, tz)}`}</Txt>

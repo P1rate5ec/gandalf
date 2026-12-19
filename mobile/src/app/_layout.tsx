@@ -93,21 +93,23 @@ export default function RootLayout() {
 	return (
 		<SafeAreaProvider>
 			<AppErrorBoundary>
-			<ThemeProvider value={{ ...navTheme, colors: { ...navTheme.colors, background: p.bg, card: p.card, text: p.text, primary: p.primary, border: p.border } }}>
-				<SessionProvider>
-					<LiveProvider>
-						<ChatProvider>
-							<DrawerProvider>
-								<FieldProvider>
-								<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
-								<Navigator />
-								<PushRouter />
-								</FieldProvider>
-							</DrawerProvider>
-						</ChatProvider>
-					</LiveProvider>
-				</SessionProvider>
-			</ThemeProvider>
+				<ThemeProvider
+					value={{ ...navTheme, colors: { ...navTheme.colors, background: p.bg, card: p.card, text: p.text, primary: p.primary, border: p.border } }}
+				>
+					<SessionProvider>
+						<LiveProvider>
+							<ChatProvider>
+								<DrawerProvider>
+									<FieldProvider>
+										<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
+										<Navigator />
+										<PushRouter />
+									</FieldProvider>
+								</DrawerProvider>
+							</ChatProvider>
+						</LiveProvider>
+					</SessionProvider>
+				</ThemeProvider>
 			</AppErrorBoundary>
 		</SafeAreaProvider>
 	);

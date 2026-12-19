@@ -28,13 +28,7 @@ export function isLocalHost(host: string): boolean {
 	const o = ipv4Octets(host);
 	if (!o) return false;
 	const [a, b] = o;
-	return (
-		a === 127 ||
-		a === 10 ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168) ||
-		(a === 100 && b >= 64 && b <= 127)
-	);
+	return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
 const NOT_ALLOWED = "That address can't be used. Use the address pnpm phone:pair shows: https://, or http:// only for this computer's own network address.";
@@ -74,7 +68,10 @@ export function checkAddress(raw: string): AddressCheck {
 	}
 	if (port && (Number(port) < 1 || Number(port) > 65535)) return { ok: false, why: NOT_ALLOWED };
 	if (scheme === "http" && !isLocalHost(host)) {
-		return { ok: false, why: "Plain http:// only works for this computer's own network address (like 192.168.1.20 or a Tailscale 100.x address). Use https:// for a name." };
+		return {
+			ok: false,
+			why: "Plain http:// only works for this computer's own network address (like 192.168.1.20 or a Tailscale 100.x address). Use https:// for a name.",
+		};
 	}
 
 	path = path.replace(/\/+$/, "");

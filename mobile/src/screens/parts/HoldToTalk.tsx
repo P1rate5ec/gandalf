@@ -94,7 +94,13 @@ export function HoldToTalk({ onHeard, onProblem, onTap, onState, control, size =
 				else onProblem(VOICE_WORDS.nothing);
 			} catch (e) {
 				if (isApiError(e) && e.kind === "unpaired") return;
-				onProblem(isApiError(e) && e.kind === "server" && e.message ? e.message : isApiError(e) && e.kind === "offline" ? "Can't reach your computer. Nothing was sent. Type instead, or try again." : VOICE_WORDS.failed);
+				onProblem(
+					isApiError(e) && e.kind === "server" && e.message
+						? e.message
+						: isApiError(e) && e.kind === "offline"
+							? "Can't reach your computer. Nothing was sent. Type instead, or try again."
+							: VOICE_WORDS.failed,
+				);
 			} finally {
 				report("idle");
 			}
@@ -187,7 +193,11 @@ export function HoldToTalk({ onHeard, onProblem, onTap, onState, control, size =
 			disabled={state === "hearing"}
 			accessibilityRole="button"
 			accessibilityLabel={live ? "Recording. Let go to stop." : "Hold to talk to Gandalf"}
-			accessibilityHint={reader ? "Double tap to start, double tap again to stop. You'll see the words before anything is sent." : "Hold while you speak, let go to see the words before anything is sent."}
+			accessibilityHint={
+				reader
+					? "Double tap to start, double tap again to stop. You'll see the words before anything is sent."
+					: "Hold while you speak, let go to see the words before anything is sent."
+			}
 			accessibilityState={{ busy: state === "hearing", selected: live }}
 			style={[
 				s.round,
@@ -196,7 +206,11 @@ export function HoldToTalk({ onHeard, onProblem, onTap, onState, control, size =
 			]}
 			testID={testID}
 		>
-			<Icon name={state === "hearing" ? "ellipsis-horizontal" : live ? "radio-button-on" : pill ? "mic-outline" : "mic"} size={big ? 24 : 22} color={live ? t.onDanger : big ? t.onPrimary : t.text} />
+			<Icon
+				name={state === "hearing" ? "ellipsis-horizontal" : live ? "radio-button-on" : pill ? "mic-outline" : "mic"}
+				size={big ? 24 : 22}
+				color={live ? t.onDanger : big ? t.onPrimary : t.text}
+			/>
 		</Pressable>
 	);
 }

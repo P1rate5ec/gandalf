@@ -181,7 +181,13 @@ export class ActionQueue {
 		if ("photo" in action) {
 			const bytes = await this.photos.bytesOf(action.photo);
 			await this.store.putBytes(`queue-photo:${key}`, bytes);
-			item = { ...action, photo: { name: action.photo.name, type: action.photo.type, size: bytes.length }, key, queued_at: this.now().toISOString(), state: "waiting" } as QueuedAction;
+			item = {
+				...action,
+				photo: { name: action.photo.name, type: action.photo.type, size: bytes.length },
+				key,
+				queued_at: this.now().toISOString(),
+				state: "waiting",
+			} as QueuedAction;
 		} else {
 			item = { ...action, key, queued_at: this.now().toISOString(), state: "waiting" } as QueuedAction;
 		}

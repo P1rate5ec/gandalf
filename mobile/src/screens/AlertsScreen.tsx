@@ -6,11 +6,11 @@ import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatWhen, plainWord } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
-import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
-import { space, useTheme } from "../ui/theme";
-import { OfflineNote, QueueBar } from "../offline/ui";
 import { QUEUED_WORDS, useField } from "../offline/FieldContext";
 import { stillKept } from "../offline/offlineApi";
+import { OfflineNote, QueueBar } from "../offline/ui";
+import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
+import { space, useTheme } from "../ui/theme";
 
 export default function AlertsScreen() {
 	const t = useTheme();
@@ -27,7 +27,9 @@ export default function AlertsScreen() {
 		try {
 			const out = await field.run({ kind: "alert_ack", alert_id: a.id });
 			const at = new Date().toISOString();
-			r.setData((prev) => (prev ? stillKept(prev, { alerts: prev.alerts.map((x) => (x.id === a.id ? { ...x, acknowledged_at: x.acknowledged_at ?? at } : x)) }) : prev));
+			r.setData((prev) =>
+				prev ? stillKept(prev, { alerts: prev.alerts.map((x) => (x.id === a.id ? { ...x, acknowledged_at: x.acknowledged_at ?? at } : x)) }) : prev,
+			);
 			const first = out.sent ? (out.result as { first?: boolean }).first !== false : true;
 			setNotice({ text: !out.sent ? `${QUEUED_WORDS} Marked as seen here.` : first ? "Marked as seen." : "It was already marked as seen.", tone: "good" });
 		} catch (e) {
@@ -61,11 +63,23 @@ export default function AlertsScreen() {
 									</View>
 									<Txt variant="heading">{formatWhen(a.at, tz)}</Txt>
 									<Txt variant="small" muted>
-										{seen ? `You marked it seen ${formatWhen(a.acknowledged_at!, tz)}.` : "Queued on the computer. Gandalf doesn't text or call you about it by itself yet."}
+										{seen
+											? `You marked it seen ${formatWhen(a.acknowledged_at!, tz)}.`
+											: "Queued on the computer. Gandalf doesn't text or call you about it by itself yet."}
 									</Txt>
 									<View style={{ flexDirection: "row", gap: space.s }}>
-										{a.call_id ? <Button label="The call" kind="secondary" icon="call-outline" onPress={() => router.push(`/calls/${encodeURIComponent(a.call_id!)}` as never)} style={{ flex: 1 }} /> : null}
-										{!seen ? <Button label="Seen it" icon="eye-outline" onPress={() => void ack(a)} busy={busy === a.id} style={{ flex: 1 }} testID={`ack-${a.id}`} /> : null}
+										{a.call_id ? (
+											<Button
+												label="The call"
+												kind="secondary"
+												icon="call-outline"
+												onPress={() => router.push(`/calls/${encodeURIComponent(a.call_id!)}` as never)}
+												style={{ flex: 1 }}
+											/>
+										) : null}
+										{!seen ? (
+											<Button label="Seen it" icon="eye-outline" onPress={() => void ack(a)} busy={busy === a.id} style={{ flex: 1 }} testID={`ack-${a.id}`} />
+										) : null}
 									</View>
 								</Card>
 							);

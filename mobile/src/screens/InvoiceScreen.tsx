@@ -133,7 +133,11 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 				run: async () => {
 					const res = await api.issueInvoice(x.id, seenOf(x), day, channel, byOwner(channel));
 					void live.refreshApprovals();
-					return res.message_id ? "The invoice's message is waiting in Approve. Nothing went out yet." : me?.simulation ? "Issued. Simulation: nothing real was sent." : "Issued.";
+					return res.message_id
+						? "The invoice's message is waiting in Approve. Nothing went out yet."
+						: me?.simulation
+							? "Issued. Simulation: nothing real was sent."
+							: "Issued.";
 				},
 			}),
 		);
@@ -191,7 +195,10 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 			{act.notice ? <Notice text={act.notice.text} tone={act.notice.tone} testID="invoice-notice" /> : null}
 			<Loaded r={r}>
 				{(i) => (
-					<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+					<ScrollView
+						contentContainerStyle={{ paddingBottom: space.xxl }}
+						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+					>
 						<View style={{ paddingHorizontal: space.l, gap: space.s }}>
 							<Card tone={i.overdue ? "danger" : "plain"}>
 								<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
@@ -211,7 +218,9 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 							{i.state === "draft" || i.state === "awaiting_release" ? (
 								<Button label="Issue to customer" icon="paper-plane-outline" onPress={() => setSheet("issue")} busy={act.busy} testID="invoice-issue" />
 							) : null}
-							{open ? <Button label="Record a payment" kind="good" icon="cash-outline" onPress={() => openPay(i)} busy={act.busy} testID="invoice-pay" /> : null}
+							{open ? (
+								<Button label="Record a payment" kind="good" icon="cash-outline" onPress={() => openPay(i)} busy={act.busy} testID="invoice-pay" />
+							) : null}
 							{i.pay_link ? (
 								<Card tone={payLinkWords(i.pay_link, tz).tone === "danger" ? "danger" : "plain"}>
 									<Txt variant="small" muted>
@@ -233,13 +242,23 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 							) : null}
 							<View style={{ flexDirection: "row", gap: space.s }}>
 								{i.state !== "draft" && i.state !== "void" ? (
-									<Button label={i.disputed ? "Clear dispute" : "Mark disputed"} kind="secondary" icon="flag-outline" onPress={() => void dispute(i)} busy={disputing} style={{ flex: 1 }} testID="invoice-dispute" />
+									<Button
+										label={i.disputed ? "Clear dispute" : "Mark disputed"}
+										kind="secondary"
+										icon="flag-outline"
+										onPress={() => void dispute(i)}
+										busy={disputing}
+										style={{ flex: 1 }}
+										testID="invoice-dispute"
+									/>
 								) : null}
 								{i.state === "draft" || i.state === "awaiting_release" || i.state === "issued" ? (
 									<Button label="Void" kind="secondary" icon="trash-outline" onPress={() => voidIt(i)} style={{ flex: 1 }} testID="invoice-void" />
 								) : null}
 							</View>
-							{i.state === "awaiting_release" ? <Button label="Its message is in Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve" as never)} /> : null}
+							{i.state === "awaiting_release" ? (
+								<Button label="Its message is in Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve" as never)} />
+							) : null}
 						</View>
 						<SectionTitle>Lines</SectionTitle>
 						<View style={{ paddingHorizontal: space.l }}>
@@ -249,7 +268,11 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 								taxStatus={i.tax_status}
 								tax={i.tax}
 								total={i.total}
-								extra={[...(i.credited.minor > 0 ? [{ label: "Credited", value: i.credited }] : []), { label: "Paid", value: i.paid }, { label: "Still owed", value: i.balance, strong: true }]}
+								extra={[
+									...(i.credited.minor > 0 ? [{ label: "Credited", value: i.credited }] : []),
+									{ label: "Paid", value: i.paid },
+									{ label: "Still owed", value: i.balance, strong: true },
+								]}
 							/>
 						</View>
 						<SectionTitle>{`Payments (${i.payments.length})`}</SectionTitle>
@@ -272,26 +295,46 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 						</RowCard>
 						{i.job_id ? (
 							<View style={{ padding: space.l }}>
-								<Button label="Open the job" kind="secondary" icon="hammer-outline" onPress={() => router.push(`/jobs/${encodeURIComponent(i.job_id!)}` as never)} />
+								<Button
+									label="Open the job"
+									kind="secondary"
+									icon="hammer-outline"
+									onPress={() => router.push(`/jobs/${encodeURIComponent(i.job_id!)}` as never)}
+								/>
 							</View>
 						) : null}
 					</ScrollView>
 				)}
 			</Loaded>
-			<Sheet visible={sheet === "pay"} title="Record a payment" detail={i ? `Invoice ${i.number}: ${formatMoney(i.balance)} owed. A card is never recorded here.` : undefined} onClose={() => setSheet(null)}>
+			<Sheet
+				visible={sheet === "pay"}
+				title="Record a payment"
+				detail={i ? `Invoice ${i.number}: ${formatMoney(i.balance)} owed. A card is never recorded here.` : undefined}
+				onClose={() => setSheet(null)}
+			>
 				<Field label={`Amount (${i?.total.currency ?? ""})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" testID="pay-amount" />
 				{amount && !parsed ? <Txt color={t.danger}>Type an amount like 1250.00</Txt> : null}
 				<Chips label="How it came" value={method} onChange={setMethod} options={METHODS} testID="pay-method" />
 				<Button label="Next" icon="arrow-forward" onPress={() => i && pay(i)} disabled={!parsed} testID="pay-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSheet(null)} />
 			</Sheet>
-			<Sheet visible={sheet === "issue"} title="Issue the invoice" detail="Text and email wait in Approve for the exact words. Paper and in person are you handing it over." onClose={() => setSheet(null)}>
+			<Sheet
+				visible={sheet === "issue"}
+				title="Issue the invoice"
+				detail="Text and email wait in Approve for the exact words. Paper and in person are you handing it over."
+				onClose={() => setSheet(null)}
+			>
 				<Chips label="Due" value={due} onChange={setDue} options={DUE} testID="issue-due" />
 				<Chips label="How it goes" value={channel} onChange={setChannel} options={DOC_CHANNELS} testID="issue-channel" />
 				<Button label="Next" icon="arrow-forward" onPress={() => i && issue(i)} testID="issue-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSheet(null)} />
 			</Sheet>
-			<Sheet visible={sheet === "link"} title="Send a pay link" detail={i ? `A payment page for ${formatMoney(i.balance)}, what is still owed. A newer link replaces an older one.` : undefined} onClose={() => setSheet(null)}>
+			<Sheet
+				visible={sheet === "link"}
+				title="Send a pay link"
+				detail={i ? `A payment page for ${formatMoney(i.balance)}, what is still owed. A newer link replaces an older one.` : undefined}
+				onClose={() => setSheet(null)}
+			>
 				<Chips label="How it goes" value={linkChannel} onChange={setLinkChannel} options={LINK_CHANNELS} testID="pay-link-channel" />
 				<Button label="Next" icon="arrow-forward" onPress={() => i && sendLink(i)} testID="pay-link-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSheet(null)} />

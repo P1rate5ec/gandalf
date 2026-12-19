@@ -5,9 +5,10 @@
 // The budgets are the guard: a poll that finds nothing new renders no row, one changed row renders
 // that row only, and typing renders neither the contact rows nor the chat bubbles. Before D-172 a poll
 // tick rendered every row in view (all 200+ on Today) and each letter typed on Home every bubble.
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+
 import { writeFileSync } from "node:fs";
-import { createElement, Profiler, type ComponentType, type ReactElement } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { type ComponentType, createElement, Profiler, type ReactElement } from "react";
 import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { MockGandalf } from "../api/mock";
@@ -92,8 +93,14 @@ const CHANGE: Record<string, (r: never) => unknown> = {
 	inbox: (r: { threads: { last_text: string }[] }) => ({ threads: r.threads.map((x, i) => (i === 0 ? { ...x, last_text: `${x.last_text} (changed)` } : x)) }),
 	jobs: (r: { jobs: { title: string }[] }) => ({ jobs: r.jobs.map((x, i) => (i === 0 ? { ...x, title: `${x.title} (changed)` } : x)) }),
 	contacts: (r: { contacts: { name: string | null }[] }) => ({ contacts: r.contacts.map((x, i) => (i === 0 ? { ...x, name: `${x.name} (changed)` } : x)) }),
-	calls: (r: { calls: { contact: string | null }[]; next_before: string | null }) => ({ ...r, calls: r.calls.map((x, i) => (i === 0 ? { ...x, contact: `${x.contact} (changed)` } : x)) }),
-	today: (r: { needs_you: { title: string; detail: string }[] }) => ({ ...r, needs_you: r.needs_you.map((x, i) => (i === 0 ? { ...x, title: `${x.title} (changed)`, detail: `${x.detail} (changed)` } : x)) }),
+	calls: (r: { calls: { contact: string | null }[]; next_before: string | null }) => ({
+		...r,
+		calls: r.calls.map((x, i) => (i === 0 ? { ...x, contact: `${x.contact} (changed)` } : x)),
+	}),
+	today: (r: { needs_you: { title: string; detail: string }[] }) => ({
+		...r,
+		needs_you: r.needs_you.map((x, i) => (i === 0 ? { ...x, title: `${x.title} (changed)`, detail: `${x.detail} (changed)` } : x)),
+	}),
 };
 
 function mockApi(): { api: GandalfApi; mock: MockGandalf } {
@@ -203,7 +210,11 @@ afterAll(() => {
 	if (out) writeFileSync(out, `${JSON.stringify({ rows: ROWS, chat: CHAT, results }, null, 2)}\n`);
 	console.log(
 		Object.entries(results)
-			.flatMap(([s, sc]) => Object.entries(sc).map(([k, m]) => `${s.padEnd(9)} ${k.padEnd(12)} commits=${m.commits} txt=${m.txt} row=${m.row} icon=${m.icon} pill=${m.pill} ms=${m.ms}`))
+			.flatMap(([s, sc]) =>
+				Object.entries(sc).map(
+					([k, m]) => `${s.padEnd(9)} ${k.padEnd(12)} commits=${m.commits} txt=${m.txt} row=${m.row} icon=${m.icon} pill=${m.pill} ms=${m.ms}`,
+				),
+			)
 			.join("\n"),
 	);
 });
@@ -241,7 +252,13 @@ describe("render counts on the busy screens", () => {
 
 	it("Thread: a long conversation, then typing a reply", async () => {
 		const { api, mock } = mockApi();
-		const th = (mock as unknown as { state: { threads: { contact: { id: string }; items: { id: string; channel: string; direction: string; text: string; at: string; state?: string }[] }[] } }).state.threads.find((x) => x.contact.id === "c_raman")!;
+		const th = (
+			mock as unknown as {
+				state: {
+					threads: { contact: { id: string }; items: { id: string; channel: string; direction: string; text: string; at: string; state?: string }[] }[];
+				};
+			}
+		).state.threads.find((x) => x.contact.id === "c_raman")!;
 		const old = th.items;
 		th.items = [
 			...Array.from({ length: CHAT }, (_, i) => ({

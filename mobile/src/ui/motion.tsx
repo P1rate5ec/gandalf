@@ -135,7 +135,19 @@ export function PressableScale({
 }
 
 /** Fades and springs its children up into place once, on mount (chat messages, the brief). */
-export function Appear({ children, delay = 0, from = 12, style, testID }: { children: ReactNode; delay?: number; from?: number; style?: StyleProp<ViewStyle>; testID?: string }) {
+export function Appear({
+	children,
+	delay = 0,
+	from = 12,
+	style,
+	testID,
+}: {
+	children: ReactNode;
+	delay?: number;
+	from?: number;
+	style?: StyleProp<ViewStyle>;
+	testID?: string;
+}) {
 	const reduce = useReduceMotion();
 	const opacity = useRef(new Animated.Value(reduce ? 1 : 0)).current;
 	const y = useRef(new Animated.Value(reduce ? 0 : from)).current;
@@ -188,7 +200,12 @@ export function TypingDots({ color, size = 6, testID = "typing-dots" }: { color:
 		};
 	}, [reduce, a, b, c]);
 	return (
-		<View style={{ flexDirection: "row", alignItems: "center", gap: size * 0.7, height: size * 3, width: size * 5 }} testID={testID} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+		<View
+			style={{ flexDirection: "row", alignItems: "center", gap: size * 0.7, height: size * 3, width: size * 5 }}
+			testID={testID}
+			accessibilityElementsHidden
+			importantForAccessibility="no-hide-descendants"
+		>
 			{[a, b, c].map((d, i) => (
 				<Animated.View
 					// biome-ignore lint/suspicious/noArrayIndexKey: three fixed dots

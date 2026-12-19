@@ -105,7 +105,10 @@ export default function RoutinesScreen() {
 					<ErrorView error={r.error} onRetry={r.reload} />
 				)
 			) : (
-				<ScrollView contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+				<ScrollView
+					contentContainerStyle={{ padding: space.l, gap: space.m, paddingBottom: space.xxl }}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+				>
 					<Button label="Add a routine" icon="add-outline" onPress={() => setAdding(true)} testID="routines-add" />
 					<Txt variant="small" muted>
 						Each run is a task for your assistant on the computer. Anything it would send to a customer, or any payment, waits for you in Approve.
@@ -140,7 +143,15 @@ export default function RoutinesScreen() {
 										accessibilityLabel={`${x.state === "active" ? "Pause" : "Turn on"}: ${x.read_back}`}
 										testID={`routine-toggle-${x.id}`}
 									/>
-									<Button label="Run now" kind="secondary" icon="flash-outline" onPress={() => void act(x, "run")} busy={busy === `run:${x.id}`} accessibilityLabel={`Run now: ${x.read_back}`} testID={`routine-run-${x.id}`} />
+									<Button
+										label="Run now"
+										kind="secondary"
+										icon="flash-outline"
+										onPress={() => void act(x, "run")}
+										busy={busy === `run:${x.id}`}
+										accessibilityLabel={`Run now: ${x.read_back}`}
+										testID={`routine-run-${x.id}`}
+									/>
 									<Button label="History" kind="ghost" onPress={() => router.push(`/routines/${x.id}`)} accessibilityLabel={`History: ${x.read_back}`} />
 								</View>
 							</Card>
@@ -148,8 +159,21 @@ export default function RoutinesScreen() {
 					)}
 				</ScrollView>
 			)}
-			<Sheet visible={adding} title="Add a routine" detail="Say when and what, in one sentence. The computer reads it and shows you what it understood before anything is saved." onClose={() => setAdding(false)}>
-				<Field label="When and what" value={words} onChangeText={setWords} placeholder="every weekday at 4pm, send me tomorrow's visits" multiline maxLength={600} testID="routine-words" />
+			<Sheet
+				visible={adding}
+				title="Add a routine"
+				detail="Say when and what, in one sentence. The computer reads it and shows you what it understood before anything is saved."
+				onClose={() => setAdding(false)}
+			>
+				<Field
+					label="When and what"
+					value={words}
+					onChangeText={setWords}
+					placeholder="every weekday at 4pm, send me tomorrow's visits"
+					multiline
+					maxLength={600}
+					testID="routine-words"
+				/>
 				{question ? <Notice text={question} tone="plain" testID="routine-question" /> : null}
 				<Button label="Read it" onPress={() => void read()} busy={reading} disabled={words.trim() === ""} testID="routine-read" />
 			</Sheet>

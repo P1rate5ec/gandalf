@@ -4,8 +4,8 @@
 //   node scripts/screenshots.mjs /tmp/gweb <out dir>
 // Playwright is not a dependency of this package; it must be resolvable from the machine.
 import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
@@ -15,7 +15,15 @@ const root = resolve(process.argv[2] ?? "/tmp/gweb");
 const out = resolve(process.argv[3] ?? "screenshots");
 mkdirSync(out, { recursive: true });
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".ttf": "font/ttf", ".png": "image/png", ".ico": "image/x-icon" };
+const TYPES = {
+	".html": "text/html",
+	".js": "text/javascript",
+	".css": "text/css",
+	".json": "application/json",
+	".ttf": "font/ttf",
+	".png": "image/png",
+	".ico": "image/x-icon",
+};
 const server = createServer((req, res) => {
 	const path = decodeURIComponent((req.url ?? "/").split("?")[0]);
 	let file = join(root, path);

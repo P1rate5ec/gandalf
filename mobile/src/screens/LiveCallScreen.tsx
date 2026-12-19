@@ -2,7 +2,16 @@ import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { isApiError } from "../api/client";
-import { CHANNEL_WORDS, LIVE_CALL_POLL_MS, LIVE_LINE_MAX, LIVE_OLD_COMPUTER, type LiveCallView, type LiveTurn, REQUEST_STATE_WORDS, REQUEST_WORDS } from "../api/livecalls";
+import {
+	CHANNEL_WORDS,
+	LIVE_CALL_POLL_MS,
+	LIVE_LINE_MAX,
+	LIVE_OLD_COMPUTER,
+	type LiveCallView,
+	type LiveTurn,
+	REQUEST_STATE_WORDS,
+	REQUEST_WORDS,
+} from "../api/livecalls";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import type { BiometricResult } from "../lib/biometric";
 import { formatWhen, redactCards } from "../lib/format";
@@ -121,7 +130,10 @@ export default function LiveCallScreen({ confirm, pollMs = LIVE_CALL_POLL_MS }: 
 		try {
 			await api.liveSay(id, text);
 			setLine("");
-			setNotice({ text: view?.channel === "call" ? "Sent. The receptionist says it when the caller next stops talking." : "Sent. It shows in the chat in a few seconds.", tone: "good" });
+			setNotice({
+				text: view?.channel === "call" ? "Sent. The receptionist says it when the caller next stops talking." : "Sent. It shows in the chat in a few seconds.",
+				tone: "good",
+			});
 			void poll();
 		} catch (e) {
 			setNotice({ text: liveRefusal(e), tone: "danger" });
@@ -139,7 +151,12 @@ export default function LiveCallScreen({ confirm, pollMs = LIVE_CALL_POLL_MS }: 
 			else if (what === "take_over") await api.liveTakeOver(id);
 			else await api.liveHandBack(id);
 			setNotice({
-				text: what === "callback" ? "Done. The receptionist is wrapping up; a callback task is in Tasks." : what === "take_over" ? "Asked. You hold the chat once the receptionist tells them." : "Handed back.",
+				text:
+					what === "callback"
+						? "Done. The receptionist is wrapping up; a callback task is in Tasks."
+						: what === "take_over"
+							? "Asked. You hold the chat once the receptionist tells them."
+							: "Handed back.",
 				tone: "good",
 			});
 			void poll();
@@ -189,10 +206,44 @@ export default function LiveCallScreen({ confirm, pollMs = LIVE_CALL_POLL_MS }: 
 							<Txt variant="small" muted>
 								Text only, up to {LIVE_LINE_MAX} characters. No prices or figures: send those in a quote.
 							</Txt>
-							<Button label="Send the line" icon="send-outline" onPress={() => void sendLine()} disabled={!view.can.say || !line.trim()} busy={busy === "say"} testID="live-say" />
-							{view.can.callback ? <Button label="I'll call them back now" kind="secondary" icon="call-outline" onPress={() => setAsking("callback")} busy={busy === "callback"} testID="live-callback" /> : null}
-							{view.can.take_over ? <Button label="Take the chat over" kind="secondary" icon="hand-left-outline" onPress={() => setAsking("take_over")} busy={busy === "take_over"} testID="live-take-over" /> : null}
-							{view.can.hand_back ? <Button label="Hand back to the receptionist" kind="secondary" icon="return-down-back-outline" onPress={() => setAsking("hand_back")} busy={busy === "hand_back"} testID="live-hand-back" /> : null}
+							<Button
+								label="Send the line"
+								icon="send-outline"
+								onPress={() => void sendLine()}
+								disabled={!view.can.say || !line.trim()}
+								busy={busy === "say"}
+								testID="live-say"
+							/>
+							{view.can.callback ? (
+								<Button
+									label="I'll call them back now"
+									kind="secondary"
+									icon="call-outline"
+									onPress={() => setAsking("callback")}
+									busy={busy === "callback"}
+									testID="live-callback"
+								/>
+							) : null}
+							{view.can.take_over ? (
+								<Button
+									label="Take the chat over"
+									kind="secondary"
+									icon="hand-left-outline"
+									onPress={() => setAsking("take_over")}
+									busy={busy === "take_over"}
+									testID="live-take-over"
+								/>
+							) : null}
+							{view.can.hand_back ? (
+								<Button
+									label="Hand back to the receptionist"
+									kind="secondary"
+									icon="return-down-back-outline"
+									onPress={() => setAsking("hand_back")}
+									busy={busy === "hand_back"}
+									testID="live-hand-back"
+								/>
+							) : null}
 						</Card>
 					) : (
 						<Notice text="This has ended. Nothing more can be sent into it." tone="plain" testID="live-ended" />
@@ -207,7 +258,10 @@ export default function LiveCallScreen({ confirm, pollMs = LIVE_CALL_POLL_MS }: 
 										{r.text ? `: ${redactCards(r.text)}` : ""}
 									</Txt>
 									<View style={{ flexDirection: "row", gap: space.s, alignItems: "center", flexWrap: "wrap" }}>
-										<Pill label={REQUEST_STATE_WORDS[r.state]} tone={r.state === "said" ? "good" : r.state === "refused" ? "danger" : r.state === "waiting" ? "accent" : "plain"} />
+										<Pill
+											label={REQUEST_STATE_WORDS[r.state]}
+											tone={r.state === "said" ? "good" : r.state === "refused" ? "danger" : r.state === "waiting" ? "accent" : "plain"}
+										/>
 										{r.reason_words ? <Txt variant="small">{r.reason_words}</Txt> : null}
 									</View>
 								</Card>
@@ -223,7 +277,14 @@ export default function LiveCallScreen({ confirm, pollMs = LIVE_CALL_POLL_MS }: 
 								key={x.seq}
 								accessible
 								accessibilityLabel={`${x.role === "caller" ? "Caller" : "Receptionist"}: ${x.text}`}
-								style={[styles.turn, { alignSelf: x.role === "caller" ? "flex-start" : "flex-end", backgroundColor: x.role === "caller" ? t.bubbleIn : t.card, borderColor: t.border }]}
+								style={[
+									styles.turn,
+									{
+										alignSelf: x.role === "caller" ? "flex-start" : "flex-end",
+										backgroundColor: x.role === "caller" ? t.bubbleIn : t.card,
+										borderColor: t.border,
+									},
+								]}
 								testID={`live-turn-${x.seq}`}
 							>
 								<Txt variant="tiny" muted>

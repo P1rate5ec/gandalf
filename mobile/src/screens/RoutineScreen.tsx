@@ -72,7 +72,10 @@ export default function RoutineScreen() {
 			) : !r.data ? (
 				<ErrorView error={r.error} onRetry={r.reload} />
 			) : (
-				<ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}>
+				<ScrollView
+					contentContainerStyle={{ paddingBottom: space.xxl }}
+					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}
+				>
 					<View style={{ padding: space.l, gap: space.m }}>
 						<Card>
 							<Pill label={r.data.routine.state === "active" ? "On" : "Paused"} tone={r.data.routine.state === "active" ? "good" : "plain"} />
@@ -90,7 +93,14 @@ export default function RoutineScreen() {
 								busy={busy === "pause" || busy === "resume"}
 								testID="routine-toggle"
 							/>
-							<Button label="Run now" kind="secondary" icon="flash-outline" onPress={() => void act(r.data!.routine, "run")} busy={busy === "run"} testID="routine-run" />
+							<Button
+								label="Run now"
+								kind="secondary"
+								icon="flash-outline"
+								onPress={() => void act(r.data!.routine, "run")}
+								busy={busy === "run"}
+								testID="routine-run"
+							/>
 							<Button label="Delete" kind="danger" icon="trash-outline" onPress={() => setDeleting(true)} testID="routine-delete" />
 						</View>
 					</View>
@@ -102,7 +112,10 @@ export default function RoutineScreen() {
 							r.data.runs.map((run) => (
 								<Card key={run.id}>
 									<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
-										<Pill label={RUN_WORDS[run.state]} tone={run.state === "done" ? "good" : run.state === "failed" ? "danger" : run.state === "waiting_approval" ? "accent" : "plain"} />
+										<Pill
+											label={RUN_WORDS[run.state]}
+											tone={run.state === "done" ? "good" : run.state === "failed" ? "danger" : run.state === "waiting_approval" ? "accent" : "plain"}
+										/>
 										<Txt variant="small" muted>
 											{formatWhen(run.started_at ?? run.created_at, tz)}
 										</Txt>
@@ -111,7 +124,9 @@ export default function RoutineScreen() {
 										{runHow(run)}
 									</Txt>
 									{run.result ? <Txt>{run.result}</Txt> : null}
-									{run.state === "waiting_approval" ? <Button label="Open Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve")} /> : null}
+									{run.state === "waiting_approval" ? (
+										<Button label="Open Approve" kind="ghost" icon="checkmark-circle-outline" onPress={() => router.push("/approve")} />
+									) : null}
 								</Card>
 							))
 						)}

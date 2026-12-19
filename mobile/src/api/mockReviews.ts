@@ -37,7 +37,12 @@ function codeReply(r: Pick<Review, "rating" | "reviewer">): string {
 export class MockReviews {
 	private readonly list: Stored[];
 	private seq = 0;
-	private brief: { enabled: boolean; weekday: number; at: string; last_sent_at: string | null } = { enabled: false, weekday: 1, at: "08:00", last_sent_at: null };
+	private brief: { enabled: boolean; weekday: number; at: string; last_sent_at: string | null } = {
+		enabled: false,
+		weekday: 1,
+		at: "08:00",
+		last_sent_at: null,
+	};
 
 	constructor(
 		private readonly now: () => Date,
@@ -137,7 +142,13 @@ export class MockReviews {
 		const r = this.find(id);
 		if (r.waiting) refuse(409, "already_waiting", "A reply already waits for this review. Change it or answer it in Approve.");
 		if (r.reply) refuse(409, "already_waiting", "This review has a reply already.");
-		r.waiting = { id: this.nextId(), text: codeReply(r), written_by: "code", styled: false, expires_at: new Date(this.now().getTime() + 14 * DAY).toISOString() };
+		r.waiting = {
+			id: this.nextId(),
+			text: codeReply(r),
+			written_by: "code",
+			styled: false,
+			expires_at: new Date(this.now().getTime() + 14 * DAY).toISOString(),
+		};
 		return { review: await this.shape(r) };
 	}
 
@@ -182,7 +193,7 @@ export class MockReviews {
 	/** Answers a `review:` approval already checked against what was shown. */
 	decide(approvalId: string, answer: ApprovalAnswer): ApprovalOutcome {
 		const r = this.list.find((x) => x.waiting !== null && `review:${x.waiting.id}` === approvalId);
-		if (!r || !r.waiting) refuse(404, "not_found", "There is no such approval.");
+		if (!r?.waiting) refuse(404, "not_found", "There is no such approval.");
 		if (answer === "decline") {
 			r.waiting = null;
 			return "declined";
@@ -224,9 +235,23 @@ export class MockReviews {
 				ends_at: ends.toISOString(),
 				partial: i === n - 1,
 				calls: { answered: (9 + ((i * 7) % 6)) * k, missed: ((i * 3) % 4) * k, simulated: 0 },
-				leads: { total: leads, phone: Math.ceil(leads / 2), website: Math.floor(leads / 4), email: leads - Math.ceil(leads / 2) - Math.floor(leads / 4), other: 0, sources: i === n - 1 ? [{ source: "homestars", count: 1 }] : [], estimate_sent: est, became_job: jobs, to_estimate_pct: pct(est, leads), to_job_pct: pct(jobs, leads) },
+				leads: {
+					total: leads,
+					phone: Math.ceil(leads / 2),
+					website: Math.floor(leads / 4),
+					email: leads - Math.ceil(leads / 2) - Math.floor(leads / 4),
+					other: 0,
+					sources: i === n - 1 ? [{ source: "homestars", count: 1 }] : [],
+					estimate_sent: est,
+					became_job: jobs,
+					to_estimate_pct: pct(est, leads),
+					to_job_pct: pct(jobs, leads),
+				},
 				estimates: { sent: est, accepted: jobs },
-				money: { invoiced: [{ minor: (420_000 + i * 37_550) * k, currency: "CAD" }], paid: i % 3 === 2 ? [] : [{ minor: (310_000 + i * 21_025) * k, currency: "CAD" }] },
+				money: {
+					invoiced: [{ minor: (420_000 + i * 37_550) * k, currency: "CAD" }],
+					paid: i % 3 === 2 ? [] : [{ minor: (310_000 + i * 21_025) * k, currency: "CAD" }],
+				},
 				response: { median_minutes: median, answered: Math.floor(leads / 2), waiting: i === n - 1 ? 1 : 0, words: `${median} minutes` },
 			};
 		});

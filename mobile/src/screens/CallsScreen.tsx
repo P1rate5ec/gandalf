@@ -12,9 +12,7 @@ import { space, useTheme } from "../ui/theme";
 
 /** One line about a call. How it ended is long and gets cut, so the call page shows it as a pill instead. */
 export function callDetail(c: Omit<CallSummary, "spam">, tz: string): string {
-	return [formatWhen(c.started_at, tz), c.direction === "out" ? "Outgoing" : "Incoming", formatDuration(c.started_at, c.ended_at)]
-		.filter(Boolean)
-		.join(" · ");
+	return [formatWhen(c.started_at, tz), c.direction === "out" ? "Outgoing" : "Incoming", formatDuration(c.started_at, c.ended_at)].filter(Boolean).join(" · ");
 }
 
 /** One call; renders again only when its own details change (D-172). */

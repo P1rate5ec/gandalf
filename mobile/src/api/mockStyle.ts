@@ -9,7 +9,15 @@ import type { StyleChange, StyleOverrides, StyleParts, StylePreview, StyleView }
 const NOTHING: StyleParts = { greeting: null, sign_off: null, formality: "neutral", length: "medium", emoji: "never", phrases: [], avoid: [] };
 
 /** What three fictional messages of the owner's would teach. */
-const LEARNED: StyleParts = { greeting: "Hey {name},", sign_off: "Thanks!", formality: "casual", length: "short", emoji: "never", phrases: ["no worries", "sounds good"], avoid: ["kindly", "regarding"] };
+const LEARNED: StyleParts = {
+	greeting: "Hey {name},",
+	sign_off: "Thanks!",
+	formality: "casual",
+	length: "short",
+	emoji: "never",
+	phrases: ["no worries", "sounds good"],
+	avoid: ["kindly", "regarding"],
+};
 
 const refuse = (status: number, code: string, message: string): never => {
 	throw new ApiError("server", code, message, status);
@@ -31,9 +39,18 @@ export class MockStyle {
 
 	view(): StyleView {
 		const learned = this.learned();
-		const pick = <K extends keyof StyleParts>(k: K): StyleParts[K] => (this.overrides[k] !== undefined ? this.overrides[k] : (learned[k] ?? NOTHING[k])) as StyleParts[K];
+		const pick = <K extends keyof StyleParts>(k: K): StyleParts[K] =>
+			(this.overrides[k] !== undefined ? this.overrides[k] : (learned[k] ?? NOTHING[k])) as StyleParts[K];
 		const effective = Object.fromEntries((Object.keys(NOTHING) as (keyof StyleParts)[]).map((k) => [k, pick(k)])) as StyleParts;
-		return { enabled: this.enabled, ready: this.samples >= 3, evidence: { approved: 0, edited: 0, samples: this.samples }, learned, overrides: { ...this.overrides }, effective, updated_at: this.updatedAt };
+		return {
+			enabled: this.enabled,
+			ready: this.samples >= 3,
+			evidence: { approved: 0, edited: 0, samples: this.samples },
+			learned,
+			overrides: { ...this.overrides },
+			effective,
+			updated_at: this.updatedAt,
+		};
 	}
 
 	private touched() {
@@ -41,7 +58,9 @@ export class MockStyle {
 	}
 
 	save(overrides: StyleOverrides): StyleView {
-		const texts = [overrides.greeting, overrides.sign_off, ...(overrides.phrases ?? []), ...(overrides.avoid ?? [])].filter((x): x is string => typeof x === "string");
+		const texts = [overrides.greeting, overrides.sign_off, ...(overrides.phrases ?? []), ...(overrides.avoid ?? [])].filter(
+			(x): x is string => typeof x === "string",
+		);
 		if (texts.some(personal) || (overrides.greeting ?? "").replace(/\{name\}/g, "").match(/[{}]/)) {
 			refuse(422, "bad_style", "Use letters and punctuation only: no numbers, addresses, links or card numbers. A greeting may hold {name}.");
 		}

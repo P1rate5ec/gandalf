@@ -24,7 +24,15 @@ export default function MoreScreen() {
 						<SectionTitle>{g.title}</SectionTitle>
 						<RowCard>
 							{g.places.map((p, i) => (
-								<Row divider={i > 0} key={p.key} icon={p.icon} title={p.title} detail={p.detail} onPress={() => router.push(p.href as never)} testID={`more-${p.key}`} />
+								<Row
+									divider={i > 0}
+									key={p.key}
+									icon={p.icon}
+									title={p.title}
+									detail={p.detail}
+									onPress={() => router.push(p.href as never)}
+									testID={`more-${p.key}`}
+								/>
 							))}
 						</RowCard>
 					</View>

@@ -122,7 +122,10 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 				<Animated.View
 					{...pan.panHandlers}
 					accessibilityViewIsModal
-					style={[styles.panel, { width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: panelX }] }]}
+					style={[
+						styles.panel,
+						{ width: panelWidth, backgroundColor: t.bg, borderRightColor: t.separator, paddingTop: insets.top + space.s, transform: [{ translateX: panelX }] },
+					]}
 					testID="drawer"
 				>
 					<View style={styles.top}>
@@ -136,7 +139,15 @@ export function DrawerPanel({ visible, onClose, onNavigate }: { visible: boolean
 								</Txt>
 							) : null}
 						</View>
-						<PressableScale scaleTo={0.9} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" hitSlop={8} style={styles.close} testID="drawer-close">
+						<PressableScale
+							scaleTo={0.9}
+							onPress={onClose}
+							accessibilityRole="button"
+							accessibilityLabel="Close menu"
+							hitSlop={8}
+							style={styles.close}
+							testID="drawer-close"
+						>
 							<Icon name="close" size={22} color={t.muted} />
 						</PressableScale>
 					</View>
@@ -259,10 +270,26 @@ const styles = StyleSheet.create({
 	scrim: { flex: 1 },
 	top: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.l, paddingBottom: space.m, gap: space.s },
 	close: { width: 40, height: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
-	newChat: { flexDirection: "row", alignItems: "center", gap: space.m, marginHorizontal: space.m, paddingHorizontal: space.l, minHeight: 50, borderRadius: radius.m },
+	newChat: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.m,
+		marginHorizontal: space.m,
+		paddingHorizontal: space.l,
+		minHeight: 50,
+		borderRadius: radius.m,
+	},
 	label: { paddingHorizontal: space.xl, paddingTop: space.l, paddingBottom: space.xs, letterSpacing: 0.6 },
 	none: { paddingHorizontal: space.xl, paddingVertical: space.s },
-	item: { flexDirection: "row", alignItems: "center", gap: space.m, marginHorizontal: space.m, paddingHorizontal: space.m, minHeight: 46, borderRadius: radius.s },
+	item: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.m,
+		marginHorizontal: space.m,
+		paddingHorizontal: space.m,
+		minHeight: 46,
+		borderRadius: radius.s,
+	},
 	rule: { height: StyleSheet.hairlineWidth, marginHorizontal: space.xl, marginBottom: space.s },
 	badge: { minWidth: 24, height: 22, borderRadius: 11, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
 });

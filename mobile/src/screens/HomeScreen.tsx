@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, type ScrollViewInstance, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, type ScrollViewInstance, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isApiError } from "../api/client";
 import type { Approval, ApprovalAnswer, AskState, AskTask, StopResult } from "../api/types";
@@ -20,8 +20,8 @@ import { EdgeSwipe, useDrawer } from "../ui/Drawer";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CompactApproval, useApprovalDecider } from "./parts/ApprovalCard";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
+import { BriefMessage, ChatMessage, type Chip, Hero, NeedCard, ResultLine, RunningSteps, StreamLabel, SuggestionChips, VoiceState } from "./parts/HomeParts";
 import { JobNoteSheet } from "./parts/JobNoteSheet";
-import { BriefMessage, type Chip, ChatMessage, Hero, NeedCard, ResultLine, RunningSteps, StreamLabel, SuggestionChips, VoiceState } from "./parts/HomeParts";
 import { needsOf } from "./TodayScreen";
 
 export const ASK_POLL_MS = 1_000;
@@ -97,10 +97,24 @@ export const AssistantQuestions = memo(function AssistantQuestions() {
 							<Pill label={`${q.from} asks`} tone="accent" />
 						</View>
 						<Txt variant="heading">{redactCards(q.question)}</Txt>
-						<Field label="Your answer" value={text} onChangeText={(v) => setAnswers((p) => ({ ...p, [q.id]: v }))} multiline maxLength={4000} testID={`answer-${q.id}`} />
+						<Field
+							label="Your answer"
+							value={text}
+							onChangeText={(v) => setAnswers((p) => ({ ...p, [q.id]: v }))}
+							multiline
+							maxLength={4000}
+							testID={`answer-${q.id}`}
+						/>
 						{card ? <Txt color={t.danger}>A card number is never given to the assistant.</Txt> : null}
 						{said[q.id] && !said[q.id]!.ok ? <Txt color={t.danger}>{said[q.id]!.text}</Txt> : null}
-						<Button label="Answer" icon="send" onPress={() => void reply(q.id)} busy={busy === q.id} disabled={!text.trim() || card} testID={`answer-send-${q.id}`} />
+						<Button
+							label="Answer"
+							icon="send"
+							onPress={() => void reply(q.id)}
+							busy={busy === q.id}
+							disabled={!text.trim() || card}
+							testID={`answer-send-${q.id}`}
+						/>
 					</Card>
 				);
 			})}
@@ -109,7 +123,15 @@ export const AssistantQuestions = memo(function AssistantQuestions() {
 });
 
 /** One approval in the stream; renders again only when it or its busy state changes (D-172). */
-const StreamApproval = memo(function StreamApproval({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer: (a: Approval, answer: ApprovalAnswer) => void }) {
+const StreamApproval = memo(function StreamApproval({
+	a,
+	busy,
+	onAnswer,
+}: {
+	a: Approval;
+	busy: boolean;
+	onAnswer: (a: Approval, answer: ApprovalAnswer) => void;
+}) {
 	return (
 		<Card style={STREAM_CARD}>
 			<View testID={`home-approval-${a.id}`}>
@@ -361,7 +383,11 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 			setTask({ task_id: r.task_id, conversation_id: r.conversation_id, state: "running", reply: null, steps: [] });
 		} catch (e) {
 			const offline = isApiError(e) && e.kind === "offline";
-			push({ id: `e_${Date.now()}`, who: "system", text: offline ? "Can't reach your computer. Your question wasn't sent." : "That didn't go through. Try again." });
+			push({
+				id: `e_${Date.now()}`,
+				who: "system",
+				text: offline ? "Can't reach your computer. Your question wasn't sent." : "That didn't go through. Try again.",
+			});
 			setText(q);
 		} finally {
 			setSending(false);
@@ -417,7 +443,13 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 			<View style={{ paddingTop: insets.top, backgroundColor: t.bg }}>
 				<View style={styles.bar}>
 					{standalone ? (
-						<IconButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} background={t.card} size={40} />
+						<IconButton
+							icon="chevron-back"
+							label="Back"
+							onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+							background={t.card}
+							size={40}
+						/>
 					) : (
 						<IconButton icon="menu" label="Open menu" hint="Your chats and every place in the app" onPress={drawer.open} testID="open-drawer" />
 					)}
@@ -450,26 +482,24 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 					ref={scroll}
 					contentContainerStyle={styles.stream}
 					keyboardShouldPersistTaps="handled"
-					refreshControl={
-						<RefreshControl
-							refreshing={today.refreshing || approvals.refreshing}
-							onRefresh={refreshAll}
-							tintColor={t.muted}
-						/>
-					}
+					refreshControl={<RefreshControl refreshing={today.refreshing || approvals.refreshing} onRefresh={refreshAll} tintColor={t.muted} />}
 					testID="home-stream"
 				>
 					<Hero greeting={d?.greeting ?? "Hello"} calm={calm} />
 					{!d && !today.loading ? (
 						<Txt variant="small" muted testID="home-today-error">
-							{isApiError(today.error) && today.error.kind === "offline" ? "Can't reach your computer, so your brief isn't here yet. Pull down to try again." : "Your brief didn't load. Pull down to try again."}
+							{isApiError(today.error) && today.error.kind === "offline"
+								? "Can't reach your computer, so your brief isn't here yet. Pull down to try again."
+								: "Your brief didn't load. Pull down to try again."}
 						</Txt>
 					) : null}
 					{brief ? <BriefMessage text={brief} /> : null}
 
 					{decider.notice ? <Notice text={decider.notice.text} tone={decider.notice.tone} testID="home-approve-notice" /> : null}
 					{noteSaved ? <Notice text={noteSaved} tone="good" testID="home-job-note-saved" /> : null}
-					{waiting.length > 0 || unreadable.length > 0 ? <StreamLabel testID="home-approvals-label">{`Waiting for your OK (${waiting.length})`}</StreamLabel> : null}
+					{waiting.length > 0 || unreadable.length > 0 ? (
+						<StreamLabel testID="home-approvals-label">{`Waiting for your OK (${waiting.length})`}</StreamLabel>
+					) : null}
 					{unreadable.length > 0 ? (
 						<Card tone="danger">
 							<Txt testID="home-approvals-unreadable">{`Couldn't read ${unreadable.join(", ")} on the computer, so this list may be missing some. Check on the computer.`}</Txt>
@@ -495,7 +525,11 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 					{d && (needs.length > STREAM_NEEDS || d.appointments.length > 0) ? (
 						<ResultLine
 							icon="sunny-outline"
-							text={needs.length > STREAM_NEEDS ? `${needs.length - STREAM_NEEDS} more, and today's visits` : `${d.appointments.length} ${d.appointments.length === 1 ? "visit" : "visits"} today`}
+							text={
+								needs.length > STREAM_NEEDS
+									? `${needs.length - STREAM_NEEDS} more, and today's visits`
+									: `${d.appointments.length} ${d.appointments.length === 1 ? "visit" : "visits"} today`
+							}
 							action="Open Today"
 							onPress={openToday}
 							testID="home-see-today"
@@ -547,7 +581,9 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 					</View>
 				) : null}
 
-				{!asked && !running && !text && heard === null ? <SuggestionChips chips={CHIPS} onPick={(c) => void send(c.ask)} onMore={() => setMoreOpen(true)} /> : null}
+				{!asked && !running && !text && heard === null ? (
+					<SuggestionChips chips={CHIPS} onPick={(c) => void send(c.ask)} onMore={() => setMoreOpen(true)} />
+				) : null}
 
 				<View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, space.s) }]}>
 					<View style={[styles.composer, { backgroundColor: t.card, borderColor: t.separator }]} testID="composer">
@@ -567,9 +603,29 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 							testID="ask-input"
 						/>
 						{running ? (
-							<IconButton icon="stop" label="Stop" hint="Stops this question" onPress={() => void stop()} background={t.primary} color={t.onPrimary} size={40} iconSize={18} testID="ask-stop" />
+							<IconButton
+								icon="stop"
+								label="Stop"
+								hint="Stops this question"
+								onPress={() => void stop()}
+								background={t.primary}
+								color={t.onPrimary}
+								size={40}
+								iconSize={18}
+								testID="ask-stop"
+							/>
 						) : text.trim() ? (
-							<IconButton icon="arrow-up" label="Send" onPress={() => void send(text)} disabled={sending} background={t.primary} color={t.onPrimary} size={40} iconSize={22} testID="ask-send" />
+							<IconButton
+								icon="arrow-up"
+								label="Send"
+								onPress={() => void send(text)}
+								disabled={sending}
+								background={t.primary}
+								color={t.onPrimary}
+								size={40}
+								iconSize={22}
+								testID="ask-send"
+							/>
 						) : (
 							<HoldToTalk
 								size="pill"
@@ -677,7 +733,23 @@ const styles = StyleSheet.create({
 	bar: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.s, minHeight: TAP },
 	rule: { height: StyleSheet.hairlineWidth, marginVertical: space.s },
 	composerWrap: { paddingHorizontal: space.m, paddingTop: space.xs },
-	composer: { flexDirection: "row", alignItems: "flex-end", gap: space.xs, borderRadius: radius.l, borderWidth: StyleSheet.hairlineWidth, padding: 6, minHeight: TAP + 4 },
+	composer: {
+		flexDirection: "row",
+		alignItems: "flex-end",
+		gap: space.xs,
+		borderRadius: radius.l,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 6,
+		minHeight: TAP + 4,
+	},
 	input: { flex: 1, minHeight: 40, maxHeight: 140, paddingHorizontal: space.xs, paddingTop: 9, paddingBottom: 9, fontSize: 17 },
-	voiceNote: { flexDirection: "row", alignItems: "center", gap: space.s, marginHorizontal: space.m, marginBottom: space.s, padding: space.m, borderRadius: radius.m },
+	voiceNote: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: space.s,
+		marginHorizontal: space.m,
+		marginBottom: space.s,
+		padding: space.m,
+		borderRadius: radius.m,
+	},
 });
