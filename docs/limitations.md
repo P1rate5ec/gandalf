@@ -2522,3 +2522,37 @@ PostgreSQL, in staging or in production. Migration 0031. Proofs (each run alone 
   beat with a paired phone); with nothing open, a payment waits in `payment_provider_events` until then.
 - **FL-379** open: the `pay-links` specialist is a desk of its own because `office-billing` already holds
   the most tools one may; the orchestrator must route a pay link request to it.
+## 2026-12-19: lane settler (FL-272, FL-273, FL-310 closed; usage screen), tested in simulation only
+
+Implemented and tested in simulation (PGlite, jest) only; not run on PostgreSQL, a real phone, or in
+staging. Each file was run alone; the full `pnpm check` gate was not run on this branch. Decisions D-183,
+D-184. Proofs:
+
+- **FL-272** closed: answers settle on the owner server's day tick and the phone API's minute tick, once,
+  and the push is raised once. `tests/integration/office/quote_settler.test.ts` ("FL-272: ..."),
+  `tests/integration/phone_api/settler.test.ts` ("FL-272: settled within a minute, pushed once").
+- **FL-273** closed: an accepted estimate whose lead is open offers "Mark lead won"; one tap wins it as
+  the owner; nothing is automatic. `tests/integration/office/quote_settler.test.ts` ("FL-273: ..."),
+  `tests/integration/phone_api/settler.test.ts` ("FL-273: ..."), `mobile/src/__tests__/settler.test.tsx`
+  ("FL-273: Mark lead won on the phone's estimate").
+- **FL-310** closed for age only: stored Google reviews are purged by `retention.review_days` in
+  `pnpm retention:purge` and after each read. `tests/integration/reviews/retention.test.ts`. The other
+  half of FL-310 (reviews are not tied to a contact, so `pnpm contact:delete` does not erase a reviewer)
+  stays open as **FL-380**.
+- Usage: `GET /usage`, More > Usage and the Today warning at 80% of a call cap.
+  `tests/integration/owner/usage.test.ts`, `tests/integration/phone_api/settler.test.ts` ("GET /usage"),
+  `mobile/src/__tests__/settler.test.tsx`.
+
+New open limits:
+
+- **FL-380** open: Google reviews kept here are not tied to a contact; `pnpm contact:delete` does not
+  erase a reviewer's review (they go by age, on disconnect, or when Google no longer has them).
+- **FL-381** open: there is no model spend in money anywhere. The receptionist's per-call tokens are not
+  recorded, no model price is configured outside the evals, and the only caps are call counts. The Usage
+  screen says "Not measured yet" for spend and receptionist tokens; the 80% warning covers the call caps
+  only.
+- **FL-382** open: the settler runs only while the owner server or the phone API runs; with both stopped,
+  an answer waits (as before) until one starts or the owner reads estimates. "About a minute" holds for
+  the phone API's tick; the owner server's tick is 15 seconds but skips while a previous tick is busy.
+- **FL-383** open: `retention.review_days` is a placeholder (730) until Q-19 is answered; the purge
+  compares Google's own update times, so a review Google re-dates is kept again on the next read.

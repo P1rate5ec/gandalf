@@ -16,6 +16,10 @@ import {
 	setInvoiceDisputed,
 	voidInvoice,
 } from "../../services/office/invoices.js";
+import {
+	leadWonSuggestion,
+	markLeadWon,
+} from "../../services/office/lead_won.js";
 import type { PricedLine } from "../../services/office/lines.js";
 import { CHANNELS } from "../../services/office/messages.js";
 import {
@@ -219,6 +223,8 @@ export function registerV2Office(
 		const e = await settled(() => getEstimate(services, req.params.id));
 		if (e === undefined)
 			return send(reply, 404, "not_found", "There is no such estimate.");
+		// FL-273 (D-183): an accepted estimate whose lead is still open offers one tap; nothing is automatic.
+		const offer = await leadWonSuggestion(services, e.id);
 		return {
 			id: e.id,
 			number: e.number,
@@ -236,8 +242,26 @@ export function registerV2Office(
 			total: money(e.total_minor, e.currency),
 			valid_until: isoOrNull(e.valid_until),
 			lines: e.lines.map((l) => line(l, e.currency)),
+			suggestion:
+				offer === null
+					? null
+					: {
+							kind: "mark_lead_won" as const,
+							lead_id: offer.lead_id,
+							title: "Mark lead won",
+							detail:
+								"The customer accepted this estimate. The lead is still open.",
+						},
 		};
 	});
+	// The owner's one tap (FL-273): the lead of this accepted estimate is won, as the owner.
+	app.post<{ Params: { id: string } }>(
+		"/estimates/:id/lead-won",
+		async (req, reply) => {
+			const done = await markLeadWon(services, req.params.id);
+			return answer(reply, done, done.ok ? { ...done.value } : {});
+		},
+	);
 	app.post<{ Params: { id: string } }>(
 		"/estimates/:id/send",
 		async (req, reply) => {

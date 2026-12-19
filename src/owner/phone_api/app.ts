@@ -41,6 +41,7 @@ import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerQuotes } from "./routes_quotes.js";
 import { registerReviews } from "./routes_reviews.js";
 import { registerStyle } from "./routes_style.js";
+import { registerUsage } from "./routes_usage.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -378,6 +379,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerLiveCalls(scoped, ctx);
 			registerQuotes(scoped, ctx);
 			registerReviews(scoped, ctx);
+			registerUsage(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

@@ -11,6 +11,7 @@ import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MockConnections } from "./mockConnections";
 import { MockReviews } from "./mockReviews";
 import type { ReportPeriod } from "./reviews";
+import type { CapUse, Usage } from "./usage";
 import { MOCK_PHOTOS } from "./mockPhotos";
 import { MockOnboard } from "./mockOnboard";
 import { MockStyle } from "./mockStyle";
@@ -873,10 +874,49 @@ export class MockGandalf implements GandalfApi {
 		});
 	}
 
-	async estimate(id: string) {
+	async estimate(id: string): Promise<Estimate> {
 		const e = this.state.estimates.find((x) => x.id === id);
 		if (!e) refuse(404, "not_found", "There is no such estimate.");
-		return this.wait(e);
+		return this.wait({ ...e, suggestion: this.leadWonOffer(e) });
+	}
+
+	// Lane settler (FL-273): an accepted estimate with no job yet offers one tap until it is used.
+	private readonly leadsWon = new Set<string>();
+	private leadWonOffer(e: Estimate): Estimate["suggestion"] {
+		if (e.state !== "accepted" || e.job_id !== null || this.leadsWon.has(e.id)) return null;
+		return { kind: "mark_lead_won", lead_id: `lead_${e.contact_id}`, title: "Mark lead won", detail: "The customer accepted this estimate. The lead is still open." };
+	}
+	async markLeadWon(estimateId: string) {
+		const e = this.state.estimates.find((x) => x.id === estimateId);
+		if (!e) refuse(404, "not_found", "There is no such estimate.");
+		if (e.state !== "accepted") refuse(409, "not_allowed", "Only an accepted estimate's lead can be marked won from here.");
+		this.leadsWon.add(e.id);
+		this.event();
+		return this.wait({ lead_id: `lead_${e.contact_id}`, status: "won" as const });
+	}
+
+	// Lane settler (D-184): this month's usage; the demo is well inside every cap.
+	async usage(): Promise<Usage> {
+		const now = this.now();
+		const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 5));
+		const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 5));
+		const cap = (key: CapUse["key"], label: string, used: number, limit: number): CapUse => ({ key, label, used, limit, pct: Math.floor((used * 100) / limit), warn: used * 100 >= limit * 80 });
+		return this.wait({
+			month: { key: start.toISOString().slice(0, 7), starts_at: start.toISOString(), ends_at: end.toISOString() },
+			timezone: "America/Toronto",
+			calls: { handled: 64, simulated: 3, web_chats: 9 },
+			messages_sent: 41,
+			model: { assistant: { turns: 118, input_tokens: 412_300, output_tokens: 38_900 }, receptionist_tokens: null, spend: null },
+			caps: [
+				cap("max_calls_per_day", "Calls with a caller ID", 7, 500),
+				cap("max_calls_per_number_per_day", "Calls from the busiest number", 2, 20),
+				cap("max_withheld_calls_per_day", "Calls with no caller ID", 1, 50),
+				cap("max_web_chats_per_day", "Website chats", 0, 50),
+			],
+			warn_at_pct: 80,
+			warning: null,
+			as_of: now.toISOString(),
+		});
 	}
 
 	private seenEstimate(id: string, seen: SeenEstimate): Estimate {

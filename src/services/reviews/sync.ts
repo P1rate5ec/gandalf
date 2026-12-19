@@ -20,6 +20,7 @@ import type { ConnectionRow } from "../connections/records.js";
 import { problemWords, withToken } from "../connections/tokens.js";
 import { inTransaction, type ServiceDeps } from "../deps.js";
 import { addReply } from "./replies.js";
+import { purgeOldReviews, reviewCutoff, reviewIsExpired } from "./retention.js";
 
 /*
  * One read of the owner's Google reviews (D-167), only while "Google reviews" with "Read reviews" is
@@ -138,6 +139,8 @@ export async function syncReviews(
 	let whole = false;
 	let lows = 0;
 	let added = 0;
+	// FL-310 (D-184): a review past retention.review_days is not kept (and one kept goes below).
+	const tooOld = reviewCutoff(deps);
 	for (let i = 0; i < MAX_PAGES; i++) {
 		const read = await withToken(deps, kit, "google_business", (token) =>
 			kit.business_profile(token).reviews(location, page),
@@ -153,6 +156,7 @@ export async function syncReviews(
 		}
 		for (const review of read.value.reviews) {
 			seen.push(review.name);
+			if (reviewIsExpired(review, tooOld)) continue;
 			const kept = await keep(deps, review, location);
 			if (kept.is_new) added++;
 			if (kept.low) lows++;
@@ -206,6 +210,7 @@ export async function syncReviews(
 		if (made.ok) drafted++;
 	}
 	await purgeOldReplies(deps);
+	await purgeOldReviews(deps);
 	if (lows > 0)
 		await recordAudit(deps.db, {
 			actor_type: "system",

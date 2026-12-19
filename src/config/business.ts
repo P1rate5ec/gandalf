@@ -269,6 +269,11 @@ export const businessConfigSchema = z
 				/** O-6: business records expire this long after their own last change. */
 				// Placeholder until Q-19 is answered.
 				record_days: positiveInt.default(730),
+				/**
+				 * FL-310 (D-184): a Google review kept here is deleted this long after its last change
+				 * on Google (the review's or its reply's). Placeholder until Q-19 is answered.
+				 */
+				review_days: positiveInt.default(730),
 			})
 			.prefault({}),
 		messaging: z

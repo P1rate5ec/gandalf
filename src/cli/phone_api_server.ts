@@ -49,7 +49,10 @@ import {
 } from "../owner/phone_api/pairing_key.js";
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
-import { weeklyBriefTick } from "../services/owner/weekly_brief_send.js";
+import {
+	MINUTE_TICK_MS,
+	ownerMinuteTick,
+} from "../services/owner/minute_tick.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
@@ -69,8 +72,6 @@ import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const RESUME_MS = 60_000;
-/** How often the phone server looks whether the weekly brief is due (D-167). */
-const WEEKLY_BRIEF_EVERY_MS = 60_000;
 
 export interface PhoneApiSettings {
 	readonly host: string;
@@ -255,10 +256,11 @@ async function main(): Promise<void> {
 		RESUME_MS,
 	);
 	resumer.unref();
-	// The weekly brief (D-167): sent when due, once across every process; off until the owner picks a day.
+	// Each minute: customers' estimate answers are settled (FL-272, D-183), and the weekly brief
+	// (D-167) is sent when due, once across every process; off until the owner picks a day.
 	weekly = setInterval(
-		() => void weeklyBriefTick(deps).catch(() => null),
-		WEEKLY_BRIEF_EVERY_MS,
+		() => void ownerMinuteTick(deps).catch(() => undefined),
+		MINUTE_TICK_MS,
 	);
 	weekly.unref();
 	process.stdout.write(

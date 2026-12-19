@@ -75,6 +75,7 @@ import type {
 	QuoteTemplateDetail,
 } from "./quotes";
 import type { Report, ReportPeriod, Review, ReviewsView, WeeklyBrief } from "./reviews";
+import type { Usage } from "./usage";
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSending, TextBackView } from "./livecalls";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
@@ -676,6 +677,14 @@ export class GandalfClient implements GandalfApi {
 	}
 	setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
 		return this.request<{ settings: WeeklyBrief }>("POST", "/reports/weekly-brief", { enabled: s.enabled, weekday: s.weekday, at: s.at });
+	}
+
+	// --- usage and the lead-won tap (lane settler, D-183, D-184) ---------------------------------
+	usage() {
+		return this.request<Usage>("GET", "/usage");
+	}
+	markLeadWon(estimateId: string) {
+		return this.request<{ lead_id: string; status: "won" }>("POST", `/estimates/${enc(estimateId)}/lead-won`, {});
 	}
 
 	// --- pushvoice (D-158) ------------------------------------------------------------------

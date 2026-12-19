@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { memo, useCallback, useState } from "react";
 import { FlatList, type ListRenderItem, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import type { NeedsYou, Today } from "../api/types";
+import type { Usage } from "../api/usage";
 import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { formatShort, formatTime, redactCards } from "../lib/format";
@@ -181,13 +182,29 @@ const NeedRow = memo(function NeedRow({ n, first, last, tz, onOpen }: { n: Need;
 
 const needKey = (n: Need) => n.id;
 
-/** Above the list: the ask bar and the brief. */
-const TodayTop = memo(function TodayTop({ brief, count, go }: { brief: string; count: number; go: (href: string) => void }) {
+/** The computer's low-headroom warning, when a call cap is at or over its warning level. */
+export function usageWarningOf(u: Pick<Usage, "warning"> | null | undefined): string | null {
+	return typeof u?.warning === "string" && u.warning.trim() !== "" ? u.warning : null;
+}
+
+/** Above the list: the ask bar, a usage warning when there is one, and the brief. */
+const TodayTop = memo(function TodayTop({ brief, count, go, usageWarning }: { brief: string; count: number; go: (href: string) => void; usageWarning?: string | null }) {
 	const t = useTheme();
 	return (
 		<>
 			<View style={{ paddingHorizontal: space.l, gap: space.l }}>
 				<AskBar onPress={() => go("/ask")} onTap={() => go("/ask?voice=1")} onHeard={(words) => go(`/ask?heard=${encodeURIComponent(words)}`)} />
+				{usageWarning ? (
+					<Pressable onPress={() => go("/usage")} accessibilityRole="button" accessibilityLabel={`Close to a call limit. ${usageWarning}`} testID="today-usage-warning">
+						<Card tone="danger">
+							<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
+								<Icon name="speedometer-outline" size={18} color={t.danger} />
+								<Txt variant="heading">Close to a call limit</Txt>
+							</View>
+							<Txt variant="small">{usageWarning}</Txt>
+						</Card>
+					</Pressable>
+				) : null}
 				<Card>
 					<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
 						<Icon name="newspaper-outline" size={18} color={t.accentInk} />
@@ -270,8 +287,10 @@ export default function TodayScreen() {
 	const t = useTheme();
 	const tz = useBusinessTz();
 	const r = useResource(async (api) => {
-		const today = await api.today();
-		return { today, needs: needsOf(today) };
+		// The low-headroom warning (lane settler, D-184) rides beside Today: a computer without
+		// /usage, or one that can't be reached, leaves it out and Today shows as before.
+		const [today, usage] = await Promise.all([api.today(), api.usage().catch(() => null)]);
+		return { today, needs: needsOf(today), usageWarning: usageWarningOf(usage) };
 	});
 	const go = useCallback((href: string) => router.push(href as never), [router]);
 	const count = r.data?.needs.length ?? 0;
@@ -304,7 +323,7 @@ export default function TodayScreen() {
 				keyExtractor={needKey}
 				renderItem={renderItem}
 				{...LIST_TUNING}
-				ListHeaderComponent={<TodayTop brief={d.brief} count={count} go={go} />}
+				ListHeaderComponent={<TodayTop brief={d.brief} count={count} go={go} usageWarning={r.data.usageWarning} />}
 				ListFooterComponent={<TodayBottom appointments={d.appointments} counts={d.counts} tz={tz} go={go} />}
 				contentContainerStyle={{ paddingBottom: space.xxl }}
 				refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.muted} />}

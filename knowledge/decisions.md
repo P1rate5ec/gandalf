@@ -1758,3 +1758,27 @@ still his to check.
   `card_online`, recorded by `payment_provider`, through the same `putPayment` as a manual one;
   anything else is kept `unapplied` for the owner and the invoice is untouched. The owner is told by a
   Today card and a push in fixed words with no amount or name.
+- **D-183 Estimate answers settle on the owner's timers; winning the lead stays one owner tap (2026-12-19,
+  lane settler).** (1) FL-272: `settleAnswersTick` (src/services/office/quote_answers.ts) runs the same
+  settling as a read, never throws, on the owner server's day tick (`OwnerDay.tick`, every 15 s; no change
+  to `src/cli/owner_server.ts`) and on the phone API's 60-second tick (`ownerMinuteTick`,
+  src/services/owner/minute_tick.ts, which also carries the weekly brief of D-167). Every answer is settled
+  once whoever settles it, so the push "A customer answered an estimate." is raised once. Reading still
+  settles. (2) FL-273: an acceptance does not mark the lead won (that edge stays the owner's). The phone's
+  estimate carries `suggestion: mark_lead_won` while the estimate is accepted and the lead is neither won
+  nor lost, computed from the records (nothing stored, so it cannot go stale). The tap
+  (`POST /estimates/:id/lead-won`, `markLeadWon`) moves the lead through the lead machine as the owner and
+  audits `lead_won_after_acceptance`; a second tap changes nothing; a lost lead is refused. No Face ID:
+  no money moves and nothing reaches a customer.
+
+- **D-184 Usage against the call caps; reviews purged by age (2026-12-19, lane settler).** (1)
+  `GET /usage` (src/services/owner/usage.ts) counts this month's calls, chats, sent messages and the owner
+  assistant's turns and tokens by SQL, and each configured call cap over the caps' own 24-hour window and
+  rows. A cap at or over 80% (`USAGE_WARN_PCT`) is flagged and named in `warning`, which Today shows.
+  There is no money spend cap in the code, and neither the receptionist's tokens nor a model price are
+  recorded, so `spend` and `receptionist_tokens` are null ("Not measured yet"), never zero (FL-381). (2)
+  FL-310: `retention.review_days` (default 730, a placeholder until Q-19) ends a stored Google review once
+  its last change on Google, the review's or its reply's, is older; its kept replies go with it. Purged by
+  `pnpm retention:purge` (dry run counts; `--confirm` deletes and audits `reviews_expired` with counts and
+  the cutoff only) and after every read; a read does not keep a review already that old. Google is not
+  touched.

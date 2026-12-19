@@ -7,6 +7,7 @@ import { useResource } from "../hooks/useResource";
 import type { BiometricResult } from "../lib/biometric";
 import { formatDay, formatMoney, plainWord, redactCards } from "../lib/format";
 import { afterSheet, useAct } from "../lib/guard";
+import { refusalWords } from "../lib/refusals";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, Field, Loaded, Notice, Pill, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
@@ -50,7 +51,23 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 	const [channel, setChannel] = useState<DocChannel>("sms");
 	const [naming, setNaming] = useState(false);
 	const [templateName, setTemplateName] = useState("");
+	const [winning, setWinning] = useState(false);
 	const e = r.data;
+
+	// FL-273: the owner's one tap after an acceptance; nothing marks the lead won by itself.
+	const markWon = async (x: Estimate) => {
+		setWinning(true);
+		act.setNotice(null);
+		try {
+			await api.markLeadWon(x.id);
+			act.setNotice({ text: "The lead is marked won.", tone: "good" });
+		} catch (err) {
+			act.setNotice({ text: refusalWords(err), tone: "danger" });
+		} finally {
+			setWinning(false);
+			void r.refresh();
+		}
+	};
 
 	const facts = (x: Estimate) => `Estimate ${x.number}, version ${x.version}\n${x.contact ?? "No customer named"}\nTotal ${formatMoney(x.total)}`;
 
@@ -104,6 +121,15 @@ export default function EstimateScreen({ confirm }: { confirm?: (p: string) => P
 								<Txt>{e.contact ?? "No customer named"}</Txt>
 								<Txt muted>{e.valid_until ? `Good until ${formatDay(e.valid_until, tz)}` : "No end date"}</Txt>
 							</Card>
+							{e.suggestion?.kind === "mark_lead_won" ? (
+								<View testID="estimate-suggestion">
+								<Card>
+									<Txt variant="heading">{e.suggestion.title}</Txt>
+									<Txt muted>{e.suggestion.detail}</Txt>
+									<Button label="Mark lead won" kind="good" icon="trophy-outline" onPress={() => void markWon(e)} busy={winning} testID="estimate-lead-won" />
+								</Card>
+								</View>
+							) : null}
 							{e.state === "draft" ? (
 								<>
 									<Button label="Approve this estimate" kind="good" icon="scan" onPress={() => step(e, "approved")} busy={act.busy} testID="estimate-approve" />
