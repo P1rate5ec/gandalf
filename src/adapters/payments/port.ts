@@ -44,7 +44,7 @@ export type PaymentResult<T> =
 export interface PaymentPort {
 	/** A short lower-case name kept with every link and event: "stripe", "fake". */
 	readonly provider: string;
-	/** The hosts its checkout pages live on (link_hosts.ts); a page elsewhere is not used. */
+	/** The hosts its checkout pages live on (PAY_LINK_HOSTS); a page elsewhere is not used. */
 	readonly link_hosts: readonly string[];
 	createCheckout(
 		request: CheckoutRequest,
@@ -83,3 +83,20 @@ export interface PaymentWebhookPort {
 export const CHECKOUT_MAX_MS = 24 * 3_600_000;
 export const SESSION_ID = /^[A-Za-z0-9_]{4,200}$/;
 export const EVENT_ID = /^[A-Za-z0-9_]{4,200}$/;
+
+/*
+ * The hosts each payment provider's hosted checkout pages live on (FL-410). The written-draft
+ * check (D-179) lets such an address through only on a message that carries an invoice's pay link
+ * and only where it is exactly the address stored for that link; any other link is still flagged.
+ * A provider not named here has no allowed host: its links are flagged (fail closed).
+ */
+export const PAY_LINK_HOSTS: Readonly<Record<string, readonly string[]>> = {
+	stripe: ["checkout.stripe.com"],
+	fake: ["pay.example.test"],
+};
+
+/** The checkout hosts of one provider; none for a provider not known here. */
+export const payLinkHostsOf = (provider: string): readonly string[] =>
+	Object.hasOwn(PAY_LINK_HOSTS, provider)
+		? (PAY_LINK_HOSTS[provider] ?? [])
+		: [];

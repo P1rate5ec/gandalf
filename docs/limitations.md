@@ -2628,3 +2628,50 @@ mobile `npx jest src/__tests__/call_spam.test.tsx`. The full `pnpm check` gate w
   and a notification's customer details are not verified.
 - **FL-409** open: the computer's inspection UI shows a lead's source but has no block/unblock button and does
   not show a call's spam reason; that is on the phone only.
+
+## 2026-12-19 review fixes (independent review of the combined lanes)
+
+Implemented and tested in simulation (PGlite, fake payment provider, scripted model) only; not run on
+PostgreSQL, not in staging, no real payment page, email or call. The full `pnpm check` gate was not run.
+Proofs, each `npx vitest run <file>`: `tests/integration/payments/pay_links.test.ts`,
+`tests/integration/payments/pay_link_draft_check.test.ts`, `tests/integration/phone_api/pay_links.test.ts`,
+`tests/unit/delivery/draft_check.test.ts`, `tests/unit/payments/pay_link_amount.test.ts`,
+`tests/unit/spam/screen.test.ts`, `tests/unit/receptionist/spam_screen.test.ts`,
+`tests/integration/livecalls/chat_takeover.test.ts`.
+
+- **FL-410** closed: the written-draft check (D-179) flagged every pay-link message (its checkout address as
+  `other_link`, its words as `asks_payment`), so the owner could not approve one (`pay_links.test.ts` failed
+  2 of 12). A message named by `invoice_pay_links.message_id` now carries its invoice, and its stored address
+  is read past only where it stands whole in the words and is on its provider's checkout host
+  (`PaymentPort.link_hosts`, `src/adapters/payments/port.ts`); any other link in the same message is
+  still flagged, and a page the provider answers on another host is closed and not used
+  (`pay_link_draft_check.test.ts`, `draft_check.test.ts` "trusted links").
+- **FL-411** closed: a pay link cancelled by a payment recorded by hand, a void, a newer link or a payment
+  online had its provider page left open until it lapsed. The cancelled row is the queue: whoever holds the
+  provider port (the phone API's minute beat and its payment/void routes, and "Send pay link") closes every
+  cancelled page that has not lapsed, once (`closeCancelledPages`; "closing cancelled pages", phone "a void
+  closes the open link's page"). With online payment off nothing is called and the page lapses by itself
+  (at most 23 hours); a payment made on it meanwhile is kept unapplied. A void or payment recorded on the
+  computer waits for the phone API's next beat; with the phone API not running, the page lapses by itself.
+- **FL-412** closed: one provider event that throws no longer stops the others; it is logged by its ids and
+  error class only and tried again next round ("an event that throws is logged by id").
+- **FL-413** closed: a call from a blocked number is spam only when it left nothing; a lead, task or request
+  it left stays in the owner's lists. Emergencies stay exempt (`screen.test.ts`, `spam_screen.test.ts` "a
+  call from it that left a callback request is not spam").
+- **FL-414** closed: an earlier call counts toward `repeat_caller` only if it left no task and no product
+  request either (as `left_nothing`), except the review tasks the receptionist makes after screening a call
+  (`SCREENED_CALL_TASKS`) ("an earlier call that left a task / product_request does not count").
+- **FL-415** closed: a dispute is checked under the invoice's lock when a pay link is made (a dispute set
+  while the provider makes the page keeps nothing and closes the page), and a payment that comes in online
+  for a disputed invoice is kept unapplied with reason `invoice_disputed` ("a disputed invoice").
+- **FL-416** closed: a held web chat closed at a restart because its hold lapsed or the restore cap was
+  reached ends as `limit_reached`, not `provider_failure` (chat_takeover "a hold older than the hold limit").
+  A reason of its own would need a migration (the end reason is a Postgres enum); not done.
+- **FL-417** open: after a restart a restored held chat's repeat-message guard starts empty: the transport's
+  `message_id` is not stored with the call's turns, so a message sent again across the restart is kept as a
+  second caller turn (no model answers it; the owner holds the chat).
+- **FL-418** open: marking an invoice disputed does not cancel its open pay link; the page stays payable
+  until it lapses or is replaced, and a payment on it is kept unapplied (FL-415) for the owner.
+- **FL-419** open: a marketplace lead-notification email is trusted by its From address alone
+  (`src/services/connections/sync.ts`, `parseLeadEmail`): no SPF, DKIM or DMARC alignment is checked, so a
+  forged From of HomeStars or a configured sender makes a lead. It never sends anything or replies.

@@ -1,4 +1,3 @@
-import { payLinkHostsOf } from "./link_hosts.js";
 import type {
 	CheckoutRequest,
 	CheckoutSession,
@@ -6,6 +5,7 @@ import type {
 	PaymentPort,
 	PaymentResult,
 } from "./port.js";
+import { payLinkHostsOf } from "./port.js";
 
 /** An in-memory payment provider for tests and the practice drive. No network, no money. */
 export class FakePayments implements PaymentPort {

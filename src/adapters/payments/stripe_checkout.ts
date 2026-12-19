@@ -1,10 +1,10 @@
-import { payLinkHostsOf } from "./link_hosts.js";
 import {
 	type CheckoutRequest,
 	type CheckoutSession,
 	type PaymentFailure,
 	type PaymentPort,
 	type PaymentResult,
+	payLinkHostsOf,
 	SESSION_ID,
 } from "./port.js";
 

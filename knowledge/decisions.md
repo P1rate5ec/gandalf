@@ -1831,3 +1831,20 @@ still his to check.
   `unblocked_at` and lifts the `blocked_number` mark from that number's calls. The phone gets
   `POST /calls/:id/block`, `/unblock` and `/not-spam`; an urgent call's number is never blocked from it.
   Limits FL-403 to FL-405, FL-409.
+
+- **D-191 A pay-link message carries its invoice; its stored checkout address is the only link let through (review fixes, 2026-12-19).**
+  (1) The written-draft check counts a message named by `invoice_pay_links.message_id` as carrying its
+  invoice. (2) Each payment adapter names its checkout hosts (`PaymentPort.link_hosts`, one table in
+  `src/adapters/payments/port.ts`: Stripe `checkout.stripe.com`, the fake `pay.example.test`).
+  `createPayLink` refuses and closes a page on any other host. The check reads past the stored address only
+  where it stands whole in the words and is on its provider's host; every other link, number and word is
+  checked as before. (3) A cancelled link whose page has not lapsed is the queue of pages to close: whoever
+  holds the provider port closes them and sets `expires_at` to the moment it did (no migration). (4) A
+  dispute is part of the pay-link decision under the invoice's lock, and pricing's `judgeOnlinePayment`
+  keeps a payment on a disputed invoice unapplied (`invoice_disputed`). Limits FL-410, FL-411, FL-415, FL-418.
+
+- **D-192 Spam needs a call that left nothing, a blocked number included (review fixes, 2026-12-19).**
+  Amends D-188 (1): `blocked_number` applies only when the call left nothing; a lead, task or product request
+  from a blocked number stays listed. An earlier call is empty for `repeat_caller` only with no contact,
+  lead, visit, task or product request, the post-screen review tasks (`SCREENED_CALL_TASKS`) excepted.
+  Limits FL-413, FL-414.

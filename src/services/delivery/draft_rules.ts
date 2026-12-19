@@ -1,4 +1,4 @@
-import { payLinkHostsOf } from "../../adapters/payments/link_hosts.js";
+import { payLinkHostsOf } from "../../adapters/payments/port.js";
 import type { BusinessConfig } from "../../config/business.js";
 import type { Settings } from "../../domain/automations/run/settings.js";
 import {
