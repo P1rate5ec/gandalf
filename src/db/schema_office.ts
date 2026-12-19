@@ -19,10 +19,11 @@ import {
 	ESTIMATE_STATES,
 	INVOICE_KINDS,
 	INVOICE_STATES,
-	PAYMENT_METHODS,
+	PAYMENT_RECORDERS,
 	PHOTO_STAGES,
 	PRICE_SOURCES,
 	PURCHASE_REQUEST_STATES,
+	RECORDED_PAYMENT_METHODS,
 	SUPPLIER_RECORD_KINDS,
 	SUPPLIER_RECORD_STATES,
 	TAX_CLASSES,
@@ -277,7 +278,10 @@ export const invoices = pgTable(
 	],
 );
 
-/** Append-only (trigger). Entered by the owner; a mistake is undone by a reversal row. No card. */
+/**
+ * Append-only (trigger). Entered by the owner, or (D-181) written from a payment provider's signed
+ * event for a hosted checkout page; a mistake is undone by a reversal row. No card detail, ever.
+ */
 export const payments = pgTable(
 	"payments",
 	{
@@ -300,9 +304,13 @@ export const payments = pgTable(
 		check("payments_amount_check", sql`${t.amountMinor} > 0`),
 		check(
 			"payments_method_check",
-			sql`${t.method} in (${oneOf(PAYMENT_METHODS)})`,
+			sql`${t.method} in (${oneOf(RECORDED_PAYMENT_METHODS)})`,
 		),
-		check("payments_recorded_by_check", sql`${t.recordedBy} = 'owner'`),
+		// 'payment_provider' (D-181) only beside the method it alone writes, and the other way round.
+		check(
+			"payments_recorded_by_check",
+			sql`${t.recordedBy} in (${oneOf(PAYMENT_RECORDERS)}) and (${t.recordedBy} = 'payment_provider') = (${t.method} = 'card_online')`,
+		),
 		index("payments_invoice_idx").on(t.invoiceId),
 		index("payments_received_idx").on(t.receivedAt),
 	],

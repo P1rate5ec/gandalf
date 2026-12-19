@@ -107,6 +107,9 @@ export const PUBLIC_WRITE_TABLES = [
 	"negotiation_events",
 	"outbound_messages",
 	"owner_alerts",
+	// A payment provider's signed event (migration 0031, D-182): the carrier line writes it down,
+	// once; the owner's side applies it. Pay links, outcomes, invoices and payments stay read-only here.
+	"payment_provider_events",
 	"pending_actions",
 	"product_requests",
 	"tasks",

@@ -493,6 +493,8 @@ export * from "./schema_office.js";
 export * from "./schema_owner_agent.js";
 /** The owner's day: schedules, proposed facts, unanswered questions (lane ownerside). */
 export * from "./schema_ownerside.js";
+/** Online invoice payment by link (migration 0031, lane payments, D-181). */
+export * from "./schema_payments.js";
 /** The owner's paired phones and their pairing codes (migration 0019, the phone API). */
 export * from "./schema_phone.js";
 /** Push alerts to the paired phones (migration 0024, lane pushvoice). */

@@ -12,6 +12,7 @@ import {
 	REPLY_JUDGE_EFFORTS,
 } from "../adapters/reply_judge/port.js";
 import { CARRIER_ENV, CARRIER_SECRETS } from "./carrier_env.js";
+import { PAYMENTS_ENV, PAYMENTS_SECRETS } from "./payments_env.js";
 
 /** Validated process environment. Errors name variables, never their values. */
 
@@ -42,6 +43,7 @@ export const SECRET_KEYS = [
 	"LOCAL_MODEL_API_KEY",
 	"ELEVENLABS_API_KEY",
 	...CARRIER_SECRETS,
+	...PAYMENTS_SECRETS,
 ] as const;
 
 /**
@@ -244,6 +246,8 @@ const envSchema = z
 		...DATABASE_SETTINGS,
 		// The phone company, email and the delivery worker (carrier_env.ts): all off by default.
 		...CARRIER_ENV,
+		// Online payment by link (payments_env.ts, D-181): off by default.
+		...PAYMENTS_ENV,
 		// Optional here; each command lists what it needs through `loadEnv(.., { required })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
 		/** The website's own token for the brain: web chat and nothing else. Unset: no chat. */
