@@ -121,7 +121,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	// Google reviews (D-167): the reviewer's name, the review, the reply on Google and the reply
 	// waiting for the owner's yes (and its hash, as for other approved bytes). Deleted when "Read
 	// reviews" is turned off, on disconnect, and when a full read no longer finds the review
-	// (FL-310: not purged by age, not tied to a contact).
+	// and by age (retention.review_days, src/services/reviews/retention.ts, D-184). Not tied to a
+	// contact (FL-380).
 	"business_reviews.reviewer",
 	"business_reviews.comment",
 	"business_reviews.reply_comment",

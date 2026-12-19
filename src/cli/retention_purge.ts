@@ -14,6 +14,7 @@ import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
 } from "../config/business.js";
+import { recordAudit } from "../services/audit.js";
 import type { ServiceDeps } from "../services/deps.js";
 import {
 	previewExpiredTranscripts,
@@ -24,6 +25,10 @@ import {
 	previewExpiredPersonalData,
 	purgeExpiredPersonalData,
 } from "../services/retention_age.js";
+import {
+	previewOldReviews,
+	purgeOldReviews,
+} from "../services/reviews/retention.js";
 import { sweepPhotos } from "../services/website/photos.js";
 import {
 	isDirectRun,
@@ -96,6 +101,7 @@ export async function runRetentionPurge(
 		age = await previewExpiredPersonalData(ctx.deps, now);
 	}
 	ctx.stdout(ageLines(age, confirm, ctx.deps.config.retention));
+	await reviewsLine(ctx, confirm);
 	if (confirm) await photoLine(ctx, "retention:purge");
 	await purgeSpool(ctx, age.call_cutoff, now, confirm);
 	if (confirm && ctx.photos !== undefined)
@@ -108,6 +114,31 @@ export async function runRetentionPurge(
 		);
 	}
 	return 0;
+}
+
+/** FL-310 (D-184): Google reviews kept here go by age. Counts and a date only, never a name or words. */
+async function reviewsLine(
+	ctx: RetentionPurgeContext,
+	confirm: boolean,
+): Promise<void> {
+	const days = ctx.deps.config.retention.review_days;
+	const r = confirm
+		? await purgeOldReviews(ctx.deps)
+		: await previewOldReviews(ctx.deps);
+	if (confirm && r.reviews + r.replies > 0)
+		await recordAudit(ctx.deps.db, {
+			actor_type: "system",
+			action: "reviews_expired",
+			data: {
+				reviews: r.reviews,
+				replies: r.replies,
+				cutoff: r.cutoff.toISOString(),
+			},
+			at: ctx.deps.clock.now(),
+		});
+	ctx.stdout(
+		`retention:purge: Google reviews last changed before ${r.cutoff.toISOString()} (retention.review_days ${days} days): ${confirm ? "removed" : "would remove"} ${r.reviews} reviews and ${r.replies} replies kept with them.\n`,
+	);
 }
 
 /** Why --confirm must not run: no spool to check, or calls in it not yet imported; null when clear. Reads only. */
