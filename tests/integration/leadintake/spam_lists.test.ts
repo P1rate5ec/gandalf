@@ -99,6 +99,7 @@ describe("lists and reports", () => {
 				updatedAt: START,
 			});
 		const got = await ownerReport(deps, "week", 1);
+		if (!got.ok) throw new Error("no report");
 		const now = got.report.rows.at(-1);
 		expect(now?.leads.total).toBe(4);
 		expect(now?.leads.phone).toBe(1);
