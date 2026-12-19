@@ -2556,3 +2556,35 @@ New open limits:
   the phone API's tick; the owner server's tick is 15 seconds but skips while a previous tick is busy.
 - **FL-383** open: `retention.review_days` is a placeholder (730) until Q-19 is answered; the purge
   compares Google's own update times, so a review Google re-dates is kept again on the next read.
+## 2026-12-19: lane jobsched (job checklists and time tracking), tested in simulation only
+
+Implemented and tested in simulation (PGlite, jest with the practice computer) only; never run on
+PostgreSQL, a real phone, a browser walk or staging. Migration 0032. Proof commands (each run alone):
+`npx vitest run tests/unit/domain/jobs tests/integration/phone_api/jobsched.test.ts tests/integration/http/admin_jobsched.test.ts`
+and `cd mobile && npx jest src/__tests__/jobsched.test.tsx`. The full `pnpm check` gate was not run.
+
+- **FL-390** closed: a job has a checklist of the owner's own lines (add, tick, untick, reorder, remove; at
+  most 100 lines of 200 characters, no card number, erased with the job's contact), on the office job page
+  and the phone's job screen. Proof: `jobsched.test.ts` "FL-390: ...", `admin_jobsched.test.ts` "FL-390: ...",
+  `mobile/src/__tests__/jobsched.test.tsx` "the job screen's checklist".
+- **FL-391** closed: the owner saves a job's lines for its job type (`service_id`) and adds them to another
+  job of that type; nothing is offered for a type nobody saved (no made-up lists). Proof: "FL-391: ..." in
+  both server files; jest "saves a job's lines for its type ...", "a job with no type offers no saved list".
+- **FL-393** closed: clock in and out on a job (one clock at a time), a running timer on the phone, the
+  job's total; UTC stored, the business's zone shown. Proof: "FL-393: ..."; jest "the job screen's clock".
+- **FL-394** closed: the owner corrects or removes an entry (office page or phone, wall times in the
+  business's zone); the audit trail keeps the times before and after. Proof: "FL-394: ...", jest "corrects".
+- **FL-395** closed: a line added, a tick, clock in and clock out take a replay key and wait in the phone's
+  field queue offline, with the time the owner did them; reorder, remove, templates and corrections are
+  never queued. Proof: "FL-395: ..."; jest "the job screen offline", "the queue".
+- **FL-392** open: there is no crew or staff record, so only the owner is clocked and no crew can be
+  assigned to a job or clocked on it. `worker` is on each entry (only `owner` allowed) so that a crew
+  member can be added later without rewriting what was recorded.
+- **FL-396** open: no dispatch board or crew calendar; scheduling stays as it was (jobs' next dates,
+  visits, the calendar domain).
+- **FL-397** open: a correction may make two of the owner's entries overlap; the total then counts both.
+  Nothing refuses or flags an overlap yet.
+- **FL-398** open: the phone's running timer counts on the computer's clock as of the last answer; a clock
+  in still waiting in the queue counts on the phone's own clock until it is sent.
+- **FL-399** open: no export of time (CSV or payroll), no hours on invoices, and the job list does not show
+  which job the clock runs on (only the job pages say it).

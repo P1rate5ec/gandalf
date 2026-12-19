@@ -17,6 +17,8 @@ import {
 	invoicesOfJob,
 	listInvoices,
 } from "../../services/office/invoices.js";
+import { jobChecklist } from "../../services/office/job_checklists.js";
+import { getTimeEntry, jobTime } from "../../services/office/job_time.js";
 import {
 	getJob,
 	type JobRow,
@@ -60,6 +62,7 @@ import {
 	invoicePrintPage,
 	invoicesPage,
 } from "./view_invoices.js";
+import { jobWork, timeEntryPage } from "./view_job_work.js";
 import {
 	changeOrderFormPage,
 	changeOrderPage,
@@ -187,6 +190,25 @@ const suppliesOfJob = async (ctx: PageContext, id: string): Promise<SafeHtml> =>
 ${recordsTable(await recordsOfJob(ctx.services, id), ctx.fmt)}
 ${deliveriesTable("Deliveries", await deliveriesOfJob(ctx.services, id), ctx.fmt)}`;
 
+/** The job's checklist and time (lane jobsched). Empty if the job went meanwhile. */
+const workOfJob = async (ctx: PageContext, job: JobRow): Promise<SafeHtml> => {
+	const [list, time] = await Promise.all([
+		jobChecklist(ctx.services, job.id),
+		jobTime(ctx.services, job.id),
+	]);
+	return list === undefined || time === undefined
+		? html``
+		: jobWork(job, list, time, ctx.fmt);
+};
+const ofTimeEntry: Detail = async (ctx, id) => {
+	const entry = await getTimeEntry(ctx.services, id);
+	const job =
+		entry === undefined ? undefined : await getJob(ctx.services, entry.job_id);
+	return entry === undefined || job === undefined
+		? undefined
+		: timeEntryPage(job, entry, ctx.fmt);
+};
+
 const ofOrder =
 	(
 		render: (
@@ -249,12 +271,14 @@ export const OFFICE_DETAIL_PAGES: readonly {
 					job,
 					orders: await changeOrdersOf(ctx.services, job.id),
 					invoices: await invoicesOfJob(ctx.services, job.id),
-					more: await suppliesOfJob(ctx, job.id),
+					more: html`${await workOfJob(ctx, job)}
+${await suppliesOfJob(ctx, job.id)}`,
 				},
 				ctx.fmt,
 			),
 		),
 	},
+	{ path: "/time-entries/:id", render: ofTimeEntry },
 	{
 		path: "/jobs/:id/change-order",
 		render: ofJob((ctx, job) => changeOrderFormPage(job, ctx.fmt)),

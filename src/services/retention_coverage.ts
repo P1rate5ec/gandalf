@@ -118,6 +118,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"job_photos.caption",
 	// The owner's job notes from the phone (lane field, D-168): erased with the job's contact.
 	"owner_job_notes.body",
+	// A job's checklist lines (lane jobsched, D-185): the owner's words about a customer's job.
+	"owner_job_checklist_items.label",
 	// Google reviews (D-167): the reviewer's name, the review, the reply on Google and the reply
 	// waiting for the owner's yes (and its hash, as for other approved bytes). Deleted when "Read
 	// reviews" is turned off, on disconnect, and when a full read no longer finds the review
@@ -370,6 +372,11 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	// Lane field (D-168): a job note's source; replay keys, routes, hashes, states and answers
 	// that hold ids and fixed words only (deleted after seven days).
 	"owner_job_notes.source",
+	// Lane jobsched (D-185, D-186): a job type's key and the lines the owner saved for that type
+	// (about a kind of work, not a person); who was clocked in (only 'owner').
+	"owner_job_checklist_templates.service_id",
+	"owner_job_checklist_templates.labels",
+	"owner_job_time_entries.worker",
 	"owner_agent_phone_idempotency.key",
 	"owner_agent_phone_idempotency.route",
 	"owner_agent_phone_idempotency.request_sha256",

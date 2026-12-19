@@ -17,6 +17,7 @@ import { Button, Card, Chips, ErrorView, Field, LoadingView, Notice, Pill, Row, 
 import { radius, space, useTheme } from "../ui/theme";
 import { stageTone } from "./JobsScreen";
 import { HoldToTalk, type TalkState } from "./parts/HoldToTalk";
+import { JobChecklistCard, JobClockCard } from "./parts/JobWork";
 import { PhotoButtons } from "./parts/PhotoPicker";
 
 const STAGES: { value: JobPhotoStage; label: string }[] = [
@@ -151,6 +152,9 @@ export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camer
 							<Txt muted>{j.next_date ? `Next: ${formatWhen(j.next_date, tz)}` : "No next date"}</Txt>
 						</Card>
 					</View>
+
+					<JobClockCard jobId={j.id} jobTitle={j.title} offline={offline} />
+					<JobChecklistCard jobId={j.id} jobTitle={j.title} offline={offline} />
 
 					<SectionTitle>Your notes</SectionTitle>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>

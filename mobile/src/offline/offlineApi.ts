@@ -64,6 +64,11 @@ export function readName(method: string, args: readonly unknown[]): string | und
 			return id === undefined ? undefined : `job:${id}`;
 		case "jobNotes":
 			return id === undefined ? undefined : `job_notes:${id}`;
+		// Lane jobsched: a job's checklist and time, shown offline as last kept.
+		case "jobChecklist":
+			return id === undefined ? undefined : `job_checklist:${id}`;
+		case "jobTime":
+			return id === undefined ? undefined : `job_time:${id}`;
 		case "contact":
 			return id === undefined ? undefined : `contact:${id}`;
 		default:

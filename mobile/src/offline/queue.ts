@@ -22,7 +22,13 @@ export type SafeAction =
 	| { kind: "task_close"; task_id: string; title: string; updated_at: string; urgent: boolean }
 	| { kind: "stock_intake"; words: string; photo: PhotoUpload }
 	| { kind: "draft"; contact_id: string; name: string; channel: WrittenChannel; body: string }
-	| { kind: "alert_ack"; alert_id: string };
+	| { kind: "alert_ack"; alert_id: string }
+	// Lane jobsched (D-185, D-186): a checklist line added or ticked, clock in, clock out. `at` is
+	// when the owner did it, sent live and from the queue alike (the same bytes, so a replay matches).
+	| { kind: "checklist_add"; job_id: string; job_title: string; label: string }
+	| { kind: "checklist_tick"; job_id: string; job_title: string; item_id: string; label: string; done: boolean; at: string }
+	| { kind: "clock_in"; job_id: string; job_title: string; at: string }
+	| { kind: "clock_out"; job_id: string; job_title: string; at: string };
 
 export type ActionKind = SafeAction["kind"];
 
@@ -44,7 +50,7 @@ export type QueuedAction = Kept<SafeAction> & {
 /** Whether an action may wait in the queue: only the safe kinds, and never an urgent task. */
 export function queueable(action: SafeAction): boolean {
 	if (action.kind === "task_close") return !action.urgent;
-	return ["job_note", "job_photo", "stock_intake", "draft", "alert_ack"].includes(action.kind);
+	return ["job_note", "job_photo", "stock_intake", "draft", "alert_ack", "checklist_add", "checklist_tick", "clock_in", "clock_out"].includes(action.kind);
 }
 
 /** A short plain line for the owner: what is waiting. */
@@ -62,6 +68,14 @@ export function labelOf(a: SafeAction | QueuedAction): string {
 			return `Draft ${a.channel === "sms" ? "text" : "email"} to ${a.name} (waits for your approval)`;
 		case "alert_ack":
 			return "Mark an alert as seen";
+		case "checklist_add":
+			return `Checklist on ${a.job_title}: add “${a.label.length > 60 ? `${a.label.slice(0, 57)}…` : a.label}”`;
+		case "checklist_tick":
+			return `Checklist on ${a.job_title}: ${a.done ? "done" : "not done"}: “${a.label.length > 60 ? `${a.label.slice(0, 57)}…` : a.label}”`;
+		case "clock_in":
+			return `Clock in on ${a.job_title}`;
+		case "clock_out":
+			return `Clock out of ${a.job_title}`;
 	}
 }
 
@@ -81,6 +95,14 @@ export async function sendAction(api: GandalfApi, a: SafeAction, key: string): P
 			return api.draftMessage(a.contact_id, a.channel, a.body, opts);
 		case "alert_ack":
 			return api.ackAlert(a.alert_id, opts);
+		case "checklist_add":
+			return api.addChecklistItem(a.job_id, a.label, opts);
+		case "checklist_tick":
+			return api.tickChecklistItem(a.job_id, a.item_id, a.done, a.at, opts);
+		case "clock_in":
+			return api.clockIn(a.job_id, a.at, opts);
+		case "clock_out":
+			return api.clockOut(a.job_id, a.at, opts);
 	}
 }
 

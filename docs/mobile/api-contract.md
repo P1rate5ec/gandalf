@@ -960,6 +960,8 @@ type JobNoteAdded = { note_id: string; job_id: string; at: string };   // ids an
 The header `Idempotency-Key: <16 to 64 of A-Z a-z 0-9 - _>` is accepted on these six safe actions only:
 `POST /jobs/:id/notes`, `POST /jobs/:id/photos`, `POST /tasks/:id/close`, `POST /stock/intake`,
 `POST /inbox/:contact_id/draft` (the draft still waits in Approve) and `POST /alerts/:id/ack`.
+Since 2026-12-19 also the four of section "jobsched" below (a checklist line added, a tick, clock in,
+clock out).
 
 Rules:
 
@@ -1124,3 +1126,55 @@ receptionist_tokens: null, spend: null }, caps: [{ key, label, used, limit, pct,
   (the busiest number), `max_withheld_calls_per_day`, `max_web_chats_per_day`) over the same rolling 24
   hours and rows the caps count. `warn` is true at or over 80% of the limit; `warning` names every
   flagged cap, fullest first. Today shows `warning` at the top and opens More > Usage.
+## jobsched (2026-12-19, lane jobsched, D-185, D-186)
+
+A job's checklist and the time worked on it. The owner's own records, never shown to a customer and
+never read by the receptionist. Server: `src/owner/phone_api/routes_jobsched.ts`,
+`src/services/office/job_checklists.ts`, `src/services/office/job_time.ts`, `src/domain/jobs/work.ts`;
+migration 0032 (`owner_job_checklist_items`, `owner_job_checklist_templates`, `owner_job_time_entries`;
+the public role holds no grant on them). Phone: `mobile/src/api/jobsched.ts`,
+`mobile/src/screens/parts/JobWork.tsx`. Office: the job page's "Checklist" and "Time on this job"
+blocks and `/time-entries/:id`.
+
+```ts
+type ChecklistItem = { id: string; label: string; done: boolean; done_at: string | null; position: number };
+type JobChecklist = { job_id: string; job_type: string | null; template: { lines: number } | null; items: ChecklistItem[] };
+type TimeEntry = { id: string; started_at: string; ended_at: string | null; seconds: number | null; edited: boolean };
+type JobTime = {
+  job_id: string; worker: "owner"; now: string;
+  running: { entry_id: string; started_at: string } | null;
+  running_elsewhere: { job_id: string } | null;   // one clock at a time
+  total_seconds: number;                            // closed entries only; the running one counts once it ends
+  entries: TimeEntry[];                             // newest first, at most 200
+};
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /jobs/:id/checklist` | | `JobChecklist` (lines in the owner's order); `404 not_found` |
+| `POST /jobs/:id/checklist` | `{ "label": string }` | `201 { item_id, job_id, at }`; `400 bad_request`, `404 not_found`, `422 refused` (empty, over 200 characters, a control character or a card number; or the job already has 100 lines) |
+| `POST /jobs/:id/checklist/:item_id/tick` | `{ "done": boolean, "at"?: ISO UTC }` (`at`: when it was ticked; at most two minutes ahead) | `{ item_id, job_id, done, done_at }`; `404 not_found`, `422 refused` |
+| `POST /jobs/:id/checklist/order` | `{ "item_ids": string[] }` (every line in view, each once) | `{ job_id, count }`; `409 conflict` (the list changed since it was shown; nothing moved) |
+| `POST /jobs/:id/checklist/:item_id/remove` | | `{ item_id, job_id, removed: true }` (kept out of view, not deleted); `404 not_found` |
+| `POST /jobs/:id/checklist/template/save` | | `{ job_type, lines }`: the lines in view become the saved list of the job's type (`service_id`); `422 refused` (the job has no type) |
+| `POST /jobs/:id/checklist/template/apply` | | `{ job_id, added }`: adds the saved lines the job lacks, after its own; `404 not_found` (nothing saved for the type), `422 refused` |
+| `GET /jobs/:id/time` | | `JobTime`; `404 not_found` |
+| `POST /jobs/:id/time/clock-in` | `{}` or `{ "at": ISO UTC }` (at most two minutes ahead, seven days back) | `201 { entry_id, job_id, started_at }`; `409 conflict` (a clock already runs, here or on another job), `422 refused` |
+| `POST /jobs/:id/time/clock-out` | `{}` or `{ "at": ISO UTC }` (not before the start) | `{ entry_id, job_id, started_at, ended_at, seconds }`; `409 conflict` (no clock runs on this job), `422 refused` |
+| `POST /jobs/:id/time/:entry_id/edit` | `{ "started_at": ISO UTC, "ended_at": ISO UTC \| null }` (null only while its clock runs) | `TimeEntry` with `edited: true`; `404 not_found`, `422 refused` |
+| `POST /jobs/:id/time/:entry_id/remove` | | `{ entry_id, job_id, removed: true }` (out of the total, not deleted); `404 not_found` |
+
+Rules:
+
+1. Every time on the wire is UTC; the phone and the office show and take wall times in the business's
+   zone (`/me` `business.timezone`; UTC when none is set).
+2. The answer to a change holds ids, counts and times only, never a line's words, so a replay record
+   holds no words.
+3. `Idempotency-Key` is accepted on the line added, the tick, clock in and clock out (section "field").
+   The phone always sends `at` with a tick, a clock in and a clock out, so a request sent live and the same
+   request sent again from the queue are the same bytes. Reorder, remove, templates and corrections are
+   never queued (`400 not_replayable` with a key): the phone offers them only while connected.
+4. Every change is one row of the audit trail; a correction of time keeps the times before and after.
+5. Only the owner is clocked: there is no crew or staff record (FL-392), and no `worker` field is taken.
+6. The phone keeps the last checklist and time of a job in its read cache (sealed, as section "field").
+
