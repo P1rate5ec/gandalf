@@ -986,3 +986,36 @@ Rules:
 8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
    `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
    removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).
+
+## settler (2026-12-19, lane settler, D-183, D-184)
+
+Same base, token, error shape, time and money rules as v1. An unpaired phone gets `401` on each.
+
+1. Estimate answers are settled by the computer by itself (FL-272): the owner server's day tick and the
+   phone API's 60-second tick, so an answer is applied within about a minute while either runs. Reading
+   (`GET /estimates`, `GET /estimates/:id`, `GET /quotes/answers`) still settles first, as before. The
+   push "A customer answered an estimate." (tab `quotes`) is raised once per answer.
+2. `GET /estimates/:id` gains `suggestion: { kind: "mark_lead_won", lead_id, title: "Mark lead won",
+   detail } | null`: set while the estimate is accepted and its lead is neither won nor lost; null
+   otherwise. Older computers leave it out (read it as null). Nothing is done for the owner.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /estimates/:id/lead-won` | none | `{ lead_id, status: "won" }`; already won answers the same and changes nothing; `409 not_allowed` when the estimate is not accepted, has no lead or the lead was lost; `404 not_found` |
+| `GET /usage` | | `Usage` below; `409 bad_timezone` or `409 bad_limits` (fail closed) |
+
+`Usage`: `{ month: { key: "YYYY-MM", starts_at, ends_at }, timezone, calls: { handled, simulated,
+web_chats }, messages_sent, model: { assistant: { turns, input_tokens, output_tokens },
+receptionist_tokens: null, spend: null }, caps: [{ key, label, used, limit, pct, warn }], warn_at_pct:
+80, warning: string | null, as_of }`.
+
+- The month is the calendar month in the business zone (as `/reports`). `calls.handled` counts inbound
+  phone calls started this month, not simulated (said apart in `simulated`), not seeded; website forms
+  are not calls, website chats are `web_chats`. `messages_sent` counts outbound messages with status
+  `sent` by the time sent. `model.assistant` sums the owner assistant's tasks begun this month.
+- `receptionist_tokens` and `spend` are always `null` for now: the call path does not record tokens and
+  no model price is configured (FL-381). The phone says "Not measured yet", never zero.
+- `caps` are the configured call caps (`limits.max_calls_per_day`, `max_calls_per_number_per_day`
+  (the busiest number), `max_withheld_calls_per_day`, `max_web_chats_per_day`) over the same rolling 24
+  hours and rows the caps count. `warn` is true at or over 80% of the limit; `warning` names every
+  flagged cap, fullest first. Today shows `warning` at the top and opens More > Usage.
