@@ -19,7 +19,8 @@ import { cancelOpenPayLinks } from "./link_rows.js";
  * - `checkout_paid` for a link of ours, with exactly the link's amount and currency, on an invoice
  *   that is still owed and not for more than is owed (src/domain/pricing judges): one payment row,
  *   recorded exactly as the owner's own record of a payment is (putPayment), method `card_online`.
- * - a paid event that fails any of that is kept `unapplied` with the reason: the invoice is not
+ * - a paid event that fails any of that, or is for an invoice the owner marked disputed (FL-415),
+ *   is kept `unapplied` with the reason: the invoice is not
  *   touched, the owner is told, and what happens to the money is his to decide at the provider.
  * - `checkout_expired`: the link is marked lapsed if it was still open.
  * - an event for a page that is not a link of ours is `unmatched`.
@@ -124,6 +125,8 @@ async function settleOne(
 							total_minor: invoice.totalMinor,
 							paid_minor: invoice.paidMinor,
 						},
+						// FL-415: read under the invoice's lock, like everything else here.
+						disputed: invoice.disputedAt !== null,
 					});
 		if (!judged.apply) return unapplied(judged.reason);
 		const put = await putPayment(tx, txDeps, invoice, {

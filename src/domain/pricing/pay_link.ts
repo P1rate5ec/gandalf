@@ -55,7 +55,9 @@ export type OnlinePaymentRefusal =
 	/** The invoice is no longer owed (paid another way, or void). */
 	| "not_owed"
 	/** It would pay more than is still owed. */
-	| "more_than_owed";
+	| "more_than_owed"
+	/** The owner marked the invoice disputed (FL-415): money that comes in waits for his word. */
+	| "invoice_disputed";
 
 export type OnlinePaymentDecision =
 	| { readonly apply: true; readonly amount: Money }
@@ -70,6 +72,8 @@ export function judgeOnlinePayment(input: {
 	readonly link: Money;
 	readonly reported: Money;
 	readonly invoice: OwedInvoice;
+	/** The owner marked the invoice disputed. Left out: read as not disputed (as before FL-415). */
+	readonly disputed?: boolean;
 }): OnlinePaymentDecision {
 	const { link, reported, invoice } = input;
 	if (
@@ -82,6 +86,8 @@ export function judgeOnlinePayment(input: {
 		return { apply: false, reason: "amount_differs" };
 	if (!OWED_STATES.includes(invoice.state))
 		return { apply: false, reason: "not_owed" };
+	if (input.disputed === true)
+		return { apply: false, reason: "invoice_disputed" };
 	if (invoice.paid_minor + link.minor > invoice.total_minor)
 		return { apply: false, reason: "more_than_owed" };
 	return { apply: true, amount: link };

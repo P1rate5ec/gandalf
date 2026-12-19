@@ -106,3 +106,20 @@ describe("judgeOnlinePayment", () => {
 		).toEqual({ apply: false, reason: "more_than_owed" });
 	});
 });
+
+// FL-415: money that comes in on a disputed invoice waits for the owner.
+test("judgeOnlinePayment: a disputed invoice takes nothing", () => {
+	expect(
+		judgeOnlinePayment({
+			link: { minor: 100_000, currency: "CAD" },
+			reported: { minor: 100_000, currency: "CAD" },
+			invoice: {
+				state: "issued",
+				currency: "CAD",
+				total_minor: 100_000,
+				paid_minor: 0,
+			},
+			disputed: true,
+		}),
+	).toEqual({ apply: false, reason: "invoice_disputed" });
+});

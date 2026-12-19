@@ -172,9 +172,16 @@ export async function createPayLink(
 		);
 	if (!isUuid(input.invoice_id)) return NONE();
 	type Row = typeof invoices.$inferSelect;
+	// Decided on the first read and again under the invoice's lock (FL-415): a dispute set while the
+	// provider makes the page is seen there, nothing is kept, and the page is closed.
 	const decide = (row: Row) => {
 		if (row.number !== input.number || row.totalMinor !== input.total_minor)
 			return refuse("not_allowed", "That is not this invoice's total.");
+		if (row.disputedAt !== null)
+			return refuse(
+				"not_allowed",
+				"The invoice is disputed: settle the dispute before asking for payment.",
+			);
 		const amount = payLinkAmount({
 			state: row.state,
 			currency: row.currency,
@@ -203,11 +210,6 @@ export async function createPayLink(
 	if (first === undefined) return NONE();
 	const before = decide(first);
 	if (!before.ok) return before;
-	if (first.disputedAt !== null)
-		return refuse(
-			"not_allowed",
-			"The invoice is disputed: settle the dispute before asking for payment.",
-		);
 	const link_id = deps.ids.uuid();
 	const expires_at = new Date(deps.clock.now().getTime() + PAY_LINK_LIFE_MS);
 	const business = deps.config.business.name;

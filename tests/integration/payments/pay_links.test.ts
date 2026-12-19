@@ -16,6 +16,7 @@ import {
 	getInvoice,
 	issueInvoice,
 	recordPayment,
+	setInvoiceDisputed,
 	voidInvoice,
 } from "../../../src/services/office/invoices.js";
 import { OWNER_PAGE } from "../../../src/services/office/owner_words.js";
@@ -565,4 +566,46 @@ test("an event that throws is logged by id and left for the next round; the next
 	]);
 	// The one that threw is settled on the next round.
 	expect((await settlePaymentEvents(deps)).lapsed).toBe(1);
+});
+
+// FL-415: a dispute is decided under the invoice's lock, when the link is made and when it is paid.
+describe("a disputed invoice", () => {
+	test("disputed while the provider makes the page: nothing is kept and the page is closed", async () => {
+		const racing = new (class extends FakePayments {
+			override async createCheckout(
+				request: Parameters<FakePayments["createCheckout"]>[0],
+			) {
+				const page = await super.createCheckout(request);
+				await must(setInvoiceDisputed(deps, { invoice_id, disputed: true }));
+				return page;
+			}
+		})();
+		expect(
+			await createPayLink(deps, racing, {
+				...seen,
+				balance_minor: 100_000,
+				channel: "sms",
+			}),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		expect(racing.expired).toEqual(["cs_fake_0001"]);
+		expect(await deps.db.select().from(invoicePayLinks)).toEqual([]);
+		expect(await listWaitingMessages(deps)).toEqual([]);
+	});
+
+	test("paid online after it was disputed: kept unapplied with its reason, the invoice untouched", async () => {
+		const made = await must(ask());
+		await must(setInvoiceDisputed(deps, { invoice_id, disputed: true }));
+		await recordPaymentEvent(deps, paid(made));
+		expect(await settlePaymentEvents(deps)).toMatchObject({
+			applied: 0,
+			unapplied: 1,
+		});
+		expect((await getInvoice(deps, invoice_id))?.paid_minor).toBe(0);
+		const [outcome] = await deps.db.select().from(paymentEventOutcomes);
+		expect(outcome).toMatchObject({
+			outcome: "unapplied",
+			reason: "invoice_disputed",
+		});
+		expect((await payLinkOf(deps, invoice_id)).state).toBe("paid_unapplied");
+	});
 });
