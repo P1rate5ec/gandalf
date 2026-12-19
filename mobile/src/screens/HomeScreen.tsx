@@ -228,7 +228,7 @@ export default function HomeScreen({ pollMs = ASK_POLL_MS, standalone = false, c
 
 	const push = useCallback((m: ChatMsg) => setMsgs((prev) => [...prev, m]), []);
 
-	// Keep this chat in the drawer's Recent list (memory only).
+	// Keep this chat's words for the drawer's Recent list (in memory; the list itself comes from the computer, D-177).
 	const save = chats.save;
 	useEffect(() => {
 		save({ id: chatId, title: titleOf(msgs), conversationId, msgs });

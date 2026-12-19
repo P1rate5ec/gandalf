@@ -2365,3 +2365,55 @@ gate was not run on this branch). FL numbers below may collide with other open b
   `keptFromBox` was not ported); the owner can only decline it and have it drafted again.
 - **FL-341** open: D-116's rule hides, and refuses a yes for, an ordinary international number of 13 to 15 digits
   whose digits happen to form a Luhn-valid card shape (for example some +49 numbers); fail closed by design.
+
+## 2026-12-19: lane phoneroutes (D-177, D-178): Recent chats from the computer, job note from Home, tested in simulation only
+
+Implemented and tested in simulation only: the routes were driven through Fastify's `inject` against the
+test database, and the app through jest with the practice computer (`MockGandalf`). Nothing was run on a
+phone, against a running `pnpm phone-api`, or with a live model. Proof commands (each run alone; the full
+`pnpm check` gate was not run in this lane): `npx vitest run tests/integration/phone_api/conversations.test.ts`
+(5 passed), `npx vitest run tests/integration/phone_api/` (19 files, 203 passed),
+`cd mobile && npx jest --runInBand src/__tests__/phoneroutes.test.tsx` (11 passed).
+
+- **FL-301** closed in simulation: `GET /ask/conversations` lists the phone's chats (paged, newest activity
+  first, a one-line title, the last activity time) and the drawer reads it each time it opens; this
+  session's chats stay as the fallback when the computer can't be reached or is older than the route.
+  Proof: `tests/integration/phone_api/conversations.test.ts` the two "FL-301" tests (they fail without the
+  route: 404), and `mobile/src/__tests__/phoneroutes.test.tsx` the four "FL-301" tests.
+- **FL-302** closed in simulation: `GET /ask/conversations/:id` answers a chat's turns, and Home reads the
+  chat again when it is opened, so an answer that came while another chat was open is there, and a
+  question the computer is still on is watched again. Proof: `conversations.test.ts` "FL-302" and
+  `phoneroutes.test.tsx` the two "FL-302" tests. The answer does not appear by itself while another chat
+  is on screen: the owner opens the chat (or taps the "Your answer is ready" alert) to see it.
+- **FL-307** closed in simulation: Home's "Job note" opens a composer with a job picker and saves the note
+  on the job through the existing `POST /jobs/:id/notes` with a replay key (lane field's queued job
+  note, FL-291); with no connection it waits on the phone. The assistant is not asked. Proof:
+  `phoneroutes.test.tsx` the three "FL-307" tests, and `redesign.test.tsx` "+ offers a stock photo, a job
+  photo and a job note" (changed: the box is no longer pre-filled). The limitation's words "there is no
+  phone route that adds a note to a job directly" were out of date: the route existed since lane field
+  (D-168); only Home did not use it.
+
+New, open:
+
+- **FL-350** open (by design): only chats in which the phone asked something are listed. A chat typed on
+  the computer's Assistant page or in the terminal, a spoken one, and a routine's or standing task's run
+  are not in Recent and cannot be opened from the phone.
+- **FL-351** open: a chat read again from the computer shows each question and answer but not Gandalf's
+  folded steps (the route carries none; only the turn being watched gets its steps from `GET /ask/:id`),
+  and notes the phone itself wrote into the chat ("Can't reach your computer", what Stop everything did)
+  are gone after the reload.
+- **FL-352** open: nothing of a chat is kept on the phone, so with no connection after a restart Recent is
+  empty and an old chat cannot be read (the offline cache of lane field keeps no chats).
+- **FL-353** open: the list has no search, no rename and no delete; a chat's title is always its first
+  question. Chats are kept on the computer as long as the tasks they are made of.
+- **FL-354** open: the job note composer on Home is typed only (hold-to-talk for a note is on the job's
+  own screen), and it lists every job `GET /jobs` answers without a search box.
+- **FL-355** open: the list groups all tasks by conversation on each request with no index on
+  `conversation_id` (no migration was made); fine for an owner's few thousand tasks, not measured beyond.
+- **FL-356** open: the mobile proofs were run against the old code only in part. With the base branch's
+  `HomeScreen.tsx` put back (the new `ChatContext.tsx` and `Drawer.tsx` kept, so that the test file loads),
+  7 of 11 in `phoneroutes.test.tsx` failed: the three FL-307 tests, the two FL-302 tests and two of the four
+  FL-301 tests. The other two FL-301 tests (the session's chats as the fallback, older pages) prove
+  `ChatContext.tsx` and `Drawer.tsx`, whose old versions have no list from the computer at all; they were
+  not run against them (the test file imports helpers that did not exist). The server proofs were run
+  against the old route table and failed (3 of 5).
