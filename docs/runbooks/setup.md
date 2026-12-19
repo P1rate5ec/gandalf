@@ -31,8 +31,9 @@ re-applies migrations, which is a no-op).
 
 1. **Node.js 26.** Yours if it is 26 or newer. Otherwise, after asking, the official build from
    `https://nodejs.org/dist/latest-v26.x/`, checked against its `SHASUMS256.txt`, unpacked into `var/node`.
-2. **pnpm 10.33.4** through corepack. Node 25 and later ship no corepack, so `corepack@0.36.0` goes into
-   `var/tools` from the npm registry; its pnpm shim goes into `var/bin`. Then `pnpm install --frozen-lockfile`
+2. **pnpm 10.33.4** through corepack. Node 25 and later ship no corepack, and a corepack older than 0.31
+   fails on npm's rotated signing keys ("Cannot find matching keyid"), so in either case `corepack@0.36.0`
+   goes into `var/tools` from the npm registry; its pnpm shim goes into `var/bin`. Then `pnpm install --frozen-lockfile`
    (output in `var/setup-pnpm-install.log`). Outside the folder: corepack's cache (`~/.cache/node/corepack`)
    and pnpm's shared store (setup prints its path).
 3. **PostgreSQL 15 or later**, found by `src/cli/testdrive_postgres.ts` (the same code `pnpm testdrive`
@@ -49,8 +50,12 @@ re-applies migrations, which is a no-op).
    password exists or is written. The folder is called `pg17` whatever the version (the test drive expects
    that name). Then `pnpm testdrive --check` starts it and creates `gandalf_testdrive`, the migrations are
    applied, and the server is stopped again if setup started it.
-5. **Voice** only on Apple Silicon, only on your yes: `python3 -m venv var/voice/.venv`, `pip install mlx
-   mlx-audio mlx-whisper numpy soundfile huggingface_hub`, and the models named in
+5. **Voice** only on Apple Silicon, only on your yes: a venv in `var/voice/.venv` made with Python 3.10 to
+   3.13 (spaCy, behind Kokoro's English front end, does not build on newer; setup looks for `python3.12`,
+   `python3.13`, `python3.11`, `python3.10`, then `uv python find`, then `python3`), `pip install mlx
+   mlx-audio mlx-whisper numpy soundfile huggingface_hub "misaki[en]"`, then removes
+   `spacy-curated-transformers` (breaks against current torch, unused) and fetches spaCy's
+   `en_core_web_sm`, and the models named in
    `scripts/voicebox/voicebox.py` (Parakeet at its pinned revision, Kokoro, Whisper small.en; about 3 GB, into
    `~/.cache/huggingface`). Elsewhere the test drive runs in text mode.
 6. `testdrive --check` result and the two steps above. On Linux it also warns when `lsof`, `ps` or
@@ -93,3 +98,11 @@ and models, Homebrew detection on a real machine) or on Windows (PowerShell 5.1,
 `Gandalf Setup.cmd`, `pnpm.cmd`, corepack's Windows shims, and `pnpm testdrive` itself there: its children,
 port-owner checks through PowerShell, and the browser opener). `pnpm testdrive` past the key on any
 computer by this lane (no key).
+
+## Found on a real Mac (2026-12-18, MacBook Pro M1 Max, macOS, Homebrew Python 3.15, global corepack 0.30)
+
+The first real-Mac run hit three gaps, now handled by `setup.sh`: the old global corepack's keyid failure,
+Homebrew `python3` 3.15 failing to build spaCy, and the missing `misaki[en]` (the voice box exited with
+"no model could be loaded"). On that Mac, with the workarounds applied by hand, `testdrive --check` exited 0
+and a Kokoro-to-Parakeet file round trip matched word for word. The fixed script itself has not yet been
+re-run on a Mac.
