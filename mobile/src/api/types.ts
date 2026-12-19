@@ -11,6 +11,7 @@ import type { LiveCallsApi } from "./livecalls";
 
 import type { PushVoiceApi } from "./pushvoice";
 import type { ReviewsApi } from "./reviews";
+import type { LeadWonSuggestion, UsageApi } from "./usage";
 
 export type Money = { minor: number; currency: string };
 
@@ -358,6 +359,8 @@ export type Estimate = {
 	total: Money;
 	valid_until: string | null;
 	lines: Line[];
+	/** Lane settler (FL-273): "Mark lead won" once accepted while the lead is open; older computers leave it out. */
+	suggestion?: LeadWonSuggestion | null;
 };
 
 /** What the phone saw of a document; the computer refuses (`409 changed`) if it says something else now. */
@@ -504,7 +507,7 @@ export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, QuotesApi, ReviewsApi, FieldApi, UsageApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;

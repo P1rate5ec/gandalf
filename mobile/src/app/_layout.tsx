@@ -66,6 +66,7 @@ function Navigator() {
 				<Stack.Screen name="setup/practice" />
 				<Stack.Screen name="reviews" />
 				<Stack.Screen name="reports" />
+				<Stack.Screen name="usage" />
 				<Stack.Screen name="queue" />
 				<Stack.Screen name="live/index" />
 				<Stack.Screen name="live/[id]" />

@@ -35,6 +35,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 			{ key: "invoices", title: "Invoices", detail: "Issue, record payments, void, dispute", icon: "receipt-outline", href: "/invoices", needs: 2 },
 			{ key: "estimates", title: "Estimates", detail: "Approve, send, mark accepted or declined", icon: "document-text-outline", href: "/estimates", needs: 2 },
 			{ key: "reports", title: "Reports", detail: "Calls, leads, estimates and money by week or month; your weekly brief", icon: "bar-chart-outline", href: "/reports", needs: 2 },
+			{ key: "usage", title: "Usage", detail: "This month's calls, messages and model use; how close the call limits are", icon: "speedometer-outline", href: "/usage", needs: 2 },
 		],
 	},
 	{
