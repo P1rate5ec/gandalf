@@ -245,9 +245,26 @@ export type CallSummary = {
 	urgent: boolean;
 	simulated: boolean;
 	end_reason: string | null;
+	/** D-188: why code screened it as spam ("blocked_number", "repeat_caller", "spam_phrase"); null when not. Older servers omit it. */
+	spam?: string | null;
 };
 
-export type Call = CallSummary & {
+/** D-188: the spam part of a call's page. */
+export type CallSpam = {
+	reason: string | null;
+	/** Code's words for the reason; null when the call is not spam. */
+	words: string | null;
+	/** The number this call came from is blocked now. */
+	blocked: boolean;
+	/** False on an urgent call or one with no number. */
+	can_block: boolean;
+};
+
+export type SpamActionResult = { first: boolean; spam: CallSpam | null } & ({ blocked: boolean } | { cleared: true });
+
+export type Call = Omit<CallSummary, "spam"> & {
+	/** Older servers omit it. */
+	spam?: CallSpam | null;
 	note: { left: string | null; summary: string | null; ended: boolean };
 	turns: { role: "caller" | "assistant"; text: string; at: string }[];
 };
@@ -278,6 +295,10 @@ export type Lead = {
 	details: string | null;
 	verified: boolean;
 	call_id: string | null;
+	/** Where it came from (D-187), e.g. "phone" or "homestars"; null when not recorded. Older servers omit it. */
+	source?: string | null;
+	/** Fixed words for the source from the server ("HomeStars", "Unknown"). */
+	source_words?: string;
 };
 
 export type Visit = { id: string; starts_at: string; ends_at: string; status: string; what: string | null; contact: string | null };
@@ -531,6 +552,10 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi, LiveCallsApi, Quo
 	// v2
 	calls(before?: string): Promise<{ calls: CallSummary[]; next_before: string | null }>;
 	call(id: string): Promise<Call>;
+	/** D-188: block or unblock the number a call came from; say a screened call is not spam. */
+	blockNumber(callId: string): Promise<SpamActionResult>;
+	unblockNumber(callId: string): Promise<SpamActionResult>;
+	callNotSpam(callId: string): Promise<SpamActionResult>;
 	contacts(q?: string): Promise<{ contacts: ContactSummary[] }>;
 	contact(id: string): Promise<ContactDetail>;
 	editContact(id: string, change: { name?: string; notes?: string }): Promise<ContactDetail>;

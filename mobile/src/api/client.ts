@@ -7,6 +7,7 @@ import type {
 	AssistantQuestion,
 	Automation,
 	Call,
+	SpamActionResult,
 	CallSummary,
 	ChangeResult,
 	Connection,
@@ -332,6 +333,15 @@ export class GandalfClient implements GandalfApi {
 	}
 	call(id: string) {
 		return this.request<Call>("GET", `/calls/${enc(id)}`);
+	}
+	blockNumber(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/block`);
+	}
+	unblockNumber(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/unblock`);
+	}
+	callNotSpam(callId: string) {
+		return this.request<SpamActionResult>("POST", `/calls/${enc(callId)}/not-spam`);
 	}
 	contacts(q?: string) {
 		const query = q?.trim() ? `?q=${enc(q.trim().slice(0, 100))}` : "";

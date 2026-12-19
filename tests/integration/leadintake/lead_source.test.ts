@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { GmailMessage } from "../../../src/adapters/google_gmail/port.js";
 import { contacts, leads } from "../../../src/db/schema.js";
+import { createFormatter } from "../../../src/http/admin/format.js";
+import { leadsPage } from "../../../src/http/admin/view_lists.js";
 import { startCall } from "../../../src/services/calls.js";
 import { waitingDrafts } from "../../../src/services/connections/drafts.js";
 import { switchConnection } from "../../../src/services/connections/records.js";
@@ -155,6 +157,14 @@ describe("Gmail: lead-notification emails (D-187)", () => {
 		expect(await waitingDrafts(deps)).toEqual([]);
 		const [row] = await listLeadRows(deps);
 		expect(row?.source).toBe("homestars");
+		// The CRM's leads page names it.
+		const page = leadsPage(
+			await listLeadRows(deps),
+			createFormatter(deps.config, deps.clock),
+		).toString();
+		expect(page).toContain("<th");
+		expect(page).toContain("Source");
+		expect(page).toContain("HomeStars");
 	});
 
 	test("the same words from a sender that is not HomeStars are an ordinary email, from that sender", async () => {

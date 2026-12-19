@@ -32,7 +32,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
 };
 
 /** Codes where the computer's own sentence says more than ours. */
-const SERVER_SAYS = new Set(["invalid_transition", "not_allowed", "invalid_input", "not_enough", "no_hold_end"]);
+const SERVER_SAYS = new Set(["invalid_transition", "not_allowed", "invalid_input", "not_enough", "no_hold_end", "urgent_call", "no_number"]);
 
 export function refusalWords(e: unknown): string {
 	if (isApiError(e)) {

@@ -1,3 +1,4 @@
+import { leadSourceWords } from "../../domain/lead/source.js";
 import type {
 	AppointmentRow,
 	LeadRow,
@@ -45,6 +46,7 @@ ${table(
 		col("Created", "time"),
 		col("Status · Marked", "status"),
 		col("Contact · Kind", "name"),
+		col("Source", "label"),
 		col("Job · Location", "label"),
 		col("Timing · Budget", "text"),
 		col("Details", "wide"),
@@ -59,6 +61,7 @@ ${table(
 					: html`<a href="/contacts/${l.contact_id}">${l.contact_name === null || l.contact_name === "" ? "Name not on file" : text(l.contact_name)}</a>`,
 				label(l.kind),
 			),
+			text(leadSourceWords(l.source)),
 			stack(said(l.job_type), said(l.location_text)),
 			stack(said(l.timing_text), said(l.budget_text)),
 			said(l.details),

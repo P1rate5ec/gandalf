@@ -224,7 +224,7 @@ export class MockReviews {
 				ends_at: ends.toISOString(),
 				partial: i === n - 1,
 				calls: { answered: (9 + ((i * 7) % 6)) * k, missed: ((i * 3) % 4) * k, simulated: 0 },
-				leads: { total: leads, phone: Math.ceil(leads / 2), website: Math.floor(leads / 4), email: leads - Math.ceil(leads / 2) - Math.floor(leads / 4), other: 0, estimate_sent: est, became_job: jobs, to_estimate_pct: pct(est, leads), to_job_pct: pct(jobs, leads) },
+				leads: { total: leads, phone: Math.ceil(leads / 2), website: Math.floor(leads / 4), email: leads - Math.ceil(leads / 2) - Math.floor(leads / 4), other: 0, sources: i === n - 1 ? [{ source: "homestars", count: 1 }] : [], estimate_sent: est, became_job: jobs, to_estimate_pct: pct(est, leads), to_job_pct: pct(jobs, leads) },
 				estimates: { sent: est, accepted: jobs },
 				money: { invoiced: [{ minor: (420_000 + i * 37_550) * k, currency: "CAD" }], paid: i % 3 === 2 ? [] : [{ minor: (310_000 + i * 21_025) * k, currency: "CAD" }] },
 				response: { median_minutes: median, answered: Math.floor(leads / 2), waiting: i === n - 1 ? 1 : 0, words: `${median} minutes` },

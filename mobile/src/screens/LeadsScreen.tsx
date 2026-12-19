@@ -35,7 +35,7 @@ export default function LeadsScreen() {
 								divider={index > 0}
 								icon="person-add-outline"
 								title={[l.contact ?? "No name given", l.job_type].filter(Boolean).join(": ")}
-								detail={[formatShort(l.created_at, tz), l.where, l.when, l.budget, l.details ? redactCards(l.details) : null, l.verified ? null : "not read back"].filter(Boolean).join(" · ")}
+								detail={[formatShort(l.created_at, tz), l.source_words ? `From ${l.source_words}` : null, l.where, l.when, l.budget, l.details ? redactCards(l.details) : null, l.verified ? null : "not read back"].filter(Boolean).join(" · ")}
 								right={<Pill label={plainWord(l.status)} tone={statusTone(l.status)} />}
 								onPress={l.call_id ? () => router.push(`/calls/${encodeURIComponent(l.call_id!)}` as never) : undefined}
 								testID={`lead-${l.id}`}

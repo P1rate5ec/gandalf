@@ -30,6 +30,8 @@ import type {
 	AssistantQuestion,
 	Automation,
 	Call,
+	CallSpam,
+	SpamActionResult,
 	ContactDetail,
 	DocChannel,
 	Estimate,
@@ -667,14 +669,49 @@ export class MockGandalf implements GandalfApi {
 		const list = this.state.calls
 			.filter((c) => !before || c.started_at < before)
 			.sort((a, b) => b.started_at.localeCompare(a.started_at))
-			.map(({ note: _n, turns: _t, ...c }) => c);
+			.map(({ note: _n, turns: _t, spam, ...c }) => ({ ...c, spam: spam?.reason ?? null }));
 		return this.wait({ calls: list.slice(0, 50), next_before: list.length > 50 ? (list[49]?.started_at ?? null) : null });
 	}
 
 	async call(id: string): Promise<Call> {
 		const c = this.state.calls.find((x) => x.id === id);
 		if (!c) refuse(404, "not_found", "There is no such call.");
-		return this.wait(c);
+		return this.wait({ ...c, spam: this.spamOf(c) });
+	}
+
+	/** D-188: numbers blocked on the practice computer, and calls screened as spam. */
+	private blocked = new Set<string>();
+	private spamCalls = new Map<string, string>();
+	private spamOf(c: Call): CallSpam {
+		const reason = c.urgent ? null : (this.spamCalls.get(c.id) ?? null);
+		const words: Record<string, string> = { blocked_number: "Spam: a number you blocked.", repeat_caller: "Spam: repeated empty calls from one number.", spam_phrase: "Spam: a sales or robocall script." };
+		return { reason, words: reason ? (words[reason] ?? null) : null, blocked: c.from !== null && this.blocked.has(c.from), can_block: c.from !== null && !c.urgent };
+	}
+	private spamCall(id: string): Call {
+		const c = this.state.calls.find((x) => x.id === id);
+		if (!c) refuse(404, "not_found", "There is no such call.");
+		return c;
+	}
+	async blockNumber(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		if (c.from === null) refuse(422, "no_number", "This call came with no number, so there is nothing to block.");
+		if (c.urgent) refuse(409, "urgent_call", "This call was urgent, so its number is not blocked from it.");
+		const first = !this.blocked.has(c.from);
+		this.blocked.add(c.from);
+		if (first && c.ended_at !== null && !this.spamCalls.has(c.id)) this.spamCalls.set(c.id, "blocked_number");
+		return this.wait({ blocked: true, first, spam: this.spamOf(c) });
+	}
+	async unblockNumber(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		if (c.from === null) refuse(422, "no_number", "This call came with no number, so there is nothing to block.");
+		const first = this.blocked.delete(c.from);
+		if (first) for (const x of this.state.calls) if (x.from === c.from && this.spamCalls.get(x.id) === "blocked_number") this.spamCalls.delete(x.id);
+		return this.wait({ blocked: false, first, spam: this.spamOf(c) });
+	}
+	async callNotSpam(callId: string): Promise<SpamActionResult> {
+		const c = this.spamCall(callId);
+		const first = this.spamCalls.delete(c.id);
+		return this.wait({ cleared: true as const, first, spam: this.spamOf(c) });
 	}
 
 	async contacts(q?: string) {
@@ -710,10 +747,10 @@ export class MockGandalf implements GandalfApi {
 		const now = this.now();
 		return this.wait({
 			leads: [
-				{ id: U(401), created_at: iso(now, -180), kind: "service", status: "new", contact: "Marco Bellini", job_type: "Basement finishing", where: "Scarborough", when: "Before March", budget: "About $35,000", details: "600 sq ft, wants a bathroom rough-in too.", verified: true, call_id: null },
-				{ id: U(402), created_at: iso(now, -100), kind: "service", status: "contacted", contact: "Priya Raman", job_type: "Leak repair", where: "112 Ferncliff Road", when: "Today", budget: null, details: "Water stain spreading under the upstairs bathroom.", verified: true, call_id: U(501) },
-				{ id: U(403), created_at: iso(now, -2900), kind: "service", status: "new", contact: null, job_type: null, where: null, when: null, budget: null, details: "Missed call, no message.", verified: false, call_id: U(506) },
-				{ id: U(404), created_at: iso(now, -4300), kind: "product", status: "won", contact: "Hannah Cho", job_type: "Quartz offcut", where: null, when: null, budget: "$300", details: "Asked to hold the grey offcut.", verified: true, call_id: null },
+				{ id: U(401), created_at: iso(now, -180), kind: "service", status: "new", contact: "Marco Bellini", job_type: "Basement finishing", where: "Scarborough", when: "Before March", budget: "About $35,000", details: "600 sq ft, wants a bathroom rough-in too.", verified: true, call_id: null, source: "homestars", source_words: "HomeStars" },
+				{ id: U(402), created_at: iso(now, -100), kind: "service", status: "contacted", contact: "Priya Raman", job_type: "Leak repair", where: "112 Ferncliff Road", when: "Today", budget: null, details: "Water stain spreading under the upstairs bathroom.", verified: true, call_id: U(501), source: "phone", source_words: "Phone" },
+				{ id: U(403), created_at: iso(now, -2900), kind: "service", status: "new", contact: null, job_type: null, where: null, when: null, budget: null, details: "Missed call, no message.", verified: false, call_id: U(506), source: "phone", source_words: "Phone" },
+				{ id: U(404), created_at: iso(now, -4300), kind: "product", status: "won", contact: "Hannah Cho", job_type: "Quartz offcut", where: null, when: null, budget: "$300", details: "Asked to hold the grey offcut.", verified: true, call_id: null, source: null, source_words: "Unknown" },
 			],
 		});
 	}
