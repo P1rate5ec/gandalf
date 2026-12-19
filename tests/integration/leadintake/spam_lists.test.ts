@@ -1,4 +1,4 @@
-// Lane leadintake (D-188, FL-404/FL-405): a call screened as spam keeps its records, but its lead
+// Lane leadintake (D-188, FL-404): a call screened as spam keeps its records, but its lead
 // and tasks leave the owner's lists and reports, and it is never texted back. An urgent call is
 // never treated as spam, whatever its column says.
 import { afterEach, describe, expect, test } from "vitest";
