@@ -1,3 +1,4 @@
+import { payLinkHostsOf } from "./link_hosts.js";
 import type {
 	CheckoutRequest,
 	CheckoutSession,
@@ -9,6 +10,7 @@ import type {
 /** An in-memory payment provider for tests and the practice drive. No network, no money. */
 export class FakePayments implements PaymentPort {
 	readonly provider = "fake";
+	readonly link_hosts = payLinkHostsOf("fake");
 	readonly created: CheckoutRequest[] = [];
 	readonly expired: string[] = [];
 	/** Failures handed out before the next successes, first in first out. */

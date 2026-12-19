@@ -127,3 +127,29 @@ test("flagsSeen is the codes in order, or none", () => {
 		"other_link,asks_payment",
 	);
 });
+
+// FL-410: an invoice's pay link, exactly as stored, is read past; nothing else is.
+describe("trusted links", () => {
+	const url = "https://pay.example.test/c/cs_fake_0001";
+	const rules = { ...RULES, carries_document: true, trusted_links: [url] };
+	test("the exact address standing alone is not another link", () => {
+		expect(codes(`Pay online:\n${url}\nThanks.`, rules)).toEqual([]);
+	});
+	test.each([
+		[`${url}.evil.example`],
+		[`${url}x`],
+		[`x${url}`],
+		["https://pay.example.test/c/cs_fake_0002"],
+		[`${url} or https://evil.example/pay`],
+	])("%s is still flagged", (body) => {
+		expect(codes(body, rules)).toContain("other_link");
+	});
+	test("an address that is not https is never trusted", () => {
+		expect(
+			codes("http://pay.example.test/c/1", {
+				...rules,
+				trusted_links: ["http://pay.example.test/c/1"],
+			}),
+		).toEqual(["other_link"]);
+	});
+});

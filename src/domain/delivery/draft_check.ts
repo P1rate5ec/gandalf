@@ -33,6 +33,12 @@ export interface DraftRules {
 	readonly numbers: readonly string[];
 	/** It goes with an estimate, invoice, change order or purchase request of the office. */
 	readonly carries_document: boolean;
+	/**
+	 * Whole addresses that are not read as links (FL-410): an invoice's pay link exactly as stored
+	 * for this message, on its provider's checkout host. Only an address standing alone (spaces or
+	 * the ends around it) is read past; anything around or after it is still checked.
+	 */
+	readonly trusted_links?: readonly string[];
 }
 
 /** The worker's and the services' reason for a message that was flagged. */
@@ -124,19 +130,38 @@ const PAYMENT =
 const ending = (digits: string): string =>
 	mayBeCardAddress(digits) ? "" : ` (ending ${digits.slice(-4)})`;
 
+const escaped = (text: string): string =>
+	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The words with each trusted address that stands alone taken out. */
+function withoutTrusted(text: string, trusted: readonly string[]): string {
+	let rest = text;
+	for (const one of trusted) {
+		const link = one.normalize("NFKC");
+		if (!/^https:\/\/\S+$/.test(link)) continue;
+		rest = rest.replace(
+			new RegExp(`(?<=^|\\s)${escaped(link)}(?=\\s|$)`, "g"),
+			" ",
+		);
+	}
+	return rest;
+}
+
 /** Everything found in the words; none: nothing was. */
 export function checkDraft(body: string, rules: DraftRules): DraftFlag[] {
 	const text = body.normalize("NFKC");
 	const flags: DraftFlag[] = [];
 	const own = rules.hosts.flatMap((one) => hostOf(one) ?? []);
-	for (const host of linkedHosts(text)
+	// A trusted address is the provider's, not the message's own words: links and numbers read past it.
+	const words = withoutTrusted(text, rules.trusted_links ?? []);
+	for (const host of linkedHosts(words)
 		.filter((one) => !isOwnHost(one, own))
 		.slice(0, MAX_LINKS))
 		flags.push({
 			code: "other_link",
 			why: `It has a link to ${withoutCardNumbers(host).slice(0, 80)}, which is not your website or an allowed address.`,
 		});
-	const [number] = otherNumbers(text, rules.numbers);
+	const [number] = otherNumbers(words, rules.numbers);
 	if (number !== undefined)
 		flags.push({
 			code: "other_number",

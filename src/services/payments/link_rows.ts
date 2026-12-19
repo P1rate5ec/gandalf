@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { invoicePayLinks } from "../../db/schema.js";
-import type { ServiceDeps, Tx } from "../deps.js";
+import { isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import { withdrawMessage } from "../office/messages.js";
 
 /*
@@ -36,4 +36,29 @@ export async function cancelOpenPayLinks(
 		});
 	for (const link of closed) await withdrawMessage(tx, link.message_id);
 	return closed.map(({ provider, session_id }) => ({ provider, session_id }));
+}
+
+/**
+ * The pay link each of these messages was made for, as stored (FL-410): such a message carries
+ * its invoice, and its one checkout address is the provider's. Read for the eye, no lock.
+ */
+export async function payLinksOfMessages(
+	db: ServiceDeps["db"] | Tx,
+	message_ids: readonly string[],
+): Promise<Map<string, { provider: string; url: string }>> {
+	const found = new Map<string, { provider: string; url: string }>();
+	const ids = message_ids.filter((id) => isUuid(id));
+	if (ids.length === 0) return found;
+	const rows = await db
+		.select({
+			message_id: invoicePayLinks.messageId,
+			provider: invoicePayLinks.provider,
+			url: invoicePayLinks.url,
+		})
+		.from(invoicePayLinks)
+		.where(inArray(invoicePayLinks.messageId, ids));
+	for (const row of rows)
+		if (row.message_id !== null)
+			found.set(row.message_id, { provider: row.provider, url: row.url });
+	return found;
 }

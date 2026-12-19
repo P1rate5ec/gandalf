@@ -1,3 +1,4 @@
+import { payLinkHostsOf } from "./link_hosts.js";
 import {
 	type CheckoutRequest,
 	type CheckoutSession,
@@ -56,6 +57,7 @@ const failureOf = (status: number): PaymentFailure =>
 
 export class StripeCheckout implements PaymentPort {
 	readonly provider = "stripe";
+	readonly link_hosts = payLinkHostsOf("stripe");
 
 	constructor(private readonly options: StripeCheckoutOptions) {
 		if (!/^https:\/\/[^\s@]+$/.test(options.return_url))

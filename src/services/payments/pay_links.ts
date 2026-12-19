@@ -9,6 +9,7 @@ import {
 	outboundMessages,
 } from "../../db/schema.js";
 import type { PayLinkStatus } from "../../db/schema_payments.js";
+import { hostOf } from "../../domain/delivery/draft_check.js";
 import { payLinkMessage } from "../../domain/office/wording.js";
 import {
 	type PayLinkRefusal,
@@ -228,7 +229,12 @@ export async function createPayLink(
 		Promise.all(
 			ids.map((id) => port.expireCheckout(id).catch(() => undefined)),
 		);
-	if (!/^https:\/\/[\x21-\x7e]{1,2000}$/.test(url)) {
+	const host = hostOf(url);
+	if (
+		!/^https:\/\/[\x21-\x7e]{1,2000}$/.test(url) ||
+		host === undefined ||
+		!port.link_hosts.includes(host)
+	) {
 		await close([session_id]);
 		return refuse(
 			"not_allowed",

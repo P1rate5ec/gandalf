@@ -1,9 +1,11 @@
+import { payLinkHostsOf } from "../../adapters/payments/link_hosts.js";
 import type { BusinessConfig } from "../../config/business.js";
 import type { Settings } from "../../domain/automations/run/settings.js";
 import {
 	checkDraft,
 	type DraftFlag,
 	type DraftRules,
+	hostOf,
 } from "../../domain/delivery/draft_check.js";
 import type { ServiceDeps } from "../deps.js";
 import { readSettings } from "../follow_ups/context.js";
@@ -40,6 +42,22 @@ export interface DraftSubject {
 	/** The person's own numbers: where it goes, and what the contact list has. */
 	readonly own_numbers: readonly (string | null | undefined)[];
 	readonly carries_document: boolean;
+	/**
+	 * The invoice pay link this message was made for (invoice_pay_links.message_id), as stored
+	 * (FL-410). Its address is read past only when it is on its provider's checkout host.
+	 */
+	readonly pay_link?: { readonly provider: string; readonly url: string };
+}
+
+/** The stored pay-link address, when it is on its provider's own checkout host; else none. */
+function trustedPayLink(pay_link: DraftSubject["pay_link"]): string[] {
+	if (pay_link === undefined) return [];
+	const host = hostOf(pay_link.url);
+	return host !== undefined &&
+		pay_link.url.startsWith("https://") &&
+		payLinkHostsOf(pay_link.provider).includes(host)
+		? [pay_link.url]
+		: [];
 }
 
 /** One message, checked with settings already read. */
@@ -58,6 +76,7 @@ export function flagsWith(
 			),
 		],
 		carries_document: subject.carries_document,
+		trusted_links: trustedPayLink(subject.pay_link),
 	});
 }
 

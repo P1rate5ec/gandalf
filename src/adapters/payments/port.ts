@@ -44,6 +44,8 @@ export type PaymentResult<T> =
 export interface PaymentPort {
 	/** A short lower-case name kept with every link and event: "stripe", "fake". */
 	readonly provider: string;
+	/** The hosts its checkout pages live on (link_hosts.ts); a page elsewhere is not used. */
+	readonly link_hosts: readonly string[];
 	createCheckout(
 		request: CheckoutRequest,
 	): Promise<PaymentResult<CheckoutSession>>;

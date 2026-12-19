@@ -31,6 +31,7 @@ import {
 	sameDocument,
 	takeBackCarried,
 } from "../office/release.js";
+import { payLinksOfMessages } from "../payments/link_rows.js";
 import { learnFromApproved, learnFromEdit } from "./style_learn.js";
 
 /**
@@ -102,21 +103,23 @@ async function read(
 		.limit(200);
 	if (rows.length === 0) return [];
 	const settings = await readSettings(deps);
-	const carried = await readCarried(
-		deps,
-		rows.map(({ row }) => row.id),
-	);
-	return rows.map(({ row, name, supplier, phone, supplier_phone }) =>
-		waiting(
+	const ids = rows.map(({ row }) => row.id);
+	const carried = await readCarried(deps, ids);
+	const pay_links = await payLinksOfMessages(deps.db, ids);
+	return rows.map(({ row, name, supplier, phone, supplier_phone }) => {
+		const pay_link = pay_links.get(row.id);
+		return waiting(
 			row,
 			name ?? supplier,
 			flagsWith(deps.config, settings, {
 				body: row.body,
 				own_numbers: [row.toAddress, phone, supplier_phone],
-				carries_document: carried.has(row.id),
+				// A pay-link message carries its invoice (FL-410).
+				carries_document: carried.has(row.id) || pay_link !== undefined,
+				...(pay_link === undefined ? {} : { pay_link }),
 			}),
-		),
-	);
+		);
+	});
 }
 
 export const listWaitingMessages = (
@@ -260,12 +263,15 @@ export async function approveOutboundMessage(
 		)
 			throw new Undo({ code: "holds_card" });
 		// D-179: a flagged message takes only a yes that was shown why, as it is found now.
+		const pay_link = (await payLinksOfMessages(tx, [row.id])).get(row.id);
 		const flags = await draftFlags(
 			{ ...deps, db: tx },
 			{
 				body: row.body,
 				own_numbers: [row.toAddress, ...person.numbers],
-				carries_document: carried !== undefined,
+				// A pay-link message carries its invoice (FL-410).
+				carries_document: carried !== undefined || pay_link !== undefined,
+				...(pay_link === undefined ? {} : { pay_link }),
 			},
 		);
 		const found = flagsSeen(flags);
