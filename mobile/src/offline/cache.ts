@@ -2,7 +2,7 @@ import type { LoadedPhoto } from "../api/types";
 import type { SealedStore } from "./store";
 
 // The read cache (lane field, D-168): the last answer the computer gave for the places the owner
-// needs in the field (who he is and the business's time zone, Today, Inbox and its threads, Jobs and each job with its notes, Contacts and
+// needs in the field (who he is and the business's time zone, Today, Inbox and its threads, Jobs and each job with its notes, checklist and time (lane jobsched), Contacts and
 // each contact, Tasks, Alerts), and the job and stock photos already seen. Shown only while the
 // computer can't be reached, always with "Offline, last updated …". Sealed at rest (store.ts);
 // cleared on unpair.
@@ -10,7 +10,7 @@ import type { SealedStore } from "./store";
 export type Cached<T> = { data: T; saved_at: string };
 
 /** The answers kept: one name per place, ids as the computer gives them. */
-const KEPT = /^(me|today|inbox|jobs|contacts|tasks|alerts|(thread|job|job_notes|contact):[A-Za-z0-9_-]{1,80})$/;
+const KEPT = /^(me|today|inbox|jobs|contacts|tasks|alerts|(thread|job|job_notes|job_checklist|job_time|contact):[A-Za-z0-9_-]{1,80})$/;
 
 /** At most this many photos are kept; the least recently seen go first. */
 export const PHOTOS_KEPT = 40;

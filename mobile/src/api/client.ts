@@ -79,6 +79,7 @@ import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } fro
 import { bytesToBase64 } from "../lib/base64";
 import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
+import type { ChecklistAdded, ChecklistTicked, ClockedIn, ClockedOut, JobChecklist, JobTime, TimeEntry } from "./jobsched";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
 
@@ -472,6 +473,43 @@ export class GandalfClient implements GandalfApi {
 	}
 	addJobNote(jobId: string, text: string, source: NoteSource, opts?: Replay) {
 		return this.request<JobNoteAdded>("POST", `/jobs/${enc(jobId)}/notes`, { text, source }, undefined, opts);
+	}
+	// --- jobsched (D-185, D-186): a job's checklist and time ------------------------------------
+	jobChecklist(jobId: string) {
+		return this.request<JobChecklist>("GET", `/jobs/${enc(jobId)}/checklist`);
+	}
+	addChecklistItem(jobId: string, label: string, opts?: Replay) {
+		return this.request<ChecklistAdded>("POST", `/jobs/${enc(jobId)}/checklist`, { label }, undefined, opts);
+	}
+	tickChecklistItem(jobId: string, itemId: string, done: boolean, at: string, opts?: Replay) {
+		return this.request<ChecklistTicked>("POST", `/jobs/${enc(jobId)}/checklist/${enc(itemId)}/tick`, { done, at }, undefined, opts);
+	}
+	reorderChecklist(jobId: string, itemIds: string[]) {
+		return this.request<{ job_id: string; count: number }>("POST", `/jobs/${enc(jobId)}/checklist/order`, { item_ids: itemIds });
+	}
+	removeChecklistItem(jobId: string, itemId: string) {
+		return this.request<{ item_id: string; job_id: string; removed: true }>("POST", `/jobs/${enc(jobId)}/checklist/${enc(itemId)}/remove`, {});
+	}
+	saveChecklistTemplate(jobId: string) {
+		return this.request<{ job_type: string; lines: number }>("POST", `/jobs/${enc(jobId)}/checklist/template/save`, {});
+	}
+	applyChecklistTemplate(jobId: string) {
+		return this.request<{ job_id: string; added: number }>("POST", `/jobs/${enc(jobId)}/checklist/template/apply`, {});
+	}
+	jobTime(jobId: string) {
+		return this.request<JobTime>("GET", `/jobs/${enc(jobId)}/time`);
+	}
+	clockIn(jobId: string, at: string, opts?: Replay) {
+		return this.request<ClockedIn>("POST", `/jobs/${enc(jobId)}/time/clock-in`, { at }, undefined, opts);
+	}
+	clockOut(jobId: string, at: string, opts?: Replay) {
+		return this.request<ClockedOut>("POST", `/jobs/${enc(jobId)}/time/clock-out`, { at }, undefined, opts);
+	}
+	editTimeEntry(jobId: string, entryId: string, startedAt: string, endedAt: string | null) {
+		return this.request<TimeEntry>("POST", `/jobs/${enc(jobId)}/time/${enc(entryId)}/edit`, { started_at: startedAt, ended_at: endedAt });
+	}
+	removeTimeEntry(jobId: string, entryId: string) {
+		return this.request<{ entry_id: string; job_id: string; removed: true }>("POST", `/jobs/${enc(jobId)}/time/${enc(entryId)}/remove`, {});
 	}
 	stockRequests(status?: StockRequestStatus) {
 		const q = status ? `?status=${enc(status)}` : "";

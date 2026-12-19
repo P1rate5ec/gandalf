@@ -5,6 +5,7 @@
 
 import { amountText, containsCardNumber, minorDigits } from "../lib/format";
 import { JOB_NOTE_MAX, type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
+import { MockJobsched } from "./mockJobsched";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MockConnections } from "./mockConnections";
@@ -156,6 +157,7 @@ export class MockGandalf implements GandalfApi {
 	private readonly onboard: MockOnboard;
 	private readonly liveDesk: MockLiveCalls;
 	private readonly reviewDesk: MockReviews;
+	private readonly jobWork: MockJobsched;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
@@ -163,6 +165,9 @@ export class MockGandalf implements GandalfApi {
 		this.state = seed(this.now());
 		this.links = new MockConnections(this.now);
 		this.reviewDesk = new MockReviews(this.now, this.links);
+		// Practice job types (fictional): the two remodels share one, so a saved checklist can be tried.
+		const TYPES: Record<string, string> = { j_okafor: "remodel", j_cho: "remodel" };
+		this.jobWork = new MockJobsched(this.now, (id) => (JOBS(this.now()).some((j) => j.id === id) ? (TYPES[id] ?? null) : undefined));
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
 		this.onboard = new MockOnboard(this.now);
@@ -369,6 +374,50 @@ export class MockGandalf implements GandalfApi {
 			this.event();
 			return this.wait({ note_id: note.id, job_id: jobId, at: note.at });
 		});
+	}
+
+	// jobsched (D-185, D-186): src/api/mockJobsched.ts. The four queueable changes take a replay key.
+	async jobChecklist(jobId: string) {
+		return this.wait(this.jobWork.checklist(jobId));
+	}
+	addChecklistItem(jobId: string, label: string, opts?: Replay) {
+		return this.replayed(opts, `checklist:${jobId}:${label}`, async () => this.wait(this.jobWork.add(jobId, label)));
+	}
+	tickChecklistItem(jobId: string, itemId: string, done: boolean, at: string, opts?: Replay) {
+		return this.replayed(opts, `tick:${jobId}:${itemId}:${done}:${at}`, async () => this.wait(this.jobWork.tick(jobId, itemId, done, at)));
+	}
+	async reorderChecklist(jobId: string, itemIds: string[]) {
+		await this.wait(null);
+		return this.jobWork.reorder(jobId, itemIds);
+	}
+	async removeChecklistItem(jobId: string, itemId: string) {
+		await this.wait(null);
+		return this.jobWork.remove(jobId, itemId);
+	}
+	async saveChecklistTemplate(jobId: string) {
+		await this.wait(null);
+		return this.jobWork.saveTemplate(jobId);
+	}
+	async applyChecklistTemplate(jobId: string) {
+		await this.wait(null);
+		return this.jobWork.applyTemplate(jobId);
+	}
+	async jobTime(jobId: string) {
+		return this.wait(this.jobWork.time(jobId));
+	}
+	clockIn(jobId: string, at: string, opts?: Replay) {
+		return this.replayed(opts, `clock_in:${jobId}:${at}`, async () => this.wait(this.jobWork.clockIn(jobId, at)));
+	}
+	clockOut(jobId: string, at: string, opts?: Replay) {
+		return this.replayed(opts, `clock_out:${jobId}:${at}`, async () => this.wait(this.jobWork.clockOut(jobId, at)));
+	}
+	async editTimeEntry(jobId: string, entryId: string, startedAt: string, endedAt: string | null) {
+		await this.wait(null);
+		return this.jobWork.edit(jobId, entryId, startedAt, endedAt);
+	}
+	async removeTimeEntry(jobId: string, entryId: string) {
+		await this.wait(null);
+		return this.jobWork.removeEntry(jobId, entryId);
 	}
 
 	private async wait<T>(value: T): Promise<T> {
