@@ -18,10 +18,13 @@ import {
 	type InvoiceKind,
 	type InvoiceState,
 	PAYMENT_METHODS,
+	type PAYMENT_RECORDERS,
+	type RECORDED_PAYMENT_METHODS,
 	type TaxStatus,
 } from "../../domain/office/vocabulary.js";
 import { invoiceMessage, lineWords } from "../../domain/office/wording.js";
 import { parseDecimalMoney } from "../../domain/pricing/index.js";
+import { recordAudit } from "../audit.js";
 import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import {
 	auditOwner,
@@ -30,6 +33,7 @@ import {
 	type OwnerResult,
 	refuse,
 } from "../follow_ups/owner_common.js";
+import { cancelOpenPayLinks } from "../payments/link_rows.js";
 import { endOfDay, wordsOf } from "./days.js";
 import { LIVE_FINAL, standsBefore, takenOffBy } from "./invoice_credits.js";
 import { type PricedLine, readLines } from "./lines.js";
@@ -177,7 +181,10 @@ export async function getInvoice(
 	};
 }
 
-async function lock(tx: Tx, id: string): Promise<Row | undefined> {
+export async function lockInvoice(
+	tx: Tx,
+	id: string,
+): Promise<Row | undefined> {
 	if (!isUuid(id)) return undefined;
 	const [row] = await tx
 		.select()
@@ -316,7 +323,7 @@ export async function issueInvoice(
 	const { channel } = input;
 	const by_owner = input.by_owner === true || !isWritten(channel);
 	return undoable<InvoiceSent>(deps, async (tx, txDeps, must) => {
-		const row = await lock(tx, input.invoice_id);
+		const row = await lockInvoice(tx, input.invoice_id);
 		if (row === undefined) return NONE();
 		const stale = changed(row, input);
 		if (stale !== undefined) return stale;
@@ -394,7 +401,7 @@ export async function voidInvoice(
 	input: SeenInvoice,
 ): Promise<OwnerResult<{ invoice_id: string }>> {
 	return inTransaction(deps, async (tx) => {
-		const row = await lock(tx, input.invoice_id);
+		const row = await lockInvoice(tx, input.invoice_id);
 		if (row === undefined) return NONE();
 		const stale = changed(row, input);
 		if (stale !== undefined) return stale;
@@ -412,6 +419,7 @@ export async function voidInvoice(
 			);
 		/* Not yet gone: it must not go now. */
 		await withdrawMessage(tx, row.messageId);
+		await cancelOpenPayLinks(tx, deps, row.id);
 		const at = deps.clock.now();
 		await tx
 			.update(invoices)
@@ -465,7 +473,7 @@ export async function recordPayment(
 	if (end.getTime() - 24 * 3_600_000 > at.getTime())
 		return refuse("invalid_input", "That day has not come yet.");
 	return inTransaction(deps, async (tx, txDeps) => {
-		const row = await lock(tx, data.invoice_id);
+		const row = await lockInvoice(tx, data.invoice_id);
 		if (row === undefined || (data.number ?? row.number) !== row.number)
 			return NONE();
 		if (
@@ -485,37 +493,73 @@ export async function recordPayment(
 				"invalid_transition",
 				"Only an issued invoice that is not fully paid takes a payment.",
 			);
-		const paid = row.paidMinor + amount.value;
-		if (paid > row.totalMinor)
+		if (row.paidMinor + amount.value > row.totalMinor)
 			return refuse("invalid_input", "That is more than is still owed.");
-		const payment_id = txDeps.ids.uuid();
-		await tx.insert(payments).values({
-			id: payment_id,
-			invoiceId: row.id,
-			amountMinor: amount.value,
-			currency: row.currency,
-			method: data.method,
-			receivedAt: received,
-			recordedBy: OWNER,
-			createdAt: at,
-		});
-		const state = invoiceStateFor(row.totalMinor, paid);
-		await tx
-			.update(invoices)
-			.set({
-				paidMinor: paid,
-				state,
-				closedAt: state === "paid" ? at : null,
-				updatedAt: at,
-			})
-			.where(eq(invoices.id, row.id));
-		await auditOwner(tx, deps, "payment_recorded", "invoice", row.id, {
-			payment_id,
+		const put = await putPayment(tx, txDeps, row, {
 			amount_minor: amount.value,
 			method: data.method,
+			received_at: received,
+			recorded_by: OWNER,
 		});
-		return done({ payment_id, state, due_minor: row.totalMinor - paid });
+		// D-181: the balance changed, so a pay link for the old balance asks for too much.
+		await cancelOpenPayLinks(tx, txDeps, row.id);
+		return done(put);
 	});
+}
+
+/**
+ * One payment row on a locked, owed invoice, and the invoice's paid amount and state with it. The
+ * one place a payment is put on an invoice: the owner's record, and (D-181) a provider's signed
+ * event for a hosted page, which is recorded exactly as the owner's is. The caller has checked
+ * that it is owed and not more than is owed.
+ */
+export async function putPayment(
+	tx: Tx,
+	deps: ServiceDeps,
+	row: Row,
+	input: {
+		amount_minor: number;
+		method: (typeof RECORDED_PAYMENT_METHODS)[number];
+		received_at: Date;
+		recorded_by: (typeof PAYMENT_RECORDERS)[number];
+	},
+): Promise<{ payment_id: string; state: string; due_minor: number }> {
+	const at = deps.clock.now();
+	const paid = row.paidMinor + input.amount_minor;
+	const payment_id = deps.ids.uuid();
+	await tx.insert(payments).values({
+		id: payment_id,
+		invoiceId: row.id,
+		amountMinor: input.amount_minor,
+		currency: row.currency,
+		method: input.method,
+		receivedAt: input.received_at,
+		recordedBy: input.recorded_by,
+		createdAt: at,
+	});
+	const state = invoiceStateFor(row.totalMinor, paid);
+	await tx
+		.update(invoices)
+		.set({
+			paidMinor: paid,
+			state,
+			closedAt: state === "paid" ? at : null,
+			updatedAt: at,
+		})
+		.where(eq(invoices.id, row.id));
+	await recordAudit(tx, {
+		actor_type: input.recorded_by === OWNER ? "owner" : "system",
+		action: "payment_recorded",
+		entity_type: "invoice",
+		entity_id: row.id,
+		data: {
+			payment_id,
+			amount_minor: input.amount_minor,
+			method: input.method,
+		},
+		at,
+	});
+	return { payment_id, state, due_minor: row.totalMinor - paid };
 }
 
 /** Takes one recorded payment back, whole, with a row of its own. */
@@ -532,7 +576,7 @@ export async function reversePayment(
 			.where(eq(payments.id, input.payment_id));
 		if (wrong === undefined || wrong.reversesId !== null)
 			return refuse("not_found", "There is no such payment.");
-		const row = await lock(tx, wrong.invoiceId);
+		const row = await lockInvoice(tx, wrong.invoiceId);
 		if (row === undefined) return NONE();
 		const [already] = await tx
 			.select({ id: payments.id })
@@ -572,7 +616,7 @@ export async function setInvoiceDisputed(
 	input: { invoice_id: string; disputed: boolean },
 ): Promise<OwnerResult<{ invoice_id: string }>> {
 	return inTransaction(deps, async (tx) => {
-		const row = await lock(tx, input.invoice_id);
+		const row = await lockInvoice(tx, input.invoice_id);
 		if (row === undefined) return NONE();
 		const at = deps.clock.now();
 		await tx

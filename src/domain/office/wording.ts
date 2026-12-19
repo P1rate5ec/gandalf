@@ -78,6 +78,28 @@ export function invoiceMessage(input: {
 	].join("\n");
 }
 
+/**
+ * The message that carries a pay link (D-181). The amount is pricing's (what is still owed), the
+ * address is the provider's hosted page, and the day it stops working is said. It waits for the
+ * owner's yes like every other message.
+ */
+export function payLinkMessage(input: {
+	readonly business: string | undefined;
+	readonly number: number;
+	readonly amount_minor: number;
+	readonly currency: string;
+	readonly url: string;
+	/** Words for when the page stops taking a payment; null when no timezone is configured. */
+	readonly until: string | null;
+}): string {
+	return [
+		`${from(input.business)}you can pay invoice no. ${input.number} online, ${formatMoneyForSpeech(input.amount_minor, input.currency)} ${input.currency} still owed:`,
+		input.url,
+		...(input.until === null ? [] : [`The link works until ${input.until}.`]),
+		"The card is typed on the payment page only. Please never send a card number by message.",
+	].join("\n");
+}
+
 export function purchaseRequestMessage(input: {
 	readonly business: string | undefined;
 	readonly number: number;

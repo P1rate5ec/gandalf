@@ -5,6 +5,7 @@ import Fastify, {
 	type FastifyRequest,
 } from "fastify";
 import type { EstimateDrafter } from "../../adapters/estimate_drafter/port.js";
+import type { PaymentPort } from "../../adapters/payments/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
@@ -108,6 +109,8 @@ export interface PhoneApiDeps {
 	readonly practice?: PracticeRunner | undefined;
 	/** "Draft it for me" (OWNER_ESTIMATE_DRAFTER, lane quotes, D-166); absent: drafting is off. */
 	readonly drafter?: EstimateDrafter | undefined;
+	/** Online payment by link (PAYMENTS_PROVIDER, lane payments, D-181); absent: "Send pay link" is off. */
+	readonly payments?: PaymentPort | undefined;
 }
 
 /**

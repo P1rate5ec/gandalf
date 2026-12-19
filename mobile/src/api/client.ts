@@ -34,6 +34,8 @@ import type {
 	Money,
 	MoneyView,
 	OwnerAlert,
+	PayLink,
+	PayLinkChannel,
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
@@ -436,6 +438,17 @@ export class GandalfClient implements GandalfApi {
 	}
 	disputeInvoice(id: string, disputed: boolean) {
 		return this.request<{ invoice_id: string }>("POST", `/invoices/${enc(id)}/dispute`, { disputed });
+	}
+	sendPayLink(id: string, seen: SeenInvoice, balanceMinor: number, channel: PayLinkChannel) {
+		return this.request<{ invoice_id: string; link_id: string; message_id: string; amount: Money; expires_at: string }>("POST", `/invoices/${enc(id)}/pay-link`, {
+			total_minor: seen.total_minor,
+			number: seen.number,
+			balance_minor: balanceMinor,
+			channel,
+		});
+	}
+	payLinkSeen(id: string) {
+		return this.request<{ seen: number }>("POST", `/invoices/${enc(id)}/pay-link/seen`, {});
 	}
 	stockItem(id: string) {
 		return this.request<StockDetail>("GET", `/stock/${enc(id)}`);

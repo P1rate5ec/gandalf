@@ -40,6 +40,7 @@ describe("the words of a push", () => {
 			"reminder",
 			"answer",
 			"brief",
+			"payment",
 		] as const)
 			expect(
 				ALLOWED_BODIES.some((re) => re.test(wordsFor([s(kind)]).body)),

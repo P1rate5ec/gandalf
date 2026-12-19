@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
-import type { DocChannel, Invoice, PaymentMethod, SeenInvoice } from "../api/types";
+import type { DocChannel, Invoice, PayLink, PayLinkChannel, PaymentMethod, SeenInvoice } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import type { BiometricResult } from "../lib/biometric";
@@ -32,6 +32,36 @@ const DUE: { value: string; label: string }[] = [
 
 const seenOf = (i: Invoice): SeenInvoice => ({ total_minor: i.total.minor, number: i.number });
 
+const LINK_CHANNELS: { value: PayLinkChannel; label: string }[] = [
+	{ value: "sms", label: "Text" },
+	{ value: "email", label: "Email" },
+];
+
+/** The pay link's state in plain words (contract section "payments", D-181). */
+export function payLinkWords(link: PayLink, tz: string): { title: string; detail: string; tone: "plain" | "good" | "danger" } {
+	const amount = link.amount ? formatMoney(link.amount) : "";
+	switch (link.state) {
+		case "waiting":
+			return { title: "Pay link waiting in Approve", detail: `For ${amount}. Nothing goes out until you approve it.`, tone: "plain" };
+		case "approved":
+			return { title: "Pay link approved", detail: `For ${amount}. It goes out when sending is on.`, tone: "plain" };
+		case "sent":
+			return { title: "Pay link sent", detail: `For ${amount}${link.expires_at ? `, works until ${formatDay(link.expires_at, tz)}` : ""}.`, tone: "plain" };
+		case "expired":
+			return { title: "Pay link expired", detail: "Not paid on it. You can send a new one.", tone: "plain" };
+		case "paid_online":
+			return { title: "Paid online", detail: `${amount} came in on the pay link and is recorded below.`, tone: "good" };
+		case "paid_unapplied":
+			return {
+				title: "Paid online, not recorded",
+				detail: `${amount} came in on the pay link but was not put on this invoice (it changed, or was paid another way). Check it at the payment provider.`,
+				tone: "danger",
+			};
+		default:
+			return { title: "No pay link", detail: "The customer pays by card on the payment provider's page; no card ever reaches Gandalf.", tone: "plain" };
+	}
+}
+
 export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const invoiceId = String(id ?? "");
@@ -42,13 +72,19 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 	const live = useLive();
 	const r = useResource((x) => x.invoice(invoiceId), invoiceId);
 	const act = useAct({ confirm, onDone: () => void r.refresh() });
-	const [sheet, setSheet] = useState<"pay" | "issue" | null>(null);
+	const [sheet, setSheet] = useState<"pay" | "issue" | "link" | null>(null);
+	const [linkChannel, setLinkChannel] = useState<PayLinkChannel>("sms");
 	const [amount, setAmount] = useState("");
 	const [method, setMethod] = useState<PaymentMethod>("e_transfer");
 	const [due, setDue] = useState("15");
 	const [channel, setChannel] = useState<DocChannel>("email");
 	const [disputing, setDisputing] = useState(false);
 	const i = r.data;
+	// Money that came in on a pay link is news until the invoice is opened (D-182).
+	const unseen = i?.pay_link && !i.pay_link.seen ? i.id : null;
+	useEffect(() => {
+		if (unseen) void api.payLinkSeen(unseen).catch(() => undefined);
+	}, [api, unseen]);
 	const parsed = i ? parseAmount(amount, i.total.currency) : null;
 
 	const facts = (x: Invoice) => `Invoice ${x.number} · ${x.contact ?? "No customer named"}\nTotal ${formatMoney(x.total)} · owed ${formatMoney(x.balance)}`;
@@ -98,6 +134,24 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 					const res = await api.issueInvoice(x.id, seenOf(x), day, channel, byOwner(channel));
 					void live.refreshApprovals();
 					return res.message_id ? "The invoice's message is waiting in Approve. Nothing went out yet." : me?.simulation ? "Issued. Simulation: nothing real was sent." : "Issued.";
+				},
+			}),
+		);
+	};
+
+	const sendLink = (x: Invoice) => {
+		setSheet(null);
+		const how = LINK_CHANNELS.find((c) => c.value === linkChannel)?.label.toLowerCase() ?? linkChannel;
+		afterSheet(() =>
+			act.ask({
+				title: "Send a pay link?",
+				detail: `${facts(x)}\nA payment page for ${formatMoney(x.balance)}, by ${how}. The customer types the card on the payment provider's page only. The message waits in Approve; nothing goes out until you approve it.`,
+				confirmLabel: `Pay link for ${formatMoney(x.balance)}`,
+				faceId: true,
+				run: async () => {
+					await api.sendPayLink(x.id, seenOf(x), x.balance.minor, linkChannel);
+					void live.refreshApprovals();
+					return "The pay link's message is waiting in Approve. Nothing went out yet.";
 				},
 			}),
 		);
@@ -158,6 +212,25 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 								<Button label="Issue to customer" icon="paper-plane-outline" onPress={() => setSheet("issue")} busy={act.busy} testID="invoice-issue" />
 							) : null}
 							{open ? <Button label="Record a payment" kind="good" icon="cash-outline" onPress={() => openPay(i)} busy={act.busy} testID="invoice-pay" /> : null}
+							{i.pay_link ? (
+								<Card tone={payLinkWords(i.pay_link, tz).tone === "danger" ? "danger" : "plain"}>
+									<Txt variant="small" muted>
+										Online payment
+									</Txt>
+									<Txt testID="invoice-pay-link-state">{payLinkWords(i.pay_link, tz).title}</Txt>
+									<Txt muted>{payLinkWords(i.pay_link, tz).detail}</Txt>
+									{open && i.pay_link.available && !i.disputed && minorDigits(i.total.currency) === 2 ? (
+										<Button
+											label={i.pay_link.state === "none" || i.pay_link.state === "expired" ? "Send pay link" : "Send a new pay link"}
+											kind="secondary"
+											icon="card-outline"
+											onPress={() => setSheet("link")}
+											busy={act.busy}
+											testID="invoice-send-pay-link"
+										/>
+									) : null}
+								</Card>
+							) : null}
 							<View style={{ flexDirection: "row", gap: space.s }}>
 								{i.state !== "draft" && i.state !== "void" ? (
 									<Button label={i.disputed ? "Clear dispute" : "Mark disputed"} kind="secondary" icon="flag-outline" onPress={() => void dispute(i)} busy={disputing} style={{ flex: 1 }} testID="invoice-dispute" />
@@ -216,6 +289,11 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 				<Chips label="Due" value={due} onChange={setDue} options={DUE} testID="issue-due" />
 				<Chips label="How it goes" value={channel} onChange={setChannel} options={DOC_CHANNELS} testID="issue-channel" />
 				<Button label="Next" icon="arrow-forward" onPress={() => i && issue(i)} testID="issue-next" />
+				<Button label="Cancel" kind="secondary" onPress={() => setSheet(null)} />
+			</Sheet>
+			<Sheet visible={sheet === "link"} title="Send a pay link" detail={i ? `A payment page for ${formatMoney(i.balance)}, what is still owed. A newer link replaces an older one.` : undefined} onClose={() => setSheet(null)}>
+				<Chips label="How it goes" value={linkChannel} onChange={setLinkChannel} options={LINK_CHANNELS} testID="pay-link-channel" />
+				<Button label="Next" icon="arrow-forward" onPress={() => i && sendLink(i)} testID="pay-link-next" />
 				<Button label="Cancel" kind="secondary" onPress={() => setSheet(null)} />
 			</Sheet>
 			{act.sheets}
