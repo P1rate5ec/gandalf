@@ -215,6 +215,7 @@ describe("the job screen's clock", () => {
 		try {
 			await renderScreen(<JobScreen />, mock);
 			expect(await screen.findByTestId("clock-total")).toHaveTextContent("Total on this job: 0 min");
+			await waitFor(() => expect(screen.getByTestId("clock-in")).toBeEnabled());
 			await fireEvent.press(screen.getByTestId("clock-in"));
 			expect(await screen.findByTestId("clock-face")).toHaveTextContent("0:00:00");
 			expect(screen.getByTestId("clock-since")).toHaveTextContent("Running since 10:00 a.m.");
