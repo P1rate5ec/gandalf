@@ -46,12 +46,12 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | Warm transfer to owner, urgent-keyword escalation | Most; Marlie texts on-call tech | Transfer on "burst pipe", emergencies | Have: emergency lexicon, owner alerts, fallback transfer | **P0** (urgent push + call back) |
 | Missed-call text-back | Allo, Jobber, Quo | Auto text to callers who hang up | Partial: text channel has no provider yet | **P0** |
 | SMS/text conversations with customers | Most | Two-way text inbox | Partial: text channel, no provider | **P0** (inbox) |
-| Spam filtering, spam not billed | Rosie, Upfirst, Smith.ai | Screen robocalls | Partial: not-an-inquiry handling | P1 |
+| Spam filtering, spam not billed | Rosie, Upfirst, Smith.ai | Screen robocalls | Built, tested in simulation (D-188, 2026-12-19): rule-based spam screening after the call (blocked numbers, repeat empty calls, phrases), never for an urgent call; block / unblock / not spam from the phone | P1 |
 | Multilingual (English + Spanish, some French) | Most | Caller's language | Partial: other-language handling | P1 |
 | Train from website URL, live in minutes | Rosie, Upfirst, Marlie | Paste URL, agent learns | Built, tested in simulation (D-164, 2026-12-13): the owner gives his URL (phone, desktop Setup page, `pnpm onboard --website`); a few pages are read safely and each fact is shown with its page and words for him to accept or reject; nothing is learned without his yes. Off on a computer until `ONBOARD_WEBSITE=on` | **P0** onboarding pattern |
 | Test call from the app | Quo | Call your own agent to try it | Built, tested in simulation (D-164): More > Setup > Practice call runs a scripted practice conversation on the computer and shows it line by line, labelled practice. Not a phone call: no carrier is involved | **P0** |
 | Caller memory (knows repeat customers) | Allo, Avoca | Recognises returning callers | Have: caller id + contacts | P1 |
-| Service-area check, trip-fee quote | Marlie | Checks address, quotes fee | Partial: service area in config, pricing in domain | P1 |
+| Service-area check, trip-fee quote | Marlie | Checks address, quotes fee | Built, tested in simulation (D-188, 2026-12-19): the receptionist checks a postal code or town against the configured area and states a trip fee only from pricing; unknown until the owner configures it (FL-407) | P1 |
 | Human answering-service backup | Smith.ai, Ruby, Abby | Live agent when AI can't | Gap (fallback is callback/voicemail) | P2 |
 | Web chat widget | Avoca, Podium, GHL | Same agent on website | Partial: site server | P2 |
 | Pick a voice / voice cloning | Upfirst (40+ voices), Sameday | Choose agent voice | Gap | P2 |
@@ -67,7 +67,7 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | Quote follow-up when client goes quiet | Myco, Jobber, Avoca | Auto nudge after N days | Have: quote follow-up builders | **P0** |
 | Appointment reminders, confirmations, no-show rebooking | Myco, Jobber, most FSM | Day-before text, reschedule | Have: visit follow-ups, appointment changes | **P0** |
 | Invoices and invoice chasing | Myco (QuickBooks), Jobber, Housecall Pro | Flag overdue, prepare reminders | Have: invoice follow-up builders, money tools | **P0** |
-| Take card payments, tap-to-pay, auto-pay | Jobber, Housecall Pro, Podium | Pay link or tap phone | Gap (card data must never reach model) | P1 (via payment adapter) |
+| Take card payments, tap-to-pay, auto-pay | Jobber, Housecall Pro, Podium | Pay link or tap phone | Built, tested in simulation (D-181, D-182, 2026-12-19): pay link for an invoice through a payment adapter (hosted checkout, off until Bobby sets it up, `docs/runbooks/payments.md`), sent through Approve, signed webhook records the payment; no tap-to-pay or auto-pay | P1 (via payment adapter) |
 | Customer financing | Housecall Pro (Klarna, Wisetack) | Offer financing on quote | Gap | P2 |
 | QuickBooks / FreshBooks sync | Myco, Jobber, Housecall Pro | Two-way accounting sync | Gap | P1 |
 | Scheduling, dispatch, job checklists, time tracking | Jobber, Housecall Pro, Workiz, ServiceTitan | Calendar, assign crew | Partial: jobs, scheduling, calendar domain; since 2026-12-19 (lane jobsched, simulation only) per-job checklists with saved lists by job type and the owner's own clock (in/out, running timer, total, audited corrections) on the phone's job screen and the office job page. No crew record, so no crew assignment or crew time (FL-392); no dispatch board (FL-396) | P1 |
@@ -75,7 +75,7 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | Job photos, upload retry on weak signal | Housecall Pro, Jobber | Camera into job, queued upload | Have: lead photos, photo store | **P0** (camera + offline queue) |
 | Review requests after the job | Myco, Sameday, Jobber add-on, Podium | Thank-you text with review link | Have: review follow-up builders | **P0** |
 | Reply to Google reviews with approval | Myco, Podium, Thryv, GHL | Draft reply, approve | Gap | P1 |
-| Lead ingestion from Yelp/Angi/web forms | Workiz | Parses lead emails | Partial: intake service | P1 |
+| Lead ingestion from Yelp/Angi/web forms | Workiz | Parses lead emails | Built, tested in simulation (D-187, 2026-12-19): lead emails from HomeStars, Angi, Yelp, Thumbtack, Houzz, Google Local Services and website forms become leads with their source; layouts not yet checked against real emails (FL-400) | P1 |
 | Marketing campaigns, social posts, newsletters | Myco connectors, Jobber add-on, GHL, Podium | Approve each post | Partial: owner campaigns in follow-ups | P2 |
 | Reporting / owner analytics | ServiceTitan, Jobber, Housecall Pro | Dashboards, custom reports | Partial: owner console | P1 |
 
@@ -93,7 +93,7 @@ Competitors' ease patterns worth stealing: train the receptionist from your webs
 | Phone pairs to the computer | None (our model) | QR pairing; code from a command Bobby runs (invariant 12) | Gap | **P0** |
 | Gmail/Outlook, Google/Apple calendar | Myco, most | Connect in setup | Partial: calendar link CLI | **P0** |
 | Jobber / FSM connectors, Zapier, MCP | Myco (Jobber), Allo, Sameday, Avoca, Jobber MCP | Native connectors, Zapier fallback | Gap | P2 |
-| Free tier, usage credits, low-credit warning | Myco, Lindy, Quo | Metered, warned before running out | Have: spend caps (internal) | P1 (usage screen) |
+| Free tier, usage credits, low-credit warning | Myco, Lindy, Quo | Metered, warned before running out | Built, tested in simulation (D-184, 2026-12-19): More > Usage shows the call caps used this month with a warning on Today at 80%; model spend is "not measured yet" (FL-381) | P1 (usage screen) |
 | Offline use in the field | Poorly documented everywhere | Queue actions, sync later | Gap | P1 |
 
 ## 3. Where Gandalf can win
