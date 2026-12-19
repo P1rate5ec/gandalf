@@ -19,6 +19,11 @@ import {
 	useIsOn,
 	visitEvent,
 } from "../../domain/connections/index.js";
+import { leadSourceWords } from "../../domain/lead/source.js";
+import {
+	type ParsedLeadEmail,
+	parseLeadEmail,
+} from "../../domain/lead_email/index.js";
 import { jsonNumberToMinor } from "../../domain/pricing/external_amounts.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 import { recordAudit } from "../audit.js";
@@ -78,6 +83,96 @@ function today(deps: ServiceDeps): string {
 	}).format(deps.clock.now());
 }
 
+/**
+ * D-187: a lead-notification email (a marketplace's, or the website form's from a configured
+ * sender). The customer is the person named in the body, never the sender; a field the mail does
+ * not label stays unknown. A contact with the same email or phone gets the new lead; otherwise a
+ * contact is made from what is known (none when nothing is). Nothing here is verified.
+ */
+async function importLeadNotification(
+	deps: ServiceDeps,
+	parsed: ParsedLeadEmail,
+	subject: string,
+): Promise<{ new_lead: boolean; name: string | null }> {
+	const now = deps.clock.now();
+	const { name, description, job } = parsed;
+	const location = parsed.address ?? parsed.postal_code;
+	const details = [
+		`From ${leadSourceWords(parsed.source)} (email).`,
+		description ?? (subject === "" ? "" : `Subject: ${subject}`),
+	]
+		.filter((part) => part !== "")
+		.join(" ")
+		.slice(0, LEAD_DETAILS_MAX);
+	await inTransaction(deps, async (tx, txDeps) => {
+		const matchBy = [
+			...(parsed.email === null
+				? []
+				: [sql`lower(trim(${contacts.email})) = ${parsed.email}`]),
+			...(parsed.phone_e164 === null
+				? []
+				: [sql`${contacts.phoneE164} = ${parsed.phone_e164}`]),
+		];
+		const [known] =
+			matchBy.length === 0
+				? []
+				: await tx
+						.select({ id: contacts.id })
+						.from(contacts)
+						.where(
+							and(
+								sql`(${sql.join(matchBy, sql` or `)})`,
+								sql`${contacts.deletedAt} is null`,
+							),
+						)
+						.limit(1);
+		let contact_id: string | null = known?.id ?? null;
+		if (
+			contact_id === null &&
+			(name !== null ||
+				parsed.email !== null ||
+				parsed.phone_e164 !== null ||
+				parsed.phone_raw !== null)
+		) {
+			contact_id = txDeps.ids.uuid();
+			const phone = parsed.phone_e164 !== null || parsed.phone_raw !== null;
+			await tx.insert(contacts).values({
+				id: contact_id,
+				fullName: name,
+				email: parsed.email,
+				phoneE164: parsed.phone_e164,
+				phoneRaw: parsed.phone_e164 === null ? parsed.phone_raw : null,
+				...(phone ? { phoneOwnership: "stated" as const } : {}),
+				preferredContactMethod: null,
+				createdAt: now,
+				updatedAt: now,
+			});
+		}
+		const lead_id = txDeps.ids.uuid();
+		await tx.insert(leads).values({
+			id: lead_id,
+			contactId: contact_id,
+			kind: "general",
+			status: "new",
+			source: parsed.source,
+			jobType: job,
+			locationText: location,
+			details,
+			createdAt: now,
+			updatedAt: now,
+		});
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: "connection_lead_imported",
+			entity_type: "lead",
+			entity_id: lead_id,
+			data: { connection: "gmail", source: parsed.source },
+			at: now,
+		});
+	});
+	return { new_lead: true, name };
+}
+
 async function importMessage(
 	deps: ServiceDeps,
 	message: GmailMessage,
@@ -87,6 +182,8 @@ async function importMessage(
 	new_contact: boolean;
 	duplicate: boolean;
 	name: string | null;
+	/** D-187: a lead-notification email; nobody is replied to for it. */
+	notification: boolean;
 }> {
 	const now = deps.clock.now();
 	const subject = cardless(message.subject);
@@ -94,51 +191,63 @@ async function importMessage(
 	// The text alone goes to the follow-up engine, as every inbound email does (a STOP is read from it).
 	const details = subject === "" ? text : `Subject: ${subject}\n\n${text}`;
 	let name = from.name;
-	const new_contact = await inTransaction(deps, async (tx, txDeps) => {
-		const known = await tx
-			.select({ id: contacts.id, name: contacts.fullName })
-			.from(contacts)
-			.where(
-				and(
-					sql`lower(trim(${contacts.email})) = ${from.address}`,
-					sql`${contacts.deletedAt} is null`,
-				),
-			)
-			.limit(1);
-		const found = known[0];
-		if (found !== undefined) {
-			name = found.name ?? name;
-			return false;
-		}
-		const contact_id = txDeps.ids.uuid();
-		const lead_id = txDeps.ids.uuid();
-		await tx.insert(contacts).values({
-			id: contact_id,
-			fullName: from.name,
-			email: from.address,
-			preferredContactMethod: "email",
-			createdAt: now,
-			updatedAt: now,
-		});
-		await tx.insert(leads).values({
-			id: lead_id,
-			contactId: contact_id,
-			kind: "general",
-			status: "new",
-			details: `From Gmail. ${details}`.slice(0, LEAD_DETAILS_MAX),
-			createdAt: now,
-			updatedAt: now,
-		});
-		await recordAudit(tx, {
-			actor_type: "system",
-			action: "connection_lead_imported",
-			entity_type: "lead",
-			entity_id: lead_id,
-			data: { connection: "gmail" },
-			at: now,
-		});
-		return true;
-	});
+	const parsed = parseLeadEmail(
+		// Card numbers are removed before anything is read from it (invariant 6).
+		{ from_address: from.address, subject, text },
+		{
+			senders: deps.config.lead_intake.senders,
+			default_country: deps.config.locale.default_country ?? null,
+		},
+	);
+	const new_contact =
+		parsed !== undefined
+			? (await importLeadNotification(deps, parsed, subject)).new_lead
+			: await inTransaction(deps, async (tx, txDeps) => {
+					const known = await tx
+						.select({ id: contacts.id, name: contacts.fullName })
+						.from(contacts)
+						.where(
+							and(
+								sql`lower(trim(${contacts.email})) = ${from.address}`,
+								sql`${contacts.deletedAt} is null`,
+							),
+						)
+						.limit(1);
+					const found = known[0];
+					if (found !== undefined) {
+						name = found.name ?? name;
+						return false;
+					}
+					const contact_id = txDeps.ids.uuid();
+					const lead_id = txDeps.ids.uuid();
+					await tx.insert(contacts).values({
+						id: contact_id,
+						fullName: from.name,
+						email: from.address,
+						preferredContactMethod: "email",
+						createdAt: now,
+						updatedAt: now,
+					});
+					await tx.insert(leads).values({
+						id: lead_id,
+						contactId: contact_id,
+						kind: "general",
+						status: "new",
+						source: "email",
+						details: `From Gmail. ${details}`.slice(0, LEAD_DETAILS_MAX),
+						createdAt: now,
+						updatedAt: now,
+					});
+					await recordAudit(tx, {
+						actor_type: "system",
+						action: "connection_lead_imported",
+						entity_type: "lead",
+						entity_id: lead_id,
+						data: { connection: "gmail" },
+						at: now,
+					});
+					return true;
+				});
 	// Anyone can write a From line: a STOP counts only from a contact's exact stored address (F-6).
 	const recorded = await recordInboundMessage(
 		deps,
@@ -156,6 +265,7 @@ async function importMessage(
 		new_contact,
 		duplicate: recorded.duplicate,
 		name,
+		notification: parsed !== undefined,
 	};
 }
 
@@ -227,6 +337,7 @@ async function syncGmail(
 			const now = await connectionRow(deps.db, "gmail");
 			if (
 				!done.duplicate &&
+				!done.notification &&
 				done.classification === "other" &&
 				useIsOn(now, "draft_replies")
 			) {
