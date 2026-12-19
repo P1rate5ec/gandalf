@@ -31,6 +31,7 @@ import {
 	type PhoneApiLimits,
 	RateLimiter,
 } from "./guard.js";
+import { registerAsk } from "./routes_ask.js";
 import { registerConnections } from "./routes_connections.js";
 import { registerField } from "./routes_field.js";
 import { registerLiveCalls } from "./routes_livecalls.js";
@@ -365,6 +366,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			// First: its replay hooks cover the safe actions registered below (lane field, D-168).
 			registerField(scoped, ctx);
 			registerV1(scoped, ctx);
+			registerAsk(scoped, ctx);
 			registerV2(scoped, ctx);
 			registerStyle(scoped, ctx);
 			registerConnections(scoped, ctx);
