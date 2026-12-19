@@ -2689,3 +2689,5 @@ Proof: `npx biome check .` exits 0 (9 warnings); `cd mobile && npx tsc --noEmit`
   (the app draws text through its own `Txt`, which the rule does not know; the 77 `!` are held by
   `tsc --strict`), and `noArrayIndexKey` is a warning (9 static lists). Tests under
   `mobile/src/__tests__/` also allow hook factories, exports and unsafe optional chaining.
+
+- **FL-421** open (choice, 2026-12-19): numbers the owner blocked (`blocked_numbers.phone_e164`) are personal data but are never purged by age and are not erased by `pnpm contact:delete`; expiring a block would let the same caller through again. Bobby to decide a retention period, if any.
