@@ -1686,3 +1686,27 @@ still his to check.
   idle sweep and in the owner's live view, so both agree on when it is over. Reason: the owner may answer
   from a job site; 15 minutes of silence is ordinary for him, while a tab left open for hours is not a
   conversation. After a hand-back the 15-minute limit applies again. Limit FL-347.
+- **D-177 The phone's Recent chats are read from the computer (2026-12-19, lane phoneroutes).** Closes FL-301
+  and FL-302 in simulation. (1) Two read-only routes in the owner world, behind the paired phone's token:
+  `GET /m/v1/ask/conversations` (paged by a `<last activity>_<id>` marker, newest activity first, a title
+  that is the first question as one line of at most 80 characters, the last activity time, the number of
+  turns, the newest turn's state) and `GET /m/v1/ask/conversations/:id` (the newest 100 turns, oldest
+  first, without steps). (2) No table and no migration: a chat is the `owner_agent_tasks` rows that share
+  a `conversation_id`; migration 0033 was not used. (3) Only chats in which the phone asked something are
+  listed or opened; the computer page's, the terminal's, spoken ones and routine runs are left out
+  (FL-350), so Recent shows what the owner did on the phone and a routine's run can't be continued as a
+  chat by mistake. (4) On the phone the drawer asks for the list each time it opens and merges it with the
+  session's chats, which stay as the fallback when the computer can't be reached or is older than the
+  route. Opening a chat reads it again from the computer and polls a turn that is still live, so an answer
+  that came while another chat was open shows there. Nothing of a chat is stored on the phone (FL-352).
+  Alternatives not taken: keeping chats in the phone's sealed store (a second copy of the owner's words to
+  erase and keep in step), and listing every source (clutter from routine runs).
+
+- **D-178 Home's "Job note" saves the note on the job itself (2026-12-19, lane phoneroutes).** Closes FL-307
+  in simulation. The direct route already existed (`POST /jobs/:id/notes`, lane field, D-168) and is one
+  of the six queued actions (FL-291), so no route was added: Home's "Job note" now opens a sheet with a
+  job picker (`GET /jobs`, kept offline by the read cache) and a note box, and saves through the same
+  `job_note` action as the job's own screen (replay key, kept on the phone when the computer can't be
+  reached). The box is no longer pre-filled with "Add a note to the job for " for the assistant; asking
+  the assistant in words still works as any question does. Typed only; a spoken note stays on the job's
+  screen (FL-354).

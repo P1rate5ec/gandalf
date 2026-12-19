@@ -27,6 +27,7 @@ import { listStock } from "../../services/resale/stock.js";
 import { type PhoneContext, send } from "./app.js";
 import { decidePhoneApproval, phoneApprovals } from "./approvals.js";
 import { automationOf } from "./automations.js";
+import { ASK_STATES } from "./routes_ask.js";
 import {
 	afterQuery,
 	askBody,
@@ -77,14 +78,6 @@ interface NeedsYou {
 	link: Link;
 }
 
-const ASK_STATES = new Set([
-	"running",
-	"waiting_approval",
-	"waiting_owner",
-	"done",
-	"failed",
-	"stopped",
-]);
 const MAX_STEPS = 100;
 /** `GET /events?after=0` answers only the events of the last this many ids. */
 const RECENT_EVENTS = 50;

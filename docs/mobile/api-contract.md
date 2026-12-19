@@ -986,3 +986,55 @@ Rules:
 8. Connections (final check V-3): `POST /connections/:name/disconnect` answers `409 busy` with
    `retry-after: 60` when another program holds the sign-in's lock past the wait; nothing was revoked,
    removed or recorded. A Google connect now holds the Google-wide lock while it saves (V-2).
+
+## chats (2026-12-19, lane phoneroutes, D-177)
+
+The phone's past chats with the assistant, so that the drawer's Recent list survives closing the app
+(FL-301) and a chat can be read again when it is opened (FL-302). Read only, behind the paired phone's
+token like every route but `/healthz` and `/pair`. Server: `src/owner/phone_api/routes_ask.ts`,
+`src/services/owner/agent_conversations.ts`; no migration (a chat is the tasks that share a
+`conversation_id`). Phone: `mobile/src/api/chats.ts`, `mobile/src/session/ChatContext.tsx`.
+
+```ts
+type AskConversation = {
+  id: string;            // the conversation_id to send with POST /ask to go on in this chat
+  title: string;         // the first question as one line, at most 80 characters, card numbers removed
+  last_at: string;       // the newest turn's end, or its start while it runs (ISO 8601 UTC, milliseconds)
+  turns: number;
+  state: AskTask["state"]; // the newest turn's
+};
+type AskTurn = {
+  task_id: string; text: string; asked_at: string;
+  state: AskTask["state"]; reply: string | null; finished_at: string | null;
+};
+```
+
+| Method and path | Query | Answer |
+|---|---|---|
+| `GET /ask/conversations` | `limit` (1 to 50, 20 by default), `before` (the last answer's `next_before`) | `{ "conversations": AskConversation[], "next_before": string \| null }`, newest activity first; `400 bad_request` (a limit out of range, a marker not made by this route, any other query) |
+| `GET /ask/conversations/:id` | | `{ "conversation_id": string, "turns": AskTurn[], "more": boolean }`, oldest turn first; `404 not_found` |
+
+Rules:
+
+1. Only chats in which the phone asked something (`POST /ask`, source `owner_phone`) are listed or
+   opened. A chat typed on the computer's page or terminal, a spoken one, a routine's run and a standing
+   task are not the phone's chats: they are not listed, and their id answers `404` (FL-350). Every phone
+   paired to this computer sees the same chats (one owner).
+2. `next_before` is `<last_at>_<id>` of the page's last chat, or `null` when there is no older chat. It
+   is a marker, not a snapshot: a chat that gets a new turn between two pages moves to the front and may
+   be seen on both, never skipped. Chats with the same `last_at` are ordered by id.
+3. `GET /ask/conversations/:id` answers the newest 100 turns; `more: true` says older ones were left
+   out. A turn carries no steps: `GET /ask/:task_id` has them for one turn. `state` is the same six
+   words as `AskTask.state` (anything else the computer has reads `failed`); `reply` is the stored
+   answer, or `null` (the phone has fixed words for a turn that stopped, failed or waits for an OK).
+4. Every text leaves with card numbers removed, as everywhere in this API.
+5. On the phone: the drawer asks for the list each time it opens and shows it merged with the chats of
+   this app session (those keep their words in memory). When the computer can't be reached, or is
+   older than this route (`404`), the session's chats are listed alone, as before. Opening a chat reads
+   it again; if its last turn is `running`, `waiting_owner` or `waiting_approval` the phone polls
+   `GET /ask/:task_id` again, so the answer appears in that chat. If the read fails, what the phone
+   remembers of the chat stays on screen. Nothing of a chat is written to the phone's storage.
+
+Job note from Home (D-178, FL-307): no new route. Home's "Job note" is a composer with a job picker
+(`GET /jobs`) that sends `POST /jobs/:id/notes` with an `Idempotency-Key` (section "field"), the same
+queued action as the note box on the job's screen; the assistant is not involved.

@@ -12,7 +12,7 @@ import { hrefFor } from "../lib/links";
 import { MORE_GROUPS, MORE_PLACES } from "../lib/moreMenu";
 import { pushHref } from "../lib/push";
 import { levelOf } from "../lib/voice";
-import HomeScreen, { CHIPS, JOB_NOTE_START, MORE_SUGGESTIONS, STREAM_APPROVALS } from "../screens/HomeScreen";
+import HomeScreen, { CHIPS, MORE_SUGGESTIONS, STREAM_APPROVALS } from "../screens/HomeScreen";
 import { DrawerPanel } from "../ui/Drawer";
 import { DARK, LIGHT, paletteFor } from "../ui/theme";
 import { renderScreen, router, setParams } from "./helpers";
@@ -337,7 +337,7 @@ describe("Home: the composer", () => {
 		expect(screen.getByTestId("ask-voice")).toBeTruthy();
 	});
 
-	it("+ offers a stock photo, a job photo and a job note; the note is put in the box, not sent", async () => {
+	it("+ offers a stock photo, a job photo and a job note; the note opens its own composer, nothing is asked", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const ask = jest.spyOn(api, "ask");
 		await renderScreen(<HomeScreen pollMs={60_000} />, api);
@@ -349,7 +349,9 @@ describe("Home: the composer", () => {
 		expect(router.push).toHaveBeenLastCalledWith("/jobs");
 		await fireEvent.press(screen.getByTestId("composer-plus"));
 		await fireEvent.press(await screen.findByTestId("plus-job-note"));
-		expect(screen.getByTestId("ask-input").props.value).toBe(JOB_NOTE_START);
+		// Since D-178 (FL-307) the note has its own composer with a job picker (phoneroutes.test.tsx).
+		expect(await screen.findByTestId("job-note-sheet-input")).toBeTruthy();
+		expect(screen.getByTestId("ask-input").props.value).toBe("");
 		expect(ask).not.toHaveBeenCalled();
 	});
 

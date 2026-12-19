@@ -3,7 +3,8 @@
 // It answers like the real API as built (same shapes, same refusals, same rules): simulation is
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
-import { amountText, containsCardNumber, minorDigits } from "../lib/format";
+import { amountText, containsCardNumber, minorDigits, redactCards } from "../lib/format";
+import type { AskConversation, AskConversationPage, AskConversationView } from "./chats";
 import { JOB_NOTE_MAX, type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
@@ -111,7 +112,7 @@ type MockState = {
 	messages: MockMessage[];
 	others: Approval[];
 	automations: Automation[];
-	tasks: Map<string, { task: AskTask; polls: number; script: AskStep[]; reply: string; stopped: boolean }>;
+	tasks: Map<string, { task: AskTask; polls: number; script: AskStep[]; reply: string; stopped: boolean; text: string; at: string; ended: string | null }>;
 	ownerTasks: Task[];
 	alerts: OwnerAlert[];
 	questions: AssistantQuestion[];
@@ -572,8 +573,38 @@ export class MockGandalf implements GandalfApi {
 			script,
 			reply,
 			stopped: false,
+			text: text.trim(),
+			at: this.now().toISOString(),
+			ended: null,
 		});
 		return this.wait({ task_id: id, conversation_id: conv });
+	}
+
+	/** The practice computer's chats, as the real one lists them (contract section "chats"). */
+	async askConversations(opts?: { before?: string; limit?: number }): Promise<AskConversationPage> {
+		const by = new Map<string, AskConversation>();
+		for (const e of this.state.tasks.values()) {
+			const id = e.task.conversation_id;
+			if (!id) continue;
+			const last = e.ended ?? e.at;
+			const had = by.get(id);
+			const one = redactCards(e.text).replace(/\s+/g, " ").trim();
+			if (!had) by.set(id, { id, title: one.length > 80 ? `${one.slice(0, 79)}…` : one, last_at: last, turns: 1, state: e.task.state });
+			else by.set(id, { ...had, last_at: last > had.last_at ? last : had.last_at, turns: had.turns + 1, state: e.task.state });
+		}
+		const mark = (c: AskConversation) => `${c.last_at}_${c.id}`;
+		const all = [...by.values()].sort((a, b) => (mark(a) < mark(b) ? 1 : -1)).filter((c) => !opts?.before || mark(c) < opts.before);
+		const limit = Math.min(Math.max(1, opts?.limit ?? 20), 50);
+		const page = all.slice(0, limit);
+		return this.wait({ conversations: page, next_before: all.length > limit ? mark(page[page.length - 1]!) : null });
+	}
+
+	async askConversation(id: string): Promise<AskConversationView> {
+		const turns = [...this.state.tasks.values()]
+			.filter((e) => e.task.conversation_id === id)
+			.map((e) => ({ task_id: e.task.task_id, text: redactCards(e.text), asked_at: e.at, state: e.task.state, reply: e.task.reply, finished_at: e.ended }));
+		if (turns.length === 0) refuse(404, "not_found", "There is no such chat.");
+		return this.wait({ conversation_id: id, turns, more: false });
 	}
 
 	async askTask(taskId: string): Promise<AskTask> {
@@ -586,6 +617,7 @@ export class MockGandalf implements GandalfApi {
 			if (entry.polls > entry.script.length) {
 				entry.task.state = "done";
 				entry.task.reply = entry.reply;
+				entry.ended = this.now().toISOString();
 			}
 		}
 		return this.wait(entry.task);
@@ -596,6 +628,7 @@ export class MockGandalf implements GandalfApi {
 		if (!entry || entry.task.state !== "running") return this.wait({ stopped: false });
 		entry.stopped = true;
 		entry.task.state = "stopped";
+		entry.ended = this.now().toISOString();
 		return this.wait({ stopped: true });
 	}
 

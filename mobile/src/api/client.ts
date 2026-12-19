@@ -78,6 +78,7 @@ import type { LiveAsked, LiveCallSummary, LiveCallView, ReplyDrafted, TextBackSe
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
 import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
+import type { AskConversationPage, AskConversationView } from "./chats";
 import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
@@ -295,6 +296,13 @@ export class GandalfClient implements GandalfApi {
 	}
 	stopAsk(taskId: string) {
 		return this.request<{ stopped: boolean }>("POST", `/ask/${encodeURIComponent(taskId)}/stop`);
+	}
+	askConversations(opts?: { before?: string; limit?: number }) {
+		const q = [opts?.limit ? `limit=${opts.limit}` : "", opts?.before ? `before=${encodeURIComponent(opts.before)}` : ""].filter(Boolean).join("&");
+		return this.request<AskConversationPage>("GET", `/ask/conversations${q ? `?${q}` : ""}`);
+	}
+	askConversation(id: string) {
+		return this.request<AskConversationView>("GET", `/ask/conversations/${encodeURIComponent(id)}`);
 	}
 	jobs() {
 		return this.request<{ jobs: JobSummary[] }>("GET", "/jobs");
