@@ -2,7 +2,14 @@
 // or deleted, and an emergency always wins.
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
-import { blockedNumbers, calls, tasks } from "../../../src/db/schema.js";
+import {
+	blockedNumbers,
+	calls,
+	productRequests,
+	products,
+	tasks,
+} from "../../../src/db/schema.js";
+import { SCREENED_CALL_TASKS } from "../../../src/domain/spam/index.js";
 import {
 	auditOf,
 	CALLER,
@@ -114,6 +121,31 @@ describe("a number the owner blocked", () => {
 		expect(await auditActions()).not.toContain("call_marked_spam");
 	});
 
+	// FL-413: what a blocked caller left stays listed for the owner.
+	test("a call from it that left a callback request is not spam", async () => {
+		await greeted({
+			steps: [
+				{
+					events: [
+						{
+							type: "tool_call",
+							id: "t1",
+							name: "request_callback",
+							arguments: { reason: "roof leak quote" },
+						},
+						{ type: "done" },
+					],
+				},
+				{ events: say("Noted.") },
+			],
+		});
+		await block();
+		await speak("My roof leaks, please call me back about a quote.");
+		await h.session.end("caller_hangup");
+		expect((await theCall())?.spamReason).toBeNull();
+		expect(await taskKinds()).toContain("callback");
+	});
+
 	test("another number is not touched by the block", async () => {
 		await greeted({ steps: [{ events: say("Tell me more.") }] });
 		await block("+14165550999");
@@ -164,6 +196,53 @@ describe("repeated empty calls from one number", () => {
 		await speak("Hello hello is anybody there at all");
 		await h.session.end("caller_hangup");
 		expect((await theCallNow())?.spamReason).toBeNull();
+	});
+
+	// FL-414: an earlier call that left a task or a product request is not an empty call.
+	test.each(["task", "product_request"] as const)(
+		"an earlier call that left a %s does not count",
+		async (what) => {
+			await greeted({ steps: [{ events: say("Hello?") }] });
+			await earlier(1, 30);
+			await earlier(2, 20);
+			const [third] = await earlier(3, 10).returning({ id: calls.id });
+			if (what === "task")
+				await h.db.insert(tasks).values({
+					kind: "callback",
+					title: "Call back about the fence",
+					callId: third?.id,
+				});
+			else {
+				const [product] = await h.db
+					.insert(products)
+					.values({ sku: "SPAM-T-1", name: "Cedar post" })
+					.returning({ id: products.id });
+				await h.db.insert(productRequests).values({
+					callId: third?.id,
+					productId: product?.id ?? "",
+					quantity: 2,
+					kind: "quote",
+				});
+			}
+			await speak("Hello hello is anybody there at all");
+			await h.session.end("caller_hangup");
+			expect((await theCallNow())?.spamReason).toBeNull();
+		},
+	);
+
+	test("an earlier call whose only task is the review made after it was screened still counts", async () => {
+		await greeted({ steps: [{ events: say("Hello?") }] });
+		await earlier(1, 30);
+		await earlier(2, 20);
+		const [third] = await earlier(3, 10).returning({ id: calls.id });
+		await h.db.insert(tasks).values({
+			kind: "review_unverified",
+			title: SCREENED_CALL_TASKS[1].title,
+			callId: third?.id,
+		});
+		await speak("Hello hello is anybody there at all");
+		await h.session.end("caller_hangup");
+		expect((await theCallNow())?.spamReason).toBe("repeat_caller");
 	});
 
 	const theCallNow = async () =>

@@ -2,7 +2,11 @@ import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { blockedNumbers, calls } from "../db/schema.js";
 import type { EmergencyLexicon } from "../domain/safety/index.js";
-import { type SpamReason, screenForSpam } from "../domain/spam/index.js";
+import {
+	SCREENED_CALL_TASKS,
+	type SpamReason,
+	screenForSpam,
+} from "../domain/spam/index.js";
 import { recordAudit } from "./audit.js";
 import { type DbOrTx, inTransaction, type ServiceDeps } from "./deps.js";
 
@@ -36,7 +40,11 @@ export async function isBlockedNumber(
 	return row !== undefined;
 }
 
-/** Earlier calls from this number in the window that left no contact, lead or visit. */
+/**
+ * Earlier calls from this number in the window that left nothing, as `left_nothing` is for the call
+ * itself (FL-414): no contact, lead, visit, task or product request. The review tasks made only
+ * after a call was screened (SCREENED_CALL_TASKS) are not something the caller left.
+ */
 async function earlierEmptyCalls(
 	deps: ServiceDeps,
 	call_id: string,
@@ -50,7 +58,10 @@ async function earlierEmptyCalls(
 				and c.started_at >= ${since.toISOString()}::timestamptz
 				and c.direction = 'inbound' and c.contact_id is null and not c.urgent
 				and not exists (select 1 from leads l where l.call_id = c.id)
-				and not exists (select 1 from appointments a where a.created_by_call_id = c.id)`,
+				and not exists (select 1 from appointments a where a.created_by_call_id = c.id)
+				and not exists (select 1 from product_requests p where p.call_id = c.id)
+				and not exists (select 1 from tasks t where t.call_id = c.id
+					and (t.kind::text, t.title) not in ((${SCREENED_CALL_TASKS[0].kind}, ${SCREENED_CALL_TASKS[0].title}), (${SCREENED_CALL_TASKS[1].kind}, ${SCREENED_CALL_TASKS[1].title})))`,
 	);
 	const n = Number(result.rows[0]?.n ?? 0);
 	return Number.isSafeInteger(n) ? n : 0;

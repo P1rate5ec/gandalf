@@ -1,6 +1,7 @@
 export { SPAM_PHRASES } from "./phrases.js";
 export { SPAM_REASONS, type SpamReason } from "./reasons.js";
 export {
+	SCREENED_CALL_TASKS,
 	SPAM_MAX_CALLER_TURNS,
 	type SpamScreenInput,
 	screenForSpam,

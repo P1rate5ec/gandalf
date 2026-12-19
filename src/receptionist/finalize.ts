@@ -1,7 +1,11 @@
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
-import { SPAM_WORDS, type SpamReason } from "../domain/spam/index.js";
+import {
+	SCREENED_CALL_TASKS,
+	SPAM_WORDS,
+	type SpamReason,
+} from "../domain/spam/index.js";
 import { closeUnfinishedActions } from "../services/action_settle.js";
 import { hasProposedAction } from "../services/call_ended.js";
 import { callerIdOrNull } from "../services/caller_id.js";
@@ -129,8 +133,8 @@ export async function finalizeWithDatabase(
 		spam === undefined
 	)
 		await upsertTaskForCall(core.services, core.callId, {
-			kind: "follow_up",
-			title: "Call ended before the caller's last words were answered",
+			kind: SCREENED_CALL_TASKS[0].kind,
+			title: SCREENED_CALL_TASKS[0].title,
 			body: "The caller left while the assistant was still preparing its answer. Read the call record and follow up with the caller.",
 			match: "kind_and_title",
 			actor: "system",
@@ -156,8 +160,8 @@ export async function finalizeWithDatabase(
 		spam === undefined
 	) {
 		await upsertTaskForCall(core.services, core.callId, {
-			kind: "review_unverified",
-			title: "Review call: the caller's need was not recorded",
+			kind: SCREENED_CALL_TASKS[1].kind,
+			title: SCREENED_CALL_TASKS[1].title,
 			// Never overwrite a possible-duplicate review task of the same kind.
 			match: "kind_and_title",
 			body: "The assistant ended this call without a lead, appointment or task. Read the transcript.",

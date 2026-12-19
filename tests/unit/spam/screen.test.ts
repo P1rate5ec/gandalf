@@ -36,16 +36,22 @@ describe("what is spam", () => {
 		expect(screenForSpam(input())).toBeUndefined();
 	});
 
-	test("a blocked number is, whatever was said or recorded", () => {
+	test("a blocked number is, when the call left nothing, whatever was said", () => {
 		expect(
 			screenForSpam(
 				input({
 					blocked: true,
-					left_nothing: false,
 					caller_texts: ["I", "need", "a", "new", "roof", "please"],
 				}),
 			),
 		).toBe("blocked_number");
+	});
+
+	// FL-413: a lead left by a blocked number is never hidden from the owner's lists.
+	test("a blocked number whose call left a lead, a task or a request is not", () => {
+		expect(
+			screenForSpam(input({ blocked: true, left_nothing: false })),
+		).toBeUndefined();
 	});
 
 	test("a robocall script in a short call that left nothing is", () => {
